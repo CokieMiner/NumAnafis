@@ -1,0 +1,12 @@
+target
+*.txt
+!/tools/requirements.txt
+Cargo.lock
+.env
+*.pyc
+.vscode
+*.json
+.working
+
+# Python caches.
+__pycache__/

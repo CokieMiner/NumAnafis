@@ -1,0 +1,67 @@
+# 256-bit floating-point arithmetic (`Quad`)
+
+`Quad` represents a normalized 256-bit binary floating-point value with an
+independent `i64` exponent, used on cold root-cancellation paths
+(`polygamma_reflection.md`).
+
+| Operation | Hypotheses | Guarantee |
+|---|---|---|
+| `from_u64`, `from_f64` | finite binary64 | exact |
+| `from_turn_row` | 20-word turn-table row | exact top 256 bits of $0.w_1w_2w_3w_4w_5$ |
+| `negated`, `scale`, `unit_fraction` | any `Quad` | exact |
+| `add` | any two `Quad` values | error $< 2^{-319}\max(\vert a\vert, \vert b\vert) + 2^{-255}\vert a + b\vert$ |
+| `mul` | any two `Quad` values | relative error $< 2^{-255}$ |
+| `recip` | nonzero `Quad` | relative error $< 2^{-250}$ |
+| `round` | any `Quad` | correctly rounded binary64 (ties to even), including subnormals |
+
+## Representation
+
+A nonzero `Quad` holds sign `neg`, exponent $e \in \mathbb{Z}$, and four 64-bit
+words `[w0, w1, w2, w3]` forming the 256-bit integer
+$M = w_0 2^{192} + w_1 2^{128} + w_2 2^{64} + w_3 \in [2^{255}, 2^{256})$
+(leading bit of $w_0$ is $1$). Its value is
+
+$$
+v = (-1)^{\text{neg}} \cdot M \cdot 2^{e - 255}, \qquad 2^{e} \le |v| < 2^{e + 1}.
+$$
+
+Zero is represented canonically by `words = [0; 4]`, `neg = false`, `exp = 0`.
+`norm` scans the five-word input for the first nonzero word, shifts left by its
+leading zeros so bit 255 is set, and discards bits below bit 0, truncating by
+strictly less than $2^{-255}$ of the normalized magnitude.
+
+## Arithmetic operations
+
+- **Addition (`add`):** Orders operands by `(exp, words)` so the larger comes
+  first. When `large.exp - small.exp >= 320`, `small` is below
+  $2^{-319}|{\text{large}}|$ and `large` is returned. Otherwise `small` is
+  right-shifted into a six-word buffer (retaining one full 64-bit guard word
+  below bit 0, discarding less than $2^{-319}|{\text{large}}|$), added or
+  subtracted in two's complement, and normalized by `norm`, which truncates
+  by less than $2^{-255}$ of the normalized sum.
+- **Multiplication (`mul`) and powers (`pow`):** Computes the exact eight-limb
+  product of the two 4-word significands and passes the top five words to
+  `norm`. Because $2^{510} \le M_a M_b < 2^{512}$, the top bit sits in word 0
+  at bit 63 or bit 62, so keeping five words guarantees at least 318 bits
+  before truncation to 256 bits (relative error $< 2^{-255}$). `pow` squares
+  and multiplies in binary exponentiation.
+- **Reciprocal (`recip`):** Scales the significand to $a \in [1, 2)$, forms a
+  binary64 approximation $h$ within $2^{-52}a$ from the top word `w0`, and
+  seeds $r_0 = \operatorname{RN}(1/h)$ satisfying $|1 - a r_0| < 2^{-51}$.
+  Three Newton iterations $r_{k + 1} = r_k(2 - a r_k)$ square the residual at
+  each step up to at most $8 \cdot 2^{-255}$ from `mul`/`add` truncation:
+  $|1 - a r_1| < 2^{-101}$, $|1 - a r_2| < 2^{-201}$, and
+  $|1 - a r_3| < 2^{-250}$. Restoring sign and exponent `-self.exp` is exact.
+
+## Rounding to binary64 (`round`)
+
+- Zero or $e < -1075$ gives signed zero ($|v| < 2^{-1075}$, strictly below half
+  the least subnormal).
+- $e > 1023$ gives signed infinity ($|v| \ge 2^{1024}$ exceeds the overflow
+  threshold).
+- Otherwise `shift = 11 + max(0, -1022 - e)` lies in $[11, 63]$, so `head >> shift`
+  extracts the 53-bit normal (or subnormal) significand from `w0`, with the
+  exact midpoint bit at `shift - 1`, low bits in `w0`, and sticky OR of
+  `a | b | c`. Rounding up iff remainder exceeds midpoint or ties with nonzero
+  sticky / odd significand yields round-to-nearest-even across every binade
+  boundary, including carry from normal or subnormal into the next exponent.

@@ -1,0 +1,337 @@
+//! One measured function: its kernels in both formats, its reference, its
+//! proved bounds, and its hard operands; and the table of every function.
+//!
+//! References are evaluated at the reference precision of the format, so a
+//! composite reference (such as $1/\sqrt{x}$) carries a relative error near
+//! $2^{-250}$ for binary64, far below the resolution of the report.
+
+use core::fmt::{Display, Formatter, Result as FmtResult};
+
+use num_anafis::Complex;
+use rug::{Complex as Mpc, Float};
+
+use super::{Components, Hard, Operands};
+
+/// A real case: operands are the first components, the result is the first.
+macro_rules! real {
+    ([$($x:ident),+] => $ours:expr, |$precision:ident| $reference:expr) => {
+        crate::table::Case {
+            arguments: [$(stringify!($x)),+].len(),
+            binary32: |operands: &[f32; 6]| {
+                let [$($x,)+ ..] = *operands;
+                [$ours, 0.0]
+            },
+            binary64: |operands: &[f64; 6]| {
+                let [$($x,)+ ..] = *operands;
+                [$ours, 0.0]
+            },
+            reference: crate::table::Reference::Real(|operands: &[::rug::Float; 3], $precision: u32| {
+                let [$($x,)+ ..] = operands;
+                $reference
+            }),
+            magnitude: None,
+            regional: None,
+            nan_on_overflow: None,
+            hard: None,
+            bounds: [None; 2],
+            subnormal: [None; 2],
+        }
+    };
+}
+
+/// A complex case: operand $k$ has components $2k$ and $2k + 1$.
+macro_rules! complex {
+    ([$($z:ident),+] => $ours:expr, |$precision:ident| $reference:expr) => {
+        crate::table::Case {
+            arguments: [$(stringify!($z)),+].len(),
+            binary32: |operands: &[f32; 6]| {
+                let [$($z,)+ ..] = crate::table::Case::complex_operands(operands);
+                let result = $ours;
+                [result.re, result.im]
+            },
+            binary64: |operands: &[f64; 6]| {
+                let [$($z,)+ ..] = crate::table::Case::complex_operands(operands);
+                let result = $ours;
+                [result.re, result.im]
+            },
+            reference: crate::table::Reference::Complex(|operands: &[::rug::Complex; 3], $precision: u32| {
+                let [$($z,)+ ..] = operands;
+                $reference
+            }),
+            magnitude: None,
+            regional: None,
+            nan_on_overflow: None,
+            hard: None,
+            bounds: [None; 2],
+            subnormal: [None; 2],
+        }
+    };
+}
+
+/// A reciprocal-argument inverse circular or hyperbolic function: $f(1/x)$ for
+/// real operands, and $f(\text{reciprocal\_limit}(z))$ for complex operands,
+/// with `angle` the component index (`0` for Re, `1` for Im) carrying the
+/// tighter angle bound.
+macro_rules! reciprocal_inverse {
+    ($name:ident, $base:ident, $real32:expr, $real64:expr, $angle:expr, $real_hard:expr, $complex_hard:expr) => {
+        Function {
+            name: stringify!($name),
+            real: Some(
+                real!([x] => Numeric::$name(&x), |precision| {
+                    Float::with_val(precision, Float::with_val(precision, x.recip_ref()).$base())
+                })
+                .bounded($real32, $real64)
+                .hard($real_hard),
+            ),
+            complex: Some(
+                complex!([z] => Numeric::$name(&z), |precision| {
+                    Mpc::with_val(precision, AlgebraicReference::reciprocal_limit(z, precision).$base())
+                })
+                .bounded(Bound::half_plus(18), Bound::half_plus(7))
+                .regional(|_, component| {
+                    (component == $angle).then_some([Bound::half_plus(20), Bound::half_plus(8)])
+                })
+                .hard($complex_hard),
+            ),
+        }
+    };
+}
+
+/// A proved error bound in ULP: `base`, plus $2^{-k}$ when `excess` is $k$.
+/// A mixed bound (`mixed` is $j$) admits, for the components with a
+/// magnitude $S$ (`Case::magnitude`), `base` ULP plus $2^{-j}$ ULP of $S$.
+#[derive(Clone, Copy, Debug)]
+pub struct Bound {
+    base: f64,
+    excess: Option<i32>,
+    strict: bool,
+    mixed: Option<i32>,
+}
+
+impl Bound {
+    pub const EXACT: Self = Self::at_most(0.0);
+    pub const HALF: Self = Self::at_most(0.5);
+
+    pub const fn at_most(base: f64) -> Self {
+        Self {
+            base,
+            excess: None,
+            strict: false,
+            mixed: None,
+        }
+    }
+
+    pub const fn below(base: f64) -> Self {
+        Self {
+            base,
+            excess: None,
+            strict: true,
+            mixed: None,
+        }
+    }
+
+    pub const fn plus(base: f64, excess: i32) -> Self {
+        Self {
+            base,
+            excess: Some(excess),
+            strict: false,
+            mixed: None,
+        }
+    }
+
+    /// The same bound, with `base` ULP plus $2^{-j}$ ULP of the magnitude
+    /// for the components that have one.
+    pub const fn mixed(self, j: i32) -> Self {
+        Self {
+            mixed: Some(j),
+            ..self
+        }
+    }
+
+    /// $j$ of a mixed bound.
+    pub const fn allowance(self) -> Option<i32> {
+        self.mixed
+    }
+
+    /// The bound of the components with a magnitude: `base` alone, after the
+    /// allowance of $2^{-j}$ ULP of the magnitude.
+    pub const fn net(self) -> Self {
+        Self {
+            excess: None,
+            mixed: None,
+            ..self
+        }
+    }
+
+    pub const fn half_plus(excess: i32) -> Self {
+        Self::plus(0.5, excess)
+    }
+
+    /// Whether an error of `ulp` lies within the bound.
+    pub fn admits(&self, ulp: &Float) -> bool {
+        let mut limit = Float::with_val(128, self.base);
+        if let Some(excess) = self.excess {
+            limit += Float::with_val(128, Float::i_exp(1, -excess));
+        }
+        if self.strict {
+            *ulp < limit
+        } else {
+            *ulp <= limit
+        }
+    }
+}
+
+impl Display for Bound {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+        match (self.strict, self.excess) {
+            (true, _) => write!(formatter, "< {}", self.base),
+            (false, Some(excess)) => write!(formatter, "{} + 2^-{excess}", self.base),
+            (false, None) => write!(formatter, "{}", self.base),
+        }?;
+        self.mixed.map_or(Ok(()), |mixed| {
+            write!(formatter, "; mixed {} + 2^-{mixed} ULP(S)", self.base)
+        })
+    }
+}
+
+/// The exact value of a function at reference precision.
+#[derive(Clone, Copy, Debug)]
+pub enum Reference {
+    Real(fn(&[Float; 3], u32) -> Float),
+    Complex(fn(&[Mpc; 3], u32) -> Mpc),
+}
+
+/// The magnitude $S$ of each component that has a mixed bound, at reference
+/// precision; `None` for the components bounded in ULP alone.
+pub type Magnitude = fn(&[Mpc; 3], u32) -> [Option<Float>; 2];
+
+/// Final-result bounds for a component in a region, in binary32 and binary64 order.
+type Regional = fn(&Operands<f64>, usize) -> Option<[Bound; 2]>;
+
+/// One function over real or complex operands.
+#[derive(Clone, Copy, Debug)]
+pub struct Case {
+    pub arguments: usize,
+    pub binary32: fn(&Operands<f32>) -> Components<f32>,
+    pub binary64: fn(&Operands<f64>) -> Components<f64>,
+    pub reference: Reference,
+    pub magnitude: Option<Magnitude>,
+    pub regional: Option<Regional>,
+    /// Region where an overflowing coordinate may return NaN for an unresolved sign.
+    pub nan_on_overflow: Option<fn(&Operands<f64>) -> bool>,
+    pub hard: Option<Hard>,
+    /// Bounds for binary32 and binary64 results.
+    pub bounds: [Option<Bound>; 2],
+    /// Bounds for results in the subnormal range, including any mixed allowance.
+    pub subnormal: [Option<Bound>; 2],
+}
+
+impl Case {
+    /// The bounds of both formats, for normal and subnormal results.
+    pub const fn bounded(mut self, binary32: Bound, binary64: Bound) -> Self {
+        self.bounds = [Some(binary32), Some(binary64)];
+        self.subnormal = self.bounds;
+        self
+    }
+
+    /// The binary64 bound for subnormal results.
+    pub const fn subnormal(mut self, binary64: Bound) -> Self {
+        self.subnormal[1] = Some(binary64);
+        self
+    }
+
+    /// The magnitudes of the components with a mixed bound.
+    pub const fn magnitude(mut self, magnitude: Magnitude) -> Self {
+        self.magnitude = Some(magnitude);
+        self
+    }
+
+    /// A regional bound replaces both the normal and subnormal default bounds.
+    pub const fn regional(mut self, regional: Regional) -> Self {
+        self.regional = Some(regional);
+        self
+    }
+
+    pub const fn nan_on_overflow(mut self, allows_nan: fn(&Operands<f64>) -> bool) -> Self {
+        self.nan_on_overflow = Some(allows_nan);
+        self
+    }
+
+    /// The generator of hard operands.
+    pub const fn hard(mut self, hard: Hard) -> Self {
+        self.hard = Some(hard);
+        self
+    }
+
+    pub const fn is_complex(&self) -> bool {
+        matches!(self.reference, Reference::Complex(_))
+    }
+
+    /// The complex operands of `components`: operand $k$ has components $2k$
+    /// and $2k + 1$.
+    pub const fn complex_operands<T: Copy>(components: &Operands<T>) -> [Complex<T>; 3] {
+        let [re0, im0, re1, im1, re2, im2] = *components;
+        [
+            Complex { re: re0, im: im0 },
+            Complex { re: re1, im: im1 },
+            Complex { re: re2, im: im2 },
+        ]
+    }
+}
+
+/// A function name with its real and complex cases.
+#[derive(Clone, Copy, Debug)]
+pub struct Function {
+    pub name: &'static str,
+    pub real: Option<Case>,
+    pub complex: Option<Case>,
+}
+
+impl Function {
+    /// Every function with a reference, by family; those with bounds are
+    /// checked by default.
+    pub fn table() -> Vec<Self> {
+        let mut table = Self::algebraic();
+        table.extend(Self::circular());
+        table.extend(Self::exponential());
+        table.extend(Self::logarithm());
+        table.extend(Self::error());
+        table.extend(Self::eulerian());
+        table.extend(Self::zeta());
+        table
+    }
+
+    /// Whether a case has a proved bound; such functions are measured by
+    /// default.
+    pub fn proved(&self) -> bool {
+        [self.real, self.complex]
+            .iter()
+            .flatten()
+            .any(|case| case.bounds.iter().any(Option::is_some))
+    }
+
+    /// Print every function of `table` with its bounds.
+    pub fn list(table: &[Self]) {
+        println!(
+            "{:<10} {:<34} complex (c32 | c64)",
+            "function", "real (f32 | f64)"
+        );
+        for function in table {
+            let bounds = |case: Option<Case>| {
+                case.map_or_else(
+                    || "-".to_owned(),
+                    |present| match present.bounds {
+                        [Some(narrow), Some(wide)] => format!("{narrow} | {wide}"),
+                        _ => "reference only".to_owned(),
+                    },
+                )
+            };
+            println!(
+                "{:<10} {:<34} {}",
+                function.name,
+                bounds(function.real),
+                bounds(function.complex)
+            );
+        }
+    }
+}

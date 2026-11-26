@@ -1,0 +1,15 @@
+//! `Numeric` for the native formats, binding each method to its kernel.
+
+use super::{
+    Arcsine, Arctangent, AreaSine, AreaTangent, BetaFunction, Circular, ComplexArcsine,
+    ComplexArctangent, ComplexAreaSine, ComplexAreaTangent, ComplexBaseLogarithm, ComplexBearing,
+    ComplexBetaFunction, ComplexCardinalSine, ComplexCircular, ComplexErrorFunction,
+    ComplexExponential, ComplexExponentialMinusOne, ComplexFused, ComplexGammaFunction,
+    ComplexHyperbolic, ComplexHypotenuse, ComplexLogarithm, ComplexNorm, ComplexPolygammaFunction,
+    ComplexPower, ComplexProduct, ComplexQuotient, ComplexTangent, ComplexZetaFunction, CubeRoot,
+    DawsonIntegral, ErrorFunction, Exponential, Exponentiation, Fused, GammaFunction, Hyperbolic,
+    Hypotenuse, Logarithm, PolygammaFunction, Root, Rounding, ZetaFunction,
+};
+
+mod complex;
+mod real;
