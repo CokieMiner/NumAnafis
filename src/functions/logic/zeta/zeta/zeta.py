@@ -49,8 +49,9 @@ from pathlib import Path
 from flint import acb, arb, arb_poly, arb_series
 
 HERE = Path(__file__).parent
-TABLES = HERE.parent / "tables" / "zeta" / "zeta.rs"
-SPEC = importlib.util.spec_from_file_location("gamma", HERE.parent / "eulerian" / "gamma" / "gamma.py")
+LOGIC = HERE.parent.parent
+TABLES = LOGIC / "tables" / "zeta" / "zeta.rs"
+SPEC = importlib.util.spec_from_file_location("gamma", LOGIC / "eulerian" / "gamma" / "gamma.py")
 G = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(G)
 G.ctx.prec = 320
@@ -498,10 +499,10 @@ def certify_cold() -> tuple[arb, arb]:
 
     with contextlib.redirect_stdout(io.StringIO()):
         gamma_source = (
-            (HERE.parent / "tables" / "constants.rs").read_text(encoding="utf-8")
-            + (HERE.parent / "tables" / "eulerian" / "gamma.rs").read_text(encoding="utf-8")
-            + (HERE.parent / "eulerian" / "gamma" / "gamma.rs").read_text(encoding="utf-8")
-            + (HERE.parent / "eulerian" / "gamma" / "gamma_reflection.rs").read_text(encoding="utf-8")
+            (LOGIC / "tables" / "constants.rs").read_text(encoding="utf-8")
+            + (LOGIC / "tables" / "eulerian" / "gamma.rs").read_text(encoding="utf-8")
+            + (LOGIC / "eulerian" / "gamma" / "gamma.rs").read_text(encoding="utf-8")
+            + (LOGIC / "eulerian" / "gamma" / "gamma_reflection.rs").read_text(encoding="utf-8")
         )
         G.SOURCE = gamma_source
         G.extended_errors()
@@ -549,7 +550,7 @@ def certify() -> None:
     if not TABLES.is_file():
         raise FileNotFoundError(f"{TABLES} not found; run with --write first")
     SOURCE = (
-        (HERE.parent / "tables" / "constants.rs").read_text(encoding="utf-8")
+        (LOGIC / "tables" / "constants.rs").read_text(encoding="utf-8")
         + TABLES.read_text(encoding="utf-8")
     )
     generated = generate()

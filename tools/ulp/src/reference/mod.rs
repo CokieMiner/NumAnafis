@@ -16,6 +16,7 @@ mod logarithm;
 mod polygamma_higher;
 mod polygamma_higher_arb;
 mod zeta;
+mod zeta_deriv;
 
 pub use algebraic::AlgebraicReference;
 pub use arb::{Ball, Disc};

@@ -31,8 +31,10 @@ GENERATORS = (
     "eulerian/gamma/gamma",
     "eulerian/polygamma/polygamma",
     "eulerian/polygamma_higher/polygamma_higher",
-    "zeta/zeta",
-    "zeta/complex_zeta",
+    "zeta/zeta/zeta",
+    "zeta/zeta_deriv/zeta_deriv",
+    "zeta/zeta/complex_zeta",
+    "zeta/zeta_deriv/complex_zeta_deriv",
 )
 
 

@@ -44,7 +44,8 @@ const NAN_COMPLEX: Complex<f64> = Complex {
     im: f64::NAN,
 };
 
-/// The complex Riemann zeta function of one native format.
+/// The complex Riemann zeta function of one native format. Derivatives are
+/// the separate `ComplexZetaDerivFunction` trait in `zeta_deriv`.
 pub trait ComplexZetaFunction: Sized {
     /// $\zeta(z)$, conjugate-symmetric: real `zeta` on the axis, NaN at $1$,
     /// $-\infty$, finite $x \pm i\infty$, and the uncomputable critical strip
@@ -278,7 +279,7 @@ impl Kernel for ComplexZetaRhp {
             };
             euler_maclaurin::<M, 23>(x, x_low, y, n, m_terms)
         } else if y <= 256.0 {
-            euler_maclaurin_wide::<M>(x, x_low, y)
+            euler_maclaurin::<M, 85>(x, x_low, y, 84, 36)
         } else if x >= 12.0 {
             ComplexZetaCold::dirichlet_fixed((x, x_low), y)
         } else if y <= RS_T_MAX && (x < 7.0 || y <= 262_144.0) {
@@ -380,14 +381,6 @@ fn dirichlet_sum_fast<M: Multiplier>(x: f64, x_low: f64, y: f64, limit: usize) -
         im = f64::double_sum(im, (ti, 0.0));
     }
     [re, im]
-}
-
-/// Cold Euler-Maclaurin for $64 < y \le 256$ (`N = 84, M = 36`), kept out of line
-/// so the hot frame only allocates 32 entries.
-#[cold]
-#[inline(never)]
-fn euler_maclaurin_wide<M: Multiplier>(x: f64, x_low: f64, y: f64) -> [(f64, f64); 2] {
-    euler_maclaurin::<M, 85>(x, x_low, y, 84, 36)
 }
 
 /// Prime-factored Euler-Maclaurin on $-1/2 \le x < 16.5$, $4 < y \le 256$.

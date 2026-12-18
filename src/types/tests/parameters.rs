@@ -100,6 +100,11 @@ fn assert_order_coercion<T: Numeric + PartialEq + core::fmt::Debug>(
         value.polygamma(expected),
         "polygamma uses the rounded real order"
     );
+    assert_eq!(
+        value.zeta_deriv(parameter),
+        value.zeta_deriv(expected),
+        "zeta_deriv uses the rounded real order"
+    );
 }
 
 #[test]
@@ -181,6 +186,12 @@ fn discrete_arguments_reject_nonfinite_real_components_and_capacity_loss() {
     );
     assert_eq!(input.polygamma(&n(i64::MAX)), n(f64::INFINITY));
     assert!(input.polygamma(&n(i64::from(i32::MIN) - 1)).is_nan());
+    assert_eq!(
+        input.zeta_deriv(&n(i64::from(i32::MAX) + 1)),
+        n(f64::INFINITY)
+    );
+    assert_eq!(input.zeta_deriv(&n(i64::MAX)), n(f64::NEG_INFINITY));
+    assert!(input.zeta_deriv(&n(i64::from(i32::MIN) - 1)).is_nan());
 }
 
 #[test]

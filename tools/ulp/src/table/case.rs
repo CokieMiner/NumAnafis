@@ -32,6 +32,7 @@ macro_rules! real {
             magnitude: None,
             regional: None,
             nan_on_overflow: None,
+            nan_on_gate: None,
             hard: None,
             bounds: [None; 2],
             subnormal: [None; 2],
@@ -61,6 +62,7 @@ macro_rules! complex {
             magnitude: None,
             regional: None,
             nan_on_overflow: None,
+            nan_on_gate: None,
             hard: None,
             bounds: [None; 2],
             subnormal: [None; 2],
@@ -208,6 +210,14 @@ pub type Magnitude = fn(&[Mpc; 3], u32) -> [Option<Float>; 2];
 /// Final-result bounds for a component in a region, in binary32 and binary64 order.
 type Regional = fn(&Operands<f64>, usize) -> Option<[Bound; 2]>;
 
+/// Whether the sign of an overflowing component may be unresolved.
+type OverflowSign = fn(&Operands<f64>, usize) -> bool;
+
+/// Whether a component may return NaN due to a documented kernel gate
+/// rejection or unresolved overflow sign, per format (`0` binary32, `1`
+/// binary64) and component.
+type GateNan = fn(&Operands<f64>, usize, usize) -> bool;
+
 /// One function over real or complex operands.
 #[derive(Clone, Copy, Debug)]
 pub struct Case {
@@ -218,7 +228,10 @@ pub struct Case {
     pub magnitude: Option<Magnitude>,
     pub regional: Option<Regional>,
     /// Region where an overflowing coordinate may return NaN for an unresolved sign.
-    pub nan_on_overflow: Option<fn(&Operands<f64>) -> bool>,
+    pub nan_on_overflow: Option<OverflowSign>,
+    /// Region where a coordinate may return NaN for a documented gate failure
+    /// or unresolved overflow sign, decided per format and component.
+    pub nan_on_gate: Option<GateNan>,
     pub hard: Option<Hard>,
     /// Bounds for binary32 and binary64 results.
     pub bounds: [Option<Bound>; 2],
@@ -252,8 +265,13 @@ impl Case {
         self
     }
 
-    pub const fn nan_on_overflow(mut self, allows_nan: fn(&Operands<f64>) -> bool) -> Self {
+    pub const fn nan_on_overflow(mut self, allows_nan: OverflowSign) -> Self {
         self.nan_on_overflow = Some(allows_nan);
+        self
+    }
+
+    pub const fn nan_on_gate(mut self, allows_nan: GateNan) -> Self {
+        self.nan_on_gate = Some(allows_nan);
         self
     }
 

@@ -119,7 +119,7 @@ impl RealEulerian {
 impl ComplexEulerian {
     /// Outside the real axis, an overflowing coordinate may have an unresolved
     /// sign inside the super-overflow wedge.
-    pub fn polygamma_nan_on_overflow(&[re, im, order, ..]: &[f64; 6]) -> bool {
+    pub fn polygamma_nan_on_overflow(&[re, im, order, ..]: &[f64; 6], _: usize) -> bool {
         re.is_finite()
             && im.is_finite()
             && im != 0.0

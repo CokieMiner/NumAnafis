@@ -213,6 +213,7 @@ binary! {
     log(Positive, Positive) [f32, f64, crate::C32, crate::C64] std;
     pow(Positive, Quarter) [f32, f64, crate::C32, crate::C64] std;
     polygamma(Moderate, Order) [f32, f64, crate::C32, crate::C64];
+    zeta_deriv(Moderate, Order) [f32, f64, crate::C32, crate::C64];
     beta(Moderate, Moderate) [f32, f64, crate::C32, crate::C64];
 }
 

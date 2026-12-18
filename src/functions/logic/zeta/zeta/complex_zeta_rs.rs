@@ -150,7 +150,7 @@ impl ComplexZetaCold {
         let ([s1_re, s1_im], [s2_re, s2_im]) = main_sums((x, x_low), y, n_int);
 
         // Contour integral I1, I2 along w = w0 + e^{i*pi/4} r with h = 1/24, |j| <= 84.
-        let ln_w0 = ln_dw(w0);
+        let ln_w0 = Self::ln_dw(w0);
         let [(bcos_h, bcos_l), (bsin_h, bsin_l)] = phase_cos_sin(y, ln_w0, 0.25);
         let (bcos, bsin) = (bcos_h + bcos_l, bsin_h + bsin_l);
 
@@ -227,6 +227,66 @@ impl ComplexZetaCold {
             im: f64::from_bits(prod_im.round().to_bits() ^ parity),
         }
     }
+
+    /// 104-bit natural logarithm $\ln x$ for positive normal binary64 `x` via
+    /// $x = 2^{e}m$, $c = 1 + k/32$, $u = (m - c)/(m + c)$, $|u| \le 2^{-7}$.
+    pub fn ln_dw(x: f64) -> (f64, f64) {
+        let exp_bin = x.exponent();
+        let mantissa = x.scale(-exp_bin);
+        let index_f = Rounding::round(32.0 * (mantissa - 1.0));
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "0 <= index_f <= 32 for mantissa in [1, 2)"
+        )]
+        let index = index_f as usize;
+        let center = Dekker::mul_add(0.03125, index_f, 1.0);
+        let num = mantissa - center;
+        let (den, den_low) = mantissa.two_sum(center);
+        let raw_u = num / den;
+        let rem = Dekker::exact_mul_add(-raw_u, den, num);
+        let (arg, arg_low) = raw_u.two_sum(Dekker::mul_add(-raw_u, den_low, rem) / den);
+
+        let (sq, sq_err) = Dekker::two_product(arg, arg);
+        let sq_low = Dekker::mul_add(2.0 * arg, arg_low, sq_err);
+        let (cub, cub_err) = Dekker::two_product(sq, arg);
+        let cub_low = Dekker::mul_add(sq, arg_low, Dekker::mul_add(sq_low, arg, cub_err));
+        let (fifth, fifth_err) = Dekker::two_product(cub, sq);
+        let fifth_low = Dekker::mul_add(cub, sq_low, Dekker::mul_add(cub_low, sq, fifth_err));
+
+        let (t3, t3_err) = Dekker::two_product(cub, THIRD[0]);
+        let t3_low = Dekker::mul_add(cub, THIRD[1], Dekker::mul_add(cub_low, THIRD[0], t3_err));
+        let (t5, t5_err) = Dekker::two_product(fifth, FIFTH[0]);
+        let t5_low = Dekker::mul_add(
+            fifth,
+            FIFTH[1],
+            Dekker::mul_add(fifth_low, FIFTH[0], t5_err),
+        );
+        let tail = (fifth * sq)
+            * Dekker::mul_add(
+                sq,
+                Dekker::mul_add(sq, Dekker::mul_add(sq, 1.0 / 13.0, 1.0 / 11.0), 1.0 / 9.0),
+                1.0 / 7.0,
+            );
+
+        let (a1, e1) = arg.two_sum(t3);
+        let (a2, e2) = a1.two_sum(t5);
+        let (atanh_hi, atanh_lo) = a2.two_sum(((e1 + e2) + (arg_low + t3_low)) + (t5_low + tail));
+        let (s_hi, s_lo) = (2.0 * atanh_hi, 2.0 * atanh_lo);
+
+        let [tab_hi, tab_lo] = Tables::ZETA_LN_ATN.get(index).copied().unwrap_or_default();
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_precision_loss,
+            reason = "|exp_bin| <= 1024 converts exactly to f64"
+        )]
+        let (el_hi, el_lo) = Dekker::scale_double(exp_bin as f64, Tables::LN_2.into());
+
+        let (r1, re1) = el_hi.two_sum(tab_hi);
+        let (r2, re2) = r1.two_sum(s_hi);
+        r2.two_sum(((re1 + re2) + (el_lo + tab_lo)) + s_lo)
+    }
 }
 
 /// Compensated sums $S_{1} = \sum_{n=1}^{N} n^{-x - iy}$ and
@@ -244,7 +304,7 @@ fn main_sums((x, x_low): (f64, f64), y: f64, n_max: usize) -> (ComplexDw, Comple
             clippy::cast_precision_loss,
             reason = "n <= 6536 converts exactly to f64"
         )]
-        let ln_n = ln_dw(n as f64);
+        let ln_n = ComplexZetaCold::ln_dw(n as f64);
         let [cos_dw, sin_dw] = phase_cos_sin(y, ln_n, 0.0);
         let m1 = exp_neg_product((x, x_low), ln_n);
         let m2 = exp_neg_product(one_minus_x, ln_n);
@@ -391,66 +451,6 @@ fn chi_fixed((x, x_low): (f64, f64), y: f64) -> ([Wide; 2], u64) {
         power.pi_scaled(0.0, 0.5 * y * cot, None);
         (power.finish_wide(), k_parity ^ s_parity)
     }
-}
-
-/// 104-bit natural logarithm of a positive normal binary64 `x` via
-/// $x = 2^{e}m$, $c = 1 + k/32$, $u = (m - c)/(m + c)$, $|u| \le 2^{-7}$.
-fn ln_dw(x: f64) -> (f64, f64) {
-    let exp_bin = x.exponent();
-    let mantissa = x.scale(-exp_bin);
-    let index_f = Rounding::round(32.0 * (mantissa - 1.0));
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "0 <= index_f <= 32 for mantissa in [1, 2)"
-    )]
-    let index = index_f as usize;
-    let center = Dekker::mul_add(0.03125, index_f, 1.0);
-    let num = mantissa - center;
-    let (den, den_low) = mantissa.two_sum(center);
-    let raw_u = num / den;
-    let rem = Dekker::exact_mul_add(-raw_u, den, num);
-    let (arg, arg_low) = raw_u.two_sum(Dekker::mul_add(-raw_u, den_low, rem) / den);
-
-    let (sq, sq_err) = Dekker::two_product(arg, arg);
-    let sq_low = Dekker::mul_add(2.0 * arg, arg_low, sq_err);
-    let (cub, cub_err) = Dekker::two_product(sq, arg);
-    let cub_low = Dekker::mul_add(sq, arg_low, Dekker::mul_add(sq_low, arg, cub_err));
-    let (fifth, fifth_err) = Dekker::two_product(cub, sq);
-    let fifth_low = Dekker::mul_add(cub, sq_low, Dekker::mul_add(cub_low, sq, fifth_err));
-
-    let (t3, t3_err) = Dekker::two_product(cub, THIRD[0]);
-    let t3_low = Dekker::mul_add(cub, THIRD[1], Dekker::mul_add(cub_low, THIRD[0], t3_err));
-    let (t5, t5_err) = Dekker::two_product(fifth, FIFTH[0]);
-    let t5_low = Dekker::mul_add(
-        fifth,
-        FIFTH[1],
-        Dekker::mul_add(fifth_low, FIFTH[0], t5_err),
-    );
-    let tail = (fifth * sq)
-        * Dekker::mul_add(
-            sq,
-            Dekker::mul_add(sq, Dekker::mul_add(sq, 1.0 / 13.0, 1.0 / 11.0), 1.0 / 9.0),
-            1.0 / 7.0,
-        );
-
-    let (a1, e1) = arg.two_sum(t3);
-    let (a2, e2) = a1.two_sum(t5);
-    let (atanh_hi, atanh_lo) = a2.two_sum(((e1 + e2) + (arg_low + t3_low)) + (t5_low + tail));
-    let (s_hi, s_lo) = (2.0 * atanh_hi, 2.0 * atanh_lo);
-
-    let [tab_hi, tab_lo] = Tables::ZETA_LN_ATN.get(index).copied().unwrap_or_default();
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_precision_loss,
-        reason = "|exp_bin| <= 1024 converts exactly to f64"
-    )]
-    let (el_hi, el_lo) = Dekker::scale_double(exp_bin as f64, Tables::LN_2.into());
-
-    let (r1, re1) = el_hi.two_sum(tab_hi);
-    let (r2, re2) = r1.two_sum(s_hi);
-    r2.two_sum(((re1 + re2) + (el_lo + tab_lo)) + s_lo)
 }
 
 /// Double-word $(\cos, \sin)$ of $-y \cdot (\text{ln\_hi} + \text{ln\_lo}) + \pi \cdot \text{offset}$

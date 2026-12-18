@@ -7,7 +7,9 @@
 //! spacing. Results that are not finite numbers are compared by class:
 //! NaN with NaN, an infinity with the same infinity, or with a finite exact
 //! value that rounds to it, and a zero with a zero of the same sign. A case
-//! may allow NaN instead of an infinity when its sign is unresolved. With a
+//! may allow NaN for a component whose sign is unresolved on overflow, or
+//! inside a documented kernel gate region for that format (the case
+//! predicate owns the region definition). With a
 //! NaN operand the sign of a zero is not compared: IEEE 754 does not interpret
 //! the sign of a NaN, which may decide it. A component with a mixed bound is
 //! measured after subtracting its allowance, $2^{-j}$ ULP of its magnitude.
@@ -31,27 +33,37 @@ pub enum Outcome {
     Match,
     /// NaN for an overflowing component in a region without a sign guarantee.
     UnresolvedOverflow,
+    /// NaN for a finite component rejected by a documented kernel gate.
+    GatedNan,
     /// A difference of class or of the sign of a zero.
     Mismatch(&'static str),
 }
 
 impl Outcome {
     /// Measure `ours` against the exact value `exact`, less `allowance`;
-    /// `nan_operand` when an operand component is NaN, and `nan_on_overflow`
-    /// when the case permits NaN for an unresolved overflow sign.
+    /// `nan_operand` when an operand component is NaN, `nan_on_overflow` when
+    /// an overflowing component may have an unresolved sign, and `nan_on_gate`
+    /// when a documented kernel gate may return NaN for this component.
     pub fn of<T: Native>(
         ours: T,
         exact: &Float,
         nan_operand: bool,
         nan_on_overflow: bool,
+        nan_on_gate: bool,
         allowance: Option<&Float>,
     ) -> Self {
         let value = ours.exact();
         if exact.is_nan() || value.is_nan() {
             return if value.is_nan() && exact.is_nan() {
                 Self::Match
-            } else if nan_on_overflow && value.is_nan() && T::round(exact).to_f64().is_infinite() {
+            } else if value.is_nan() && nan_on_overflow && T::round(exact).to_f64().is_infinite() {
                 Self::UnresolvedOverflow
+            } else if value.is_nan() && nan_on_gate {
+                if T::round(exact).to_f64().is_infinite() {
+                    Self::UnresolvedOverflow
+                } else {
+                    Self::GatedNan
+                }
             } else if value.is_nan() {
                 Self::Mismatch("NaN for a number")
             } else {
@@ -127,6 +139,7 @@ pub struct Summary {
     pub mixed_subnormal: Option<(Float, Site)>,
     pub mismatches: u64,
     pub unresolved_overflows: u64,
+    pub gated_nans: u64,
     /// The first difference of class, with its reason.
     pub first_mismatch: Option<(&'static str, Site)>,
     /// The first error above a regional bound, with its operands and limit.
@@ -141,6 +154,7 @@ impl Summary {
         match outcome {
             Outcome::Match => {}
             Outcome::UnresolvedOverflow => self.unresolved_overflows += 1,
+            Outcome::GatedNan => self.gated_nans += 1,
             Outcome::Mismatch(reason) => {
                 self.mismatches += 1;
                 if self.first_mismatch.is_none() {
@@ -182,6 +196,7 @@ impl Summary {
         self.above_half += other.above_half;
         self.mismatches += other.mismatches;
         self.unresolved_overflows += other.unresolved_overflows;
+        self.gated_nans += other.gated_nans;
         self.regional_components += other.regional_components;
         if self.first_mismatch.is_none() {
             self.first_mismatch = other.first_mismatch;

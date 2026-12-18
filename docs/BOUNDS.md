@@ -514,6 +514,9 @@ have no proved kernel and return NaN.
 | `zeta` | real | `0.5 + 2^-10` | `0.5 + 2^-3` | none | `zeta.md` |
 | `zeta` | complex, real axis | `0.5 + 2^-10` | `0.5 + 2^-3` | none | `zeta.md`, `complex_zeta.md` |
 | `zeta` | complex, off axis (outside uncomputable strip) | `0.5 + 2^-9 ULP(S)` | `0.5 + 2^-3 ULP(S)` | same | `complex_zeta.md`, `complex_zeta_rs.md` |
+| `zeta_deriv` | real, supported domain ($0 \le n \le 2^{63} - 1$) | `0.5 + 2^-9` | `0.5 + 2^-3` | same | `zeta_deriv.md`, `zeta_deriv_f32.md`, `zeta_deriv_neg.md`, `zeta_deriv_cold.md`, `zeta_deriv_neg_cold.md`, `zeta_deriv_quad.md` |
+| `zeta_deriv` | complex, real axis | `0.5 + 2^-9` | `0.5 + 2^-3` | same | `zeta_deriv.md`, `complex_zeta_deriv.md` |
+| `zeta_deriv` | complex, off axis (supported domain) | `0.5 + 2^-6 + 2^-6 ULP(S)` | `0.5 + 2^-2 + 2^-3 ULP(S)` | same | `complex_zeta_deriv.md`, `complex_zeta_deriv_f32.md`, `complex_zeta_deriv_fast.md`, `complex_zeta_deriv_lhp.md`, `complex_zeta_deriv_cold.md`, `complex_zeta_deriv_cauchy.md`, `complex_zeta_deriv_jet.md`, `complex_zeta_deriv_rs.md` |
 
 - **Real `zeta`:** $\zeta(x)$ is NaN at $1$ and $-\infty$, $+1$ at $+\infty$
   and for $x \ge 54$ (`f64`) / $x \ge 25$ (`f32`), $-1/2$ at $\pm 0$, and $+0$
@@ -534,6 +537,48 @@ have no proved kernel and return NaN.
   $|\chi(z)|\sum_{k=1}^{N} k^{x-1}$ on the Riemann–Siegel regime $y > 256$);
   and $S(z) = |\chi(z)| S(1 - \bar z)$ for $x < -1/2$ (`complex_zeta.md`,
   `complex_zeta_rs.md`).
+- **Real `zeta_deriv`:** $\zeta^{(n)}(x)$ rounds `order` to the nearest integer
+  (halfway cases away from zero) for $0 \le n \le 2^{63} - 1$ (`NaN` otherwise,
+  with lossless `i64` forwarding on `Real`, `Complex`, and `Number`),
+  delegating $n = 0$ identically to `zeta`. For $n \ge 1$, $x = 1$ gives
+  $-\infty$ (odd $n$) or `NaN` (even $n$), $+\infty$ gives $(-1)^{n}0$, and
+  $-\infty$ gives `NaN`. All $x \ge 0$ ($0 \le n \le 2^{63} - 1$) and
+  $-270 < x < 0$ ($1 \le n \le 600$) meet the stated relative bound, including
+  subnormals, whenever the `Wide` guard or the certified `Quad` domain and
+  separation gate clears; uncertified real zeros on $x < -1$, unseparated
+  far-negative inputs ($x \le -270$, including $n = 1$ within $2^{-205}$ of a
+  zero), and $n > 600$ outside the pole disk $|x - 1| \le R_{\text{pole}}(n)$
+  and positive peak/Dirichlet domains return `NaN` (`zeta_deriv.md`,
+  `zeta_deriv_cold.md`, `zeta_deriv_neg_cold.md`, `zeta_deriv_quad.md`).
+- **Complex `zeta_deriv`:** Rounds $\operatorname{Re}(\text{order})$ to the
+  nearest integer (ties away from zero, ignoring $\operatorname{Im}(\text{order})$)
+  for $0 \le n \le 2^{63} - 1$ (`(NaN, NaN)` otherwise), delegates $n = 0$ to
+  complex `zeta`, commutes with conjugation bit for bit
+  ($\zeta^{(n)}(\bar z) = \overline{\zeta^{(n)}(z)}$), and matches real
+  `zeta_deriv` on the real axis (preserving signed imaginary zero and returning
+  `(NaN, NaN)` when the real value is `NaN`). For $n \ge 1$, $+\infty + iy$
+  with finite $y$ gives $((-1)^{n}0, 0\cdot\operatorname{sgn}(y))$ and all
+  other nonfinite inputs give `(NaN, NaN)`. Off the real axis, the mixed
+  magnitude is $S = \max(|\operatorname{Re}\zeta^{(n)}(z)|, |\operatorname{Im}\zeta^{(n)}(z)|)$.
+  Complex Dirichlet tails round each component after applying its phase, so one
+  component can remain finite even when the other overflows; for $n \ge 50000$
+  above the peak band, the shifted Dirichlet window determines overflow signs
+  for $n/x \le 8.8$.
+- **Complex `zeta_deriv` acceptance gates:** Where accuracy cannot be certified
+  to the stated bound, the kernel returns `NaN` (componentwise for uncertified
+  overflow/pole minor components, `(NaN, NaN)` otherwise): inside the
+  high-$|y|$ strip ($|y| > 2^{28}$, $|x| < 23.5 + 0.7n$), for $n > 600$ outside
+  the pole/peak/Dirichlet domains, when a finite unshifted Dirichlet sum
+  cancels past $2^{24}$ or hits its cutoff without dropping, when a
+  left-half-plane jet fails on $x \le -270$ or $|y| > 2^{28}$, or when all
+  applicable stages (Euler–Maclaurin jets, Riemann–Siegel, tiny-$y$
+  linearization, and the four-gate Saddle-Radius Cauchy integrator) reject due
+  to cancellation or remainder bounds (`complex_zeta_deriv.md`,
+  `complex_zeta_deriv_cold.md`, `complex_zeta_deriv_cauchy.md`,
+  `complex_zeta_deriv_jet.md`, `complex_zeta_deriv_rs.md`). Because binary32
+  has a wider target allowance, binary32 can return a certified finite value at
+  high-cancellation strip points where binary64 returns `(NaN, NaN)`; each
+  format's bound holds wherever that format returns a finite value.
 
 ---
 

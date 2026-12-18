@@ -59,8 +59,9 @@ from pathlib import Path
 from flint import acb, acb_series, arb, arb_series, ctx, fmpq
 
 HERE = Path(__file__).parent
-TABLES = HERE.parent / "tables" / "zeta" / "complex_zeta.rs"
-SPEC = importlib.util.spec_from_file_location("gamma", HERE.parent / "eulerian" / "gamma" / "gamma.py")
+LOGIC = HERE.parent.parent
+TABLES = LOGIC / "tables" / "zeta" / "complex_zeta.rs"
+SPEC = importlib.util.spec_from_file_location("gamma", LOGIC / "eulerian" / "gamma" / "gamma.py")
 G = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(G)
 G.ctx.prec = 1400
@@ -875,7 +876,7 @@ def certify() -> None:
     if not TABLES.is_file():
         raise FileNotFoundError(f"{TABLES} not found; run with --write first")
     source = (
-        (HERE.parent / "tables" / "constants.rs").read_text(encoding="utf-8")
+        (LOGIC / "tables" / "constants.rs").read_text(encoding="utf-8")
         + TABLES.read_text(encoding="utf-8")
     )
     expected = generate()

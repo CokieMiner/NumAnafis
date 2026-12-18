@@ -187,3 +187,15 @@ component of the complex operand are in $\pm[2^{-10}, 2^6)$.
 | `f64` | 112 | 229 |
 | `Complex<f32>` | 267 | 415 |
 | `Complex<f64>` | 609 | 1029 |
+
+## Zeta derivatives
+
+Orders $n \in \lbrace 3, \dots, 34 \rbrace$; the real operand and each
+component of the complex operand are in $\pm[2^{-10}, 2^6)$.
+
+| Format | Default | Portable |
+|---|---:|---:|
+| `f32` | 1362 | 2327 |
+| `f64` | 2009 | 3746 |
+| `Complex<f32>` | 13960 | 20080 |
+| `Complex<f64>` | 48450 | 72820 |

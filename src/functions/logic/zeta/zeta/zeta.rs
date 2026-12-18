@@ -56,7 +56,8 @@ const EVEN_INTEGERS: f64 = f64::from_bits(0x4340_0000_0000_0000);
 /// $2^{24}$: every binary32 value $\le -2^{24}$ is an even integer.
 const EVEN_INTEGERS32: f64 = 16_777_216.0;
 
-/// The Riemann zeta function of one native format.
+/// The Riemann zeta function of one native format. Derivatives are the
+/// separate `ZetaDerivFunction` trait in `zeta_deriv`.
 pub trait ZetaFunction: Sized {
     /// $\zeta(x)$: NaN at $1$ and $-\infty$, $+1$ at $+\infty$, $-1/2$ at
     /// $\pm 0$, and $+0$ at the negative even integers.

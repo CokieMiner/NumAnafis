@@ -122,7 +122,11 @@ fn evaluate<T: Native>(case: &Case, components: &Operands<T>, summary: &mut Summ
                 Float::with_val(64, Float::i_exp(1, scale_unit - j))
             });
         let nan_on_overflow = case.nan_on_overflow.is_some_and(|allows_nan| {
-            value.to_f64().is_nan() && allows_nan(&components.map(Native::to_f64))
+            value.to_f64().is_nan() && allows_nan(&components.map(Native::to_f64), component)
+        });
+        let nan_on_gate = case.nan_on_gate.is_some_and(|allows_nan| {
+            value.to_f64().is_nan()
+                && allows_nan(&components.map(Native::to_f64), component, T::INDEX)
         });
         summary.record(
             Outcome::of(
@@ -130,6 +134,7 @@ fn evaluate<T: Native>(case: &Case, components: &Operands<T>, summary: &mut Summ
                 &exact,
                 nan_operand,
                 nan_on_overflow,
+                nan_on_gate,
                 allowance.as_ref(),
             ),
             Site {

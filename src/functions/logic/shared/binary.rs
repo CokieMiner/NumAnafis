@@ -67,7 +67,9 @@ pub trait Binary:
     }
 
     /// The exponent $e$ with $2^e \le |x| < 2^{e+1}$ of a finite nonzero value,
-    /// subnormals included.
+    /// subnormals included. Zero maps to an exponent below the least subnormal
+    /// binade, so differences and maxima against finite exponents stay finite
+    /// and very negative instead of wrapping.
     fn exponent(self) -> i64;
 
     /// $x 2^n$, rounded once to nearest even.
@@ -88,6 +90,13 @@ macro_rules! impl_binary {
             #[inline]
             fn exponent(self) -> i64 {
                 let magnitude = self.to_bits() & (<$bits>::MAX >> 1);
+                if magnitude == 0 {
+                    // Two below the least subnormal binade: binary64 $-1076$,
+                    // binary32 $-151$. The
+                    // subnormal branch below would wrap the word-width
+                    // subtraction for a zero magnitude.
+                    return -($bias + $fraction + 1);
+                }
                 let field = i64::from((magnitude >> $fraction).cast_signed());
                 if field == 0 {
                     i64::from(<$bits>::BITS - 1 - magnitude.leading_zeros())

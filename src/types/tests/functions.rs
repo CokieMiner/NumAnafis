@@ -265,9 +265,25 @@ fn evaluator_special_functions_satisfy_scalar_and_complex_identities() {
             < 1e-13
     );
 
+    assert_eq!(n(0).zeta_deriv(&n(0)), r(-1, 2));
+    assert_eq!(n(-2).zeta_deriv(&n(0)), n(0));
+    assert_eq!(n(2).zeta_deriv(&n(0)), n(2).zeta());
+    assert!(
+        (n(2).zeta_deriv(&n(1)).to_f64() - f64::from_bits(0xbfee_0065_3256_ab8a)).abs() < 1e-14
+    );
+    assert!(
+        (c(2.0, 3.0).zeta_deriv(&n(1))
+            - c(
+                f64::from_bits(0x3fc1_efc4_3360_d4a4),
+                f64::from_bits(0x3f96_07f1_9e5f_588b)
+            ))
+        .abs()
+        .to_f64()
+            < 1e-14
+    );
+
     // Unproved special-function families return NaN rather than uncertified values.
     for unproved in [
-        n(2).zeta_deriv(&n(0)),
         n(2).hermite(&n(3)),
         n(0).elliptic_k(),
         n(0).elliptic_e(),
@@ -287,13 +303,15 @@ fn discrete_parameter_storage_does_not_change_the_receiver_domain() {
             evaluated.is_float(),
             "real receiver stays in the real float tier"
         );
+        let zeta_d = n(1.25).zeta_deriv(&order);
+        assert_eq!(zeta_d, n(1.25).zeta_deriv(&expected));
+        assert!(
+            zeta_d.is_float(),
+            "real receiver stays in the real float tier"
+        );
     }
-    for unproved in [
-        n(1.25).zeta_deriv(&c(2, -0.0)),
-        n(0).lambert_w(&c(-1, -0.0)),
-    ] {
-        assert!(unproved.is_nan() && unproved.is_float());
-    }
+    let unproved = n(0).lambert_w(&c(-1, -0.0));
+    assert!(unproved.is_nan() && unproved.is_float());
 }
 
 #[test]

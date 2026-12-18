@@ -9,7 +9,10 @@
 //! itself, so an exact zero real part stays exact; an even one maps it into
 //! the real axis, so the imaginary part stays exact zero.
 
-use crate::{functions::ComplexPolygammaFunction, traits::Numeric};
+use crate::{
+    functions::{ComplexPolygammaFunction, ComplexZetaDerivFunction},
+    traits::Numeric,
+};
 
 use super::{
     Complex, ComplexArithmetic, ComplexStorage, FloatMath, FloatType, IntMath, Number, Real,
@@ -479,7 +482,26 @@ impl Numeric for Complex {
         )
     }
 
-    analytic_discrete!(zeta_deriv, lambert_w);
+    fn zeta_deriv(&self, order: &Self) -> Self {
+        let Some(integer) = order.re.rounded_integer() else {
+            return Self {
+                re: Real::nan(),
+                im: Real::nan(),
+            };
+        };
+        real_axis(self, |value| {
+            Numeric::zeta_deriv(value, &Real::Int(integer))
+        })
+        .unwrap_or_else(|| {
+            native(
+                self,
+                ComplexZetaDerivFunction::zeta_deriv_order(self.float_components(), integer),
+                Parity::General,
+            )
+        })
+    }
+
+    analytic_discrete!(lambert_w);
 
     fn assoc_legendre(&self, degree: &Self, order: &Self) -> Self {
         if matches!((&degree.im, &order.im), (Real::Int(0), Real::Int(0)))

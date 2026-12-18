@@ -68,6 +68,12 @@ impl Summary {
                 self.unresolved_overflows
             );
         }
+        if self.gated_nans != 0 {
+            println!(
+                "  gate-rejected NaNs: {} components outside the bounds",
+                self.gated_nans
+            );
+        }
         if self.regional_components != 0 {
             println!(
                 "  regional final-result bounds checked on {} components",

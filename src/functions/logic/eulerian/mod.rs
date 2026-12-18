@@ -6,8 +6,8 @@
 
 use super::{
     Angle, Bearing, Binary, ComplexLogarithm, ComplexQuotient, Dekker, FixedPower, HyperbolicPair,
-    Kernel, Multiplier, NATURAL_BASE, NATURAL_LOGARITHM, Power, Quad, Reduction, Root,
-    Rounding, SHIFT, Scaled, Tables, Wide,
+    Kernel, Multiplier, NATURAL_BASE, NATURAL_LOGARITHM, Power, Quad, Reduction, Root, Rounding,
+    SHIFT, Scaled, Tables, Wide,
 };
 
 mod beta;

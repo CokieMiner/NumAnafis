@@ -18,6 +18,66 @@ use gmp_mpfr_sys::mpfr::{
 };
 use rug::Float;
 
+macro_rules! unary_prec {
+    ($($name:ident => $ffi:ident),* $(,)?) => {
+        $(
+            pub fn $name(&self, precision: i64) -> Self {
+                let mut result = Self::new();
+                // SAFETY: both balls are initialized.
+                unsafe {
+                    $ffi(&raw mut result.0, &raw const self.0, precision);
+                }
+                result
+            }
+        )*
+    };
+}
+
+macro_rules! unary_exact {
+    ($($name:ident => $ffi:ident),* $(,)?) => {
+        $(
+            pub fn $name(&self) -> Self {
+                let mut result = Self::new();
+                // SAFETY: both balls are initialized.
+                unsafe {
+                    $ffi(&raw mut result.0, &raw const self.0);
+                }
+                result
+            }
+        )*
+    };
+}
+
+macro_rules! binary_prec {
+    ($($name:ident => $ffi:ident),* $(,)?) => {
+        $(
+            pub fn $name(&self, other: &Self, precision: i64) -> Self {
+                let mut result = Self::new();
+                // SAFETY: all three balls are initialized.
+                unsafe {
+                    $ffi(&raw mut result.0, &raw const self.0, &raw const other.0, precision);
+                }
+                result
+            }
+        )*
+    };
+}
+
+macro_rules! const_prec {
+    ($($name:ident => $ffi:ident),* $(,)?) => {
+        $(
+            pub fn $name(precision: i64) -> Self {
+                let mut result = Self::new();
+                // SAFETY: `result` is initialized.
+                unsafe {
+                    $ffi(&raw mut result.0, precision);
+                }
+                result
+            }
+        )*
+    };
+}
+
 /// An initialized real ball, cleared on drop.
 pub struct Ball(ArbStruct);
 
@@ -49,8 +109,7 @@ impl Ball {
         for doubling in 0..10 {
             let working = (i64::from(precision) + 64) << doubling;
             (first, second) = compute(working);
-            let ok_first = !check_first || accurate(&first.0, accuracy);
-            if ok_first && accurate(&second.0, accuracy) {
+            if (!check_first || accurate(&first.0, accuracy)) && accurate(&second.0, accuracy) {
                 break;
             }
         }
@@ -87,29 +146,20 @@ impl Ball {
         ball
     }
 
-    pub fn ln(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_log(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn zeta(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_zeta(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
     pub fn zeta_u64(s: u64, precision: i64) -> Self {
         let mut result = Self::new();
         // SAFETY: `result` is initialized.
         unsafe {
             arb_zeta_ui(&raw mut result.0, s, precision);
+        }
+        result
+    }
+
+    pub fn factorial_u64(n: u64, precision: i64) -> Self {
+        let mut result = Self::new();
+        // SAFETY: `result` is initialized.
+        unsafe {
+            arb_fac_ui(&raw mut result.0, n, precision);
         }
         result
     }
@@ -123,40 +173,20 @@ impl Ball {
         }
     }
 
-    pub fn sqrt_pi(precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: `result` is initialized.
+    /// $\log_{2}$ of an upper bound on $|x|$ (`-∞` for the exact zero ball).
+    pub fn log2_abs_upper(&self) -> f64 {
+        let mut upper = Self::new();
+        let mut value = Float::new(128);
+        // SAFETY: both balls are initialized; `arf_struct` is the first field of `ArbStruct`.
         unsafe {
-            arb_const_sqrt_pi(&raw mut result.0, precision);
+            arb_get_abs_ubound_arf(&raw mut upper.0, &raw const self.0, 64);
+            let _ = arf_get_mpfr(value.as_raw_mut(), &raw const upper.0, RNDN);
         }
-        result
-    }
-
-    pub fn pi(precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: `result` is initialized.
-        unsafe {
-            arb_const_pi(&raw mut result.0, precision);
+        if value.is_zero() {
+            f64::NEG_INFINITY
+        } else {
+            Float::with_val(64, value.log2_ref()).to_f64()
         }
-        result
-    }
-
-    pub fn lgamma(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_lgamma(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn neg(&self) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_neg(&raw mut result.0, &raw const self.0);
-        }
-        result
     }
 
     /// Enlarge the ball by the upper bound of `error`'s absolute magnitude.
@@ -167,98 +197,11 @@ impl Ball {
         }
     }
 
-    pub fn add(&self, other: &Self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: all three balls are initialized.
-        unsafe {
-            arb_add(
-                &raw mut result.0,
-                &raw const self.0,
-                &raw const other.0,
-                precision,
-            );
-        }
-        result
-    }
-
     pub fn add_u64(&self, value: u64, precision: i64) -> Self {
         let mut result = Self::new();
         // SAFETY: both balls are initialized.
         unsafe {
             arb_add_ui(&raw mut result.0, &raw const self.0, value, precision);
-        }
-        result
-    }
-
-    pub fn min(&self, other: &Self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: all three balls are initialized.
-        unsafe {
-            arb_min(
-                &raw mut result.0,
-                &raw const self.0,
-                &raw const other.0,
-                precision,
-            );
-        }
-        result
-    }
-
-    pub fn mul(&self, other: &Self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: all three balls are initialized.
-        unsafe {
-            arb_mul(
-                &raw mut result.0,
-                &raw const self.0,
-                &raw const other.0,
-                precision,
-            );
-        }
-        result
-    }
-
-    pub fn sqr(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_sqr(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn inv(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_inv(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn exp(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_exp(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn erfc(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_hypgeom_erfc(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn erfi(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            arb_hypgeom_erfi(&raw mut result.0, &raw const self.0, precision);
         }
         result
     }
@@ -271,6 +214,20 @@ impl Ball {
         }
         result
     }
+
+    const_prec!(sqrt_pi => arb_const_sqrt_pi, pi => arb_const_pi);
+    unary_exact!(neg => arb_neg);
+    unary_prec!(
+        ln => arb_log,
+        zeta => arb_zeta,
+        lgamma => arb_lgamma,
+        sqr => arb_sqr,
+        inv => arb_inv,
+        exp => arb_exp,
+        erfc => arb_hypgeom_erfc,
+        erfi => arb_hypgeom_erfi,
+    );
+    binary_prec!(add => arb_add, min => arb_min, mul => arb_mul);
 }
 
 impl Drop for Ball {
@@ -283,6 +240,7 @@ impl Drop for Ball {
 }
 
 /// An initialized complex ball, cleared on drop.
+#[repr(transparent)]
 pub struct Disc(AcbStruct);
 
 impl Disc {
@@ -308,6 +266,29 @@ impl Disc {
             result = compute(working);
             let [real, imaginary] = &result.0.0;
             if accurate(real, accuracy) && accurate(imaginary, accuracy) {
+                break;
+            }
+        }
+        let [real, imaginary] = &result.0.0;
+        (midpoint(real, precision), midpoint(imaginary, precision))
+    }
+
+    /// Evaluate `compute` starting at `start_working` bits for at most
+    /// `max_doublings` iterations until each component is `accuracy`-accurate
+    /// or its whole ball lies below $2^{-(\text{accuracy} + 20)}$ of the
+    /// modulus lower bound, then round midpoints.
+    pub fn converge_with_modulus(
+        precision: u32,
+        accuracy: u32,
+        start_working: i64,
+        max_doublings: u32,
+        mut compute: impl FnMut(i64) -> Self,
+    ) -> (Float, Float) {
+        let mut result = Self::new();
+        for doubling in 0..max_doublings {
+            let working = start_working << doubling;
+            result = compute(working);
+            if modulus_accurate(&result, accuracy, working) {
                 break;
             }
         }
@@ -366,42 +347,6 @@ impl Disc {
         disc
     }
 
-    pub fn conj(&self) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_conj(&raw mut result.0, &raw const self.0);
-        }
-        result
-    }
-
-    pub fn inv(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_inv(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn ln(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_log(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn zeta(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_zeta(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
     pub fn polygamma_u64(&self, order: u64, precision: i64) -> Self {
         let index = Self::from_balls(&Ball::of_u64(order), &Ball::of(0.0));
         let mut result = Self::new();
@@ -417,10 +362,21 @@ impl Disc {
         result
     }
 
+    pub fn polygamma(&self, order: u8, precision: i64) -> Self {
+        self.polygamma_u64(u64::from(order), precision)
+    }
+
+    /// Whether each component's absolute upper bound is below
+    /// $2^{-\text{drop\_bits}}$ times the modulus lower bound.
+    pub fn components_below_modulus(&self, drop_bits: i64, working: i64) -> [bool; 2] {
+        let threshold = modulus_threshold(self, drop_bits, working);
+        let [real, imaginary] = &self.0.0;
+        [real, imaginary].map(|ball| ball_below_threshold(ball, &threshold))
+    }
+
     pub fn parts_abs(&self) -> (Ball, Ball) {
         let [real, imaginary] = &self.0.0;
-        let mut first = Ball::new();
-        let mut second = Ball::new();
+        let (mut first, mut second) = (Ball::new(), Ball::new());
         // SAFETY: all four balls are initialized.
         unsafe {
             arb_abs(&raw mut first.0, real);
@@ -438,50 +394,9 @@ impl Disc {
         result
     }
 
-    pub fn neg(&self) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_neg(&raw mut result.0, &raw const self.0);
-        }
-        result
-    }
-
-    pub fn div_i(&self) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_div_onei(&raw mut result.0, &raw const self.0);
-        }
-        result
-    }
-
-    pub fn add(&self, other: &Self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: all three balls are initialized.
-        unsafe {
-            acb_add(
-                &raw mut result.0,
-                &raw const self.0,
-                &raw const other.0,
-                precision,
-            );
-        }
-        result
-    }
-
-    pub fn mul(&self, other: &Self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: all three balls are initialized.
-        unsafe {
-            acb_mul(
-                &raw mut result.0,
-                &raw const self.0,
-                &raw const other.0,
-                precision,
-            );
-        }
-        result
+    /// $\log_{2}$ of an upper bound on $|z|$ (`-∞` for the exact zero ball).
+    pub fn log2_abs_upper(&self, precision: i64) -> f64 {
+        self.abs(precision).log2_abs_upper()
     }
 
     pub fn mul_ball(&self, factor: &Ball, precision: i64) -> Self {
@@ -498,111 +413,6 @@ impl Disc {
         result
     }
 
-    pub fn sqr(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_sqr(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn exp(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_exp(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn erf(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_hypgeom_erf(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn erfc(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_hypgeom_erfc(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn erfi(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_hypgeom_erfi(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn gamma(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_gamma(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn rgamma(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_rgamma(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn lgamma(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_lgamma(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn polygamma(&self, order: u8, precision: i64) -> Self {
-        let index = Self::of(f64::from(order), 0.0);
-        let mut result = Self::new();
-        // SAFETY: all three balls are initialized and distinct.
-        unsafe {
-            acb_polygamma(
-                &raw mut result.0,
-                &raw const index.0,
-                &raw const self.0,
-                precision,
-            );
-        }
-        result
-    }
-
-    pub fn cot_pi(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_cot_pi(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
-    pub fn sin_pi(&self, precision: i64) -> Self {
-        let mut result = Self::new();
-        // SAFETY: both balls are initialized.
-        unsafe {
-            acb_sin_pi(&raw mut result.0, &raw const self.0, precision);
-        }
-        result
-    }
-
     pub fn pow_i64(&self, power: i64, precision: i64) -> Self {
         let mut result = Self::new();
         // SAFETY: both balls are initialized.
@@ -611,6 +421,141 @@ impl Disc {
         }
         result
     }
+
+    /// Taylor jet $\lbrace \zeta^{(k)}(s)/k! \rbrace_{k = 0}^{\text{len} - 1}$ via
+    /// `acb_dirichlet_zeta_jet_rs` ($O(\sqrt{|t|})$ for large $|t|$).
+    pub fn zeta_jet_rs(&self, len: usize, precision: i64) -> Vec<Self> {
+        let mut out: Vec<Self> = (0..len).map(|_| Self::new()).collect();
+        let len_i64 = i64::try_from(len).unwrap_or(0);
+        // SAFETY: `Disc` is `repr(transparent)` over `AcbStruct`, and all `len` elements are initialized.
+        unsafe {
+            acb_dirichlet_zeta_jet_rs(
+                out.as_mut_ptr().cast(),
+                &raw const self.0,
+                len_i64,
+                precision,
+            );
+        }
+        out
+    }
+
+    /// Taylor jet $\lbrace \zeta^{(k)}(s)/k! \rbrace_{k = 0}^{\text{len} - 1}$ via
+    /// `acb_dirichlet_zeta_jet` (for $\operatorname{Re} s \ge 0$) or
+    /// `_acb_poly_zeta_cpx_series` with $a = 1$ (for $\operatorname{Re} s < 0$,
+    /// avoiding FLINT's reflection-near-$0$ blowup); with `deflate`, the jet of
+    /// $\zeta(s) - 1/(s - 1)$.
+    pub fn zeta_jet(&self, len: usize, precision: i64, deflate: bool) -> Vec<Self> {
+        let mut out: Vec<Self> = (0..len).map(|_| Self::new()).collect();
+        let len_i64 = i64::try_from(len).unwrap_or(0);
+        // SAFETY: `Disc` is `repr(transparent)` over `AcbStruct`, `self.0.0[0]`
+        // is an initialized `arb_struct`, and all `len` output elements are initialized.
+        unsafe {
+            // Avoid FLINT's reflection-near-0 blowup when Re(s) < 0 and |s| < 1.
+            let near_zero_lhp = arf_sgn(&raw const self.0.0[0]) < 0
+                && arf_cmpabs_2exp_si(&raw const self.0.0[0], 0) < 0
+                && arf_cmpabs_2exp_si(&raw const self.0.0[1], 0) < 0;
+            if near_zero_lhp {
+                let one = Self::of(1.0, 0.0);
+                _acb_poly_zeta_cpx_series(
+                    out.as_mut_ptr().cast(),
+                    &raw const self.0,
+                    &raw const one.0,
+                    i32::from(deflate),
+                    len_i64,
+                    precision,
+                );
+            } else {
+                acb_dirichlet_zeta_jet(
+                    out.as_mut_ptr().cast(),
+                    &raw const self.0,
+                    i32::from(deflate),
+                    len_i64,
+                    precision,
+                );
+            }
+        }
+        out
+    }
+
+    /// Power series $\ln\Gamma(h(t))$ truncated to `len` terms.
+    pub fn lgamma_series(input: &[Self], len: usize, precision: i64) -> Vec<Self> {
+        let mut out: Vec<Self> = (0..len).map(|_| Self::new()).collect();
+        let (in_len, out_len) = (
+            i64::try_from(input.len()).unwrap_or(0),
+            i64::try_from(len).unwrap_or(0),
+        );
+        // SAFETY: `Disc` is `repr(transparent)` over `AcbStruct`; both slices are initialized and disjoint.
+        unsafe {
+            _acb_poly_lgamma_series(
+                out.as_mut_ptr().cast(),
+                input.as_ptr().cast(),
+                in_len,
+                out_len,
+                precision,
+            );
+        }
+        out
+    }
+
+    /// Power series $\exp(h(t))$ truncated to `len` terms.
+    pub fn exp_series(input: &[Self], len: usize, precision: i64) -> Vec<Self> {
+        let mut out: Vec<Self> = (0..len).map(|_| Self::new()).collect();
+        let (in_len, out_len) = (
+            i64::try_from(input.len()).unwrap_or(0),
+            i64::try_from(len).unwrap_or(0),
+        );
+        // SAFETY: `Disc` is `repr(transparent)` over `AcbStruct`; both slices are initialized and disjoint.
+        unsafe {
+            _acb_poly_exp_series(
+                out.as_mut_ptr().cast(),
+                input.as_ptr().cast(),
+                in_len,
+                out_len,
+                precision,
+            );
+        }
+        out
+    }
+
+    /// Truncated polynomial product $a(t)b(t) \bmod t^{\text{len}}$.
+    pub fn poly_mullow(a: &[Self], b: &[Self], len: usize, precision: i64) -> Vec<Self> {
+        let (lhs, rhs) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+        let mut out: Vec<Self> = (0..len).map(|_| Self::new()).collect();
+        let l1 = i64::try_from(lhs.len()).unwrap_or(0);
+        let l2 = i64::try_from(rhs.len()).unwrap_or(0);
+        let out_len = i64::try_from(len).unwrap_or(0);
+        // SAFETY: `Disc` is `repr(transparent)` over `AcbStruct`, `l1 >= l2`, and buffers are disjoint.
+        unsafe {
+            _acb_poly_mullow(
+                out.as_mut_ptr().cast(),
+                lhs.as_ptr().cast(),
+                l1,
+                rhs.as_ptr().cast(),
+                l2,
+                out_len,
+                precision,
+            );
+        }
+        out
+    }
+
+    unary_exact!(conj => acb_conj, neg => acb_neg, div_i => acb_div_onei);
+    unary_prec!(
+        inv => acb_inv,
+        ln => acb_log,
+        zeta => acb_zeta,
+        sqr => acb_sqr,
+        exp => acb_exp,
+        erf => acb_hypgeom_erf,
+        erfc => acb_hypgeom_erfc,
+        erfi => acb_hypgeom_erfi,
+        gamma => acb_gamma,
+        rgamma => acb_rgamma,
+        lgamma => acb_lgamma,
+        cot_pi => acb_cot_pi,
+        sin_pi => acb_sin_pi,
+    );
+    binary_prec!(add => acb_add, mul => acb_mul);
 }
 
 impl Drop for Disc {
@@ -622,20 +567,47 @@ impl Drop for Disc {
     }
 }
 
-/// Whether a ball is exact, narrower than $2^{-p-16}$ of its midpoint,
-/// enclosed strictly inside $(-2^{-2000}, 2^{-2000})$, or strictly outside
-/// $[-2^{1100}, 2^{1100}]$ with definite sign.
+/// Lower bound on $|z| \cdot 2^{-\text{drop\_bits}}$ used by modulus tests.
+fn modulus_threshold(disc: &Disc, drop_bits: i64, working: i64) -> Ball {
+    let modulus = disc.abs(working);
+    let mut lower = Ball::new();
+    // SAFETY: both balls are initialized; `arf_struct` is the first field of `ArbStruct`.
+    unsafe {
+        arb_get_abs_lbound_arf(&raw mut lower.0, &raw const modulus.0, 64);
+    }
+    lower.scale(-drop_bits)
+}
+
+/// Whether a ball's absolute upper bound lies strictly below `threshold`.
+fn ball_below_threshold(ball: &ArbStruct, threshold: &Ball) -> bool {
+    let mut upper = Ball::new();
+    // SAFETY: both balls are initialized; `arf_struct` is the first field of `ArbStruct`.
+    unsafe {
+        arb_get_abs_ubound_arf(&raw mut upper.0, ball, 64);
+        arf_cmpabs(&raw const upper.0, &raw const threshold.0) < 0
+    }
+}
+
+/// Whether each component of `disc` is `accuracy`-accurate or below
+/// $2^{-(\text{accuracy} + 20)}$ of the modulus lower bound.
+fn modulus_accurate(disc: &Disc, accuracy: u32, working: i64) -> bool {
+    let threshold = modulus_threshold(disc, i64::from(accuracy) + 20, working);
+    let [real, imaginary] = &disc.0.0;
+    [real, imaginary].into_iter().all(|ball| {
+        accurate(ball, accuracy)
+            || (!midpoint(ball, 64).is_nan() && ball_below_threshold(ball, &threshold))
+    })
+}
+
+/// Whether a ball is exact, narrower than $2^{-p - 16}$ of its midpoint,
+/// below $2^{-2000}$, or above $2^{1100}$ with definite sign.
 fn accurate(ball: &ArbStruct, precision: u32) -> bool {
     // SAFETY: the ball is initialized.
     let bits = unsafe { arb_rel_accuracy_bits(ball) };
     bits >= i64::from(precision) + 16 || below_underflow(ball) || above_overflow(ball)
 }
 
-/// The midpoint of a ball rounded to nearest at `precision` bits. Magnitudes
-/// beyond $[2^{-4096}, 2^{4096}]$ (including nonzero balls enclosed inside
-/// $(-2^{-2000}, 2^{-2000})$) are clamped to those exponents with their sign:
-/// far beyond binary64's range, while staying inside `i32` exponents for
-/// `Float::get_exp` and avoiding underflow to an exact zero.
+/// Midpoint rounded to nearest at `precision` bits, clamping beyond $[2^{-4096}, 2^{4096}]$.
 fn midpoint(ball: &ArbStruct, precision: u32) -> Float {
     // SAFETY: `ball` is an initialized ball whose midpoint is its first field.
     let (exact_zero, sign) = unsafe { (arb_is_zero(ball) != 0, arf_sgn(ball)) };
@@ -664,14 +636,11 @@ fn midpoint(ball: &ArbStruct, precision: u32) -> Float {
         }
     }
     let mut value = Float::new(precision);
-    // SAFETY: `value` is an initialized MPFR number and `ball` an initialized
-    // ball, whose midpoint is its first field.
+    // SAFETY: `value` and `ball` are initialized.
     let _ = unsafe { arf_get_mpfr(value.as_raw_mut(), ball, RNDN) };
     value
 }
 
-/// Whether the entire ball lies strictly inside $(-2^{-2000}, 2^{-2000})$,
-/// far below half the least binary64 subnormal ($2^{-1075}$).
 fn below_underflow(ball: &ArbStruct) -> bool {
     let mut upper = Ball::new();
     // SAFETY: both balls are initialized; `arf_struct` is the first field of `ArbStruct`.
@@ -681,15 +650,12 @@ fn below_underflow(ball: &ArbStruct) -> bool {
     }
 }
 
-/// Whether the entire ball lies strictly outside $[-2^{1100}, 2^{1100}]$ with
-/// definite sign, far above binary64 overflow ($2^{1024}$).
 fn above_overflow(ball: &ArbStruct) -> bool {
-    // SAFETY: `ball` is initialized; `arf_struct` is its first field.
+    // SAFETY: `ball` is initialized; `arf_struct` is the first field of `ArbStruct`.
     unsafe { arb_rel_accuracy_bits(ball) >= 2 && arf_cmpabs_2exp_si(ball, 1100) > 0 }
 }
 
-/// `arb_struct`: the midpoint (`arf_struct`, 32 bytes) and the radius
-/// (`mag_struct`, 16 bytes).
+/// `arb_struct`: the midpoint (`arf_struct`, 32 bytes) and the radius (`mag_struct`, 16 bytes).
 #[repr(C)]
 struct ArbStruct([u64; 6]);
 
@@ -708,6 +674,7 @@ unsafe extern "C" {
     fn arb_set_ui(x: *mut ArbStruct, value: u64);
     fn arb_zeta(result: *mut ArbStruct, s: *const ArbStruct, precision: i64);
     fn arb_zeta_ui(result: *mut ArbStruct, s: u64, precision: i64);
+    fn arb_fac_ui(result: *mut ArbStruct, n: u64, precision: i64);
     fn arb_abs(result: *mut ArbStruct, x: *const ArbStruct);
     fn arb_neg(result: *mut ArbStruct, x: *const ArbStruct);
     fn arb_add(result: *mut ArbStruct, x: *const ArbStruct, y: *const ArbStruct, precision: i64);
@@ -728,6 +695,7 @@ unsafe extern "C" {
     fn arb_rel_accuracy_bits(x: *const ArbStruct) -> i64;
     fn arb_is_zero(x: *const ArbStruct) -> i32;
     fn arb_get_abs_ubound_arf(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
+    fn arb_get_abs_lbound_arf(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn acb_abs(result: *mut ArbStruct, z: *const AcbStruct, precision: i64);
     fn acb_add(result: *mut AcbStruct, z: *const AcbStruct, w: *const AcbStruct, precision: i64);
     fn acb_mul(result: *mut AcbStruct, z: *const AcbStruct, w: *const AcbStruct, precision: i64);
@@ -760,7 +728,41 @@ unsafe extern "C" {
     fn acb_cot_pi(result: *mut AcbStruct, z: *const AcbStruct, precision: i64);
     fn acb_sin_pi(result: *mut AcbStruct, z: *const AcbStruct, precision: i64);
     fn acb_pow_si(result: *mut AcbStruct, z: *const AcbStruct, power: i64, precision: i64);
+    fn acb_dirichlet_zeta_jet_rs(res: *mut AcbStruct, s: *const AcbStruct, len: i64, prec: i64);
+    fn acb_dirichlet_zeta_jet(
+        res: *mut AcbStruct,
+        s: *const AcbStruct,
+        deflate: i32,
+        len: i64,
+        prec: i64,
+    );
+    fn _acb_poly_zeta_cpx_series(
+        z: *mut AcbStruct,
+        s: *const AcbStruct,
+        a: *const AcbStruct,
+        deflate: i32,
+        d: i64,
+        prec: i64,
+    );
+    fn _acb_poly_lgamma_series(
+        res: *mut AcbStruct,
+        h: *const AcbStruct,
+        hlen: i64,
+        len: i64,
+        prec: i64,
+    );
+    fn _acb_poly_exp_series(f: *mut AcbStruct, h: *const AcbStruct, hlen: i64, n: i64, prec: i64);
+    fn _acb_poly_mullow(
+        res: *mut AcbStruct,
+        poly1: *const AcbStruct,
+        len1: i64,
+        poly2: *const AcbStruct,
+        len2: i64,
+        n: i64,
+        prec: i64,
+    );
     fn arf_sgn(x: *const ArbStruct) -> i32;
+    fn arf_cmpabs(x: *const ArbStruct, y: *const ArbStruct) -> i32;
     fn arf_cmpabs_2exp_si(x: *const ArbStruct, exponent: i64) -> i32;
     fn arf_get_mpfr(result: *mut mpfr_t, x: *const ArbStruct, rounding: rnd_t) -> i32;
 }

@@ -8,7 +8,7 @@ use crate::{traits::Numeric, types::Number};
 use super::{
     Arcsine, Arctangent, AreaSine, AreaTangent, BetaFunction, Circular, CubeRoot, DawsonIntegral,
     ErrorFunction, Exponential, Exponentiation, Fused, GammaFunction, Hyperbolic, Hypotenuse,
-    Logarithm, PolygammaFunction, Root, Rounding, ZetaFunction,
+    Logarithm, PolygammaFunction, Root, Rounding, ZetaDerivFunction, ZetaFunction,
 };
 
 /// Bind every function to its native real kernel.
@@ -166,11 +166,12 @@ macro_rules! impl_numeric_real {
                 Arctangent: atan2;
                 PolygammaFunction: polygamma;
                 BetaFunction: beta;
+                ZetaDerivFunction: zeta_deriv;
             );
             impl_numeric_real!(@pair Circular: sin_cos; Hyperbolic: sinh_cosh;);
             impl_numeric_real!(@nan <$float>::NAN;
                 unary: elliptic_k elliptic_e;
-                binary: zeta_deriv lambert_w bessel_j bessel_y bessel_i bessel_k hermite;
+                binary: lambert_w bessel_j bessel_y bessel_i bessel_k hermite;
                 ternary: assoc_legendre;
             );
         }

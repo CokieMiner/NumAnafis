@@ -7,7 +7,10 @@
 
 use core::{cmp::Ordering, num::NonZeroU64};
 
-use crate::{functions::PolygammaFunction, traits::Numeric};
+use crate::{
+    functions::{PolygammaFunction, ZetaDerivFunction},
+    traits::Numeric,
+};
 
 use super::{
     FloatMath, IntMath, IntType, Number, RationalConstruction, RationalMath, RationalType, Real,
@@ -522,7 +525,19 @@ impl Numeric for Real {
         })
     }
 
-    native_discrete!(zeta_deriv, lambert_w);
+    fn zeta_deriv(&self, order: &Self) -> Self {
+        order.rounded_integer().map_or_else(Self::nan, |integer| {
+            if integer == 0 {
+                return self.zeta();
+            }
+            Self::Float(ZetaDerivFunction::zeta_deriv_order(
+                self.float_value(),
+                integer,
+            ))
+        })
+    }
+
+    native_discrete!(lambert_w);
 
     fn assoc_legendre(&self, degree: &Self, order: &Self) -> Self {
         Self::Float(Numeric::assoc_legendre(

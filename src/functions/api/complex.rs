@@ -13,7 +13,7 @@ use super::{
     ComplexErrorFunction, ComplexExponential, ComplexExponentialMinusOne, ComplexFused,
     ComplexGammaFunction, ComplexHyperbolic, ComplexHypotenuse, ComplexLogarithm, ComplexNorm,
     ComplexPolygammaFunction, ComplexPower, ComplexProduct, ComplexQuotient, ComplexTangent,
-    ComplexZetaFunction, CubeRoot, Hypotenuse, Rounding,
+    ComplexZetaDerivFunction, ComplexZetaFunction, CubeRoot, Hypotenuse, Rounding,
 };
 
 /// Componentwise addition, subtraction, and negation; products and quotients
@@ -153,10 +153,11 @@ macro_rules! impl_numeric_complex {
                 ComplexBearing: atan2;
                 ComplexPolygammaFunction: polygamma;
                 ComplexBetaFunction: beta;
+                ComplexZetaDerivFunction: zeta_deriv;
             );
             impl_numeric_complex!(@nan Self { re: <$float>::NAN, im: <$float>::NAN };
                 unary: elliptic_k elliptic_e;
-                binary: zeta_deriv lambert_w bessel_j bessel_y bessel_i bessel_k hermite;
+                binary: lambert_w bessel_j bessel_y bessel_i bessel_k hermite;
                 ternary: assoc_legendre;
             );
         }

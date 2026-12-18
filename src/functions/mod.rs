@@ -13,9 +13,10 @@ pub use logic::{
     ComplexBetaFunction, ComplexCardinalSine, ComplexCircular, ComplexErrorFunction,
     ComplexExponential, ComplexExponentialMinusOne, ComplexFused, ComplexGammaFunction,
     ComplexHyperbolic, ComplexHypotenuse, ComplexLogarithm, ComplexNorm, ComplexPolygammaFunction,
-    ComplexPower, ComplexProduct, ComplexQuotient, ComplexTangent, ComplexZetaFunction, CubeRoot,
-    DawsonIntegral, ErrorFunction, Exponential, Exponentiation, Fused, GammaFunction, Hyperbolic,
-    Hypotenuse, Logarithm, PolygammaFunction, Root, Rounding, ZetaFunction,
+    ComplexPower, ComplexProduct, ComplexQuotient, ComplexTangent, ComplexZetaDerivFunction,
+    ComplexZetaFunction, CubeRoot, DawsonIntegral, ErrorFunction, Exponential, Exponentiation,
+    Fused, GammaFunction, Hyperbolic, Hypotenuse, Logarithm, PolygammaFunction, Root, Rounding,
+    ZetaDerivFunction, ZetaFunction,
 };
 
 #[cfg(test)]

@@ -49,7 +49,8 @@ $E = 0$, $|x| = F \cdot 2^{e_{\min} - p + 1}$ and
 $\lfloor \log_2 |x| \rfloor = \lfloor \log_2 F \rfloor + e_{\min} - p + 1$,
 where $\lfloor \log_2 F \rfloor$ is the word width minus one minus the leading
 zeros of the magnitude word (which equals $F$), with
-$e_{\min} - p + 1 = -(b + p - 2)$.
+$e_{\min} - p + 1 = -(b + p - 2)$. Zero is outside this formula: it returns
+$-(b + p)$, i.e. $-1076$ in binary64 and $-151$ in binary32.
 
 ## `scale`
 

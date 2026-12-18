@@ -45,4 +45,4 @@ pub use shared::{
     Multiplier, Quad, Root, Rounding, SHIFT, Scaled, Wide,
 };
 pub use tables::Tables;
-pub use zeta::{ComplexZetaFunction, ZetaFunction};
+pub use zeta::{ComplexZetaDerivFunction, ComplexZetaFunction, ZetaDerivFunction, ZetaFunction};
