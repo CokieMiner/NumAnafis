@@ -193,6 +193,13 @@ def overflow() -> None:
     print("cut-offs 710, 1024, 308.5: overflow from there, m <= 1024 below")
 
 
+    # wide_exp truncation: |w| <= ln(2) / 32 * (1 + 2^-30), degree 14.
+    w_max = LN2 / 32 * (1 + arb(2) ** -30)
+    wide_trunc = arb(abs(w_max ** 15 / arb.fac_ui(15) / (1 - w_max / 16)).upper())
+    assert wide_trunc < arb(2) ** -120, log2(wide_trunc)
+    print(f"wide_exp degree 14: truncation <= 2^{log2(wide_trunc)}")
+
+
 def main() -> None:
     assert words("LN_2") == words("EXP_LOGARITHMS")[:2]
     table()

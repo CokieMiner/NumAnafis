@@ -8,7 +8,8 @@
 use super::{
     AlgebraicHard, AlgebraicReference, CircularHard, CircularReference, ComplexError,
     ComplexEulerian, Components, Draw, EllipticHard, EllipticReference, ErrorHard, EulerianHard,
-    ExponentialHard, ExponentialReference, Hard, LambertHard, LambertReference, LogarithmHard,
+    ExponentialHard, ExponentialReference, Hard, HermiteHard, HermiteReference, LambertHard,
+    LambertReference, LogarithmHard,
     LogarithmReference, Operands, PowerBase, RealError, RealEulerian, Reciprocal, Rng, ZetaHard,
     ZetaReference,
 };
@@ -21,6 +22,7 @@ mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
+mod hermite;
 mod lambert;
 mod logarithm;
 mod zeta;

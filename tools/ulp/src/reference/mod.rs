@@ -6,6 +6,8 @@
 //! and MPC; `error` and `eulerian` use Arb (FLINT 3) through the private `arb`
 //! wrapper, the sole module in the tool that touches FFI.
 
+use super::Operands;
+
 mod algebraic;
 mod arb;
 mod circular;
@@ -13,6 +15,7 @@ mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
+mod hermite;
 mod lambert;
 mod logarithm;
 mod polygamma_higher;
@@ -27,6 +30,7 @@ pub use elliptic::EllipticReference;
 pub use error::{ComplexError, RealError};
 pub use eulerian::{ComplexEulerian, RealEulerian};
 pub use exponential::{ExponentialReference, Reciprocal};
+pub use hermite::HermiteReference;
 pub use lambert::LambertReference;
 pub use logarithm::LogarithmReference;
 pub use polygamma_higher_arb::HigherPolygammaArb;

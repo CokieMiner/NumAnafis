@@ -224,6 +224,20 @@ impl Ball {
         result
     }
 
+    pub fn hermite_h(&self, degree: &Self, precision: i64) -> Self {
+        let mut result = Self::new();
+        // SAFETY: all three balls are initialized; Arb takes (res, n, z, prec).
+        unsafe {
+            arb_hypgeom_hermite_h(
+                &raw mut result.0,
+                &raw const degree.0,
+                &raw const self.0,
+                precision,
+            );
+        }
+        result
+    }
+
     const_prec!(sqrt_pi => arb_const_sqrt_pi, pi => arb_const_pi);
     unary_exact!(neg => arb_neg);
     unary_prec!(
@@ -698,6 +712,12 @@ unsafe extern "C" {
     fn arb_exp(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_log(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_lambertw(result: *mut ArbStruct, x: *const ArbStruct, flags: i32, precision: i64);
+    fn arb_hypgeom_hermite_h(
+        result: *mut ArbStruct,
+        n: *const ArbStruct,
+        z: *const ArbStruct,
+        precision: i64,
+    );
     fn arb_hypgeom_erfc(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_hypgeom_erfi(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_const_pi(result: *mut ArbStruct, precision: i64);

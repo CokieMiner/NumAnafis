@@ -12,7 +12,7 @@
 //! proofs are in `exp.md`, and `exp.py` certifies the table, the constants,
 //! and the polynomials.
 
-use super::{Binary, Dekker, Kernel, Multiplier, SHIFT, Tables};
+use super::{Binary, Dekker, Kernel, Multiplier, Rounding, SHIFT, Tables, Wide};
 
 /// $1.5 \cdot 2^{45}$ and $1.5 \cdot 2^{47}$: rounding to multiples of $2^{-7}$
 /// and $2^{-5}$.
@@ -254,6 +254,33 @@ impl Power {
     pub fn pair(self) -> (f64, f64) {
         let scale = self.scale();
         scale.fast_two_sum(scale * self.tail)
+    }
+
+    /// $e^{h + l}$ as `Wide` (relative error $< 2^{-95}$) for $|h| \le 10^{5}$,
+    /// saturating the exponent to $\pm 10^{5}$ beyond.
+    #[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::inline_always, reason = "|k| <= 150000 fits exactly in i64 and f64")]
+    #[inline(always)]
+    pub fn wide_exp<M: Multiplier>(high: f64, low: f64) -> Wide {
+        if high.abs() >= 1e5 {
+            return Wide::new((1.0, 0.0), if high > 0.0 { 100_000 } else { -100_000 });
+        }
+        let k = Rounding::round(high * (Tables::EXP_NARROW[0] * 0.03125)) as i64;
+        let kf = k as f64;
+        let [ln2_hi, ln2_lo] = Tables::LN_2;
+        let (kl_hi, kl_lo) = M::two_product(kf, ln2_hi);
+        let (d1, e1) = high.two_sum(-kl_hi);
+        let (r_hi, r_lo) = d1.two_sum(e1 + (low - M::mul_add(kf, ln2_lo, kl_lo)));
+        let w = Wide::new((r_hi * 0.0625, r_lo * 0.0625), 0);
+        let (mut acc, mut fact) = (Wide::new((1.0, 0.0), 0), Wide::new((1.0, 0.0), 0));
+        for j in (1..=14_u32).rev() {
+            fact = fact.times(Wide::new((f64::from(j), 0.0), 0));
+            acc = acc.times(w).plus(fact);
+        }
+        let mut v = acc.over(fact);
+        for _ in 0..4 {
+            v = v.times(v);
+        }
+        v.scale(k)
     }
 
     /// $e^{y + y_{l}}$ for $|y| < 708$ and $|y_{l}| \le 2^{-42}$, where $2^m T$

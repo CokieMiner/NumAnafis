@@ -16,6 +16,7 @@ have no proved kernel and return NaN.
   [Zeta functions](#zeta-functions) ·
   [Elliptic integrals](#elliptic-integrals) ·
   [Lambert W](#lambert-w) ·
+  [Orthogonal polynomials](#orthogonal-polynomials) ·
   [Rounding](#rounding)
 - **Formats:** `Narrow` is `f32` / `Complex<f32>` (including binary32
   subnormals); `Wide` is `f64` / `Complex<f64>`. In the `Wide subnormal`
@@ -613,6 +614,24 @@ have no proved kernel and return NaN.
   strictly below $-1/e$ (including $-\operatorname{RN}(1/e)$ in both formats)
   return NaN. On $W_{0}$, $+\infty \mapsto +\infty$ and $\pm 0 \mapsto \pm 0$;
   on $W_{-1}$, $\pm 0 \mapsto -\infty$ and $x > 0$ returns NaN.
+
+---
+
+## Orthogonal polynomials
+
+| Function | Scope | Narrow (`f32`) | Wide (`f64`) | Wide subnormal | Proof |
+|---|---|---|---|---|---|
+| `hermite` | real | `0.5 + 2^-18` | `0.5 + 2^-7` | same | `hermite.md`, `hermite_continuous.md`, `hermite_saddle.md`, `hermite_cold.md` |
+
+- Real Hermite function $H_{\nu}(x)$ for continuous degree $\nu$ and real
+  argument $x$, reducing to the physicists' Hermite polynomials at nonnegative
+  integers. NaN or nonfinite $\nu$ returns NaN; $H_{0}(x) = 1$ for every
+  non-NaN $x$; $H_{1}(x) = 2x$; at $x = \pm 0$, odd positive integer degrees
+  $2k + 1$ preserve signed zero as $\operatorname{copysign}(0, (-1)^{k} x)$.
+  Inside the high-degree oscillatory overflow strips ($\nu > 512$ with
+  $|x| < \sqrt{2\nu + 3}$, or non-integer $\nu > 280$ with
+  $-2\sqrt{\nu} < x < 0$), where the envelope exceeds binary64 overflow,
+  unresolved overflow signs return NaN.
 
 ---
 

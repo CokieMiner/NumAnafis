@@ -318,6 +318,7 @@ impl Function {
         table.extend(Self::zeta());
         table.extend(Self::elliptic());
         table.extend(Self::lambert());
+        table.extend(Self::hermite());
         table
     }
 

@@ -2,8 +2,8 @@
 
 use super::{
     super::logic::{
-        Binary, ComplexFused, ComplexProduct, ComplexQuotient, Dekker, Fused, Multiplier, Root,
-        Rounding,
+        Binary, ComplexFused, ComplexProduct, ComplexQuotient, Dekker, Fused, Multiplier, Quad,
+        Root, Rounding,
     },
     support,
 };

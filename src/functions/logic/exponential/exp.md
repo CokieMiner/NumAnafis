@@ -214,3 +214,12 @@ double word $\text{Fast2Sum}(2^{m}T, \operatorname{RN}(2^{m}T\cdot t))$
 (exact because $|t| < 2^{-7}$). `exponential_sum`, `exponential_wide` (with
 `extreme_sum` beyond $|y| = 700$), and `exponential32` combine base-$e$
 reduction with `value` under the bounds above.
+
+`wide_exp` evaluates $e^{h + l}$ in `Wide` for $|h| \le 10^{5}$ by reducing
+$h + l = k\ln 2 + r$ using `LN_2` and `EXP_NARROW[0]` scaled by $2^{-5}$
+($|k| \le 144270$, $|r| \le \frac{1}{2}\ln 2 + 2^{-35}$), scaling $w = r/16$
+($|w| \le \frac{1}{32}\ln 2$), summing $\sum_{j=0}^{14} w^{j}/j!$ in `Wide`
+(tail $< 2^{-120}$ certified in `exp.py`), squaring four times, and shifting
+by $2^{k}$. Across 14 Horner steps, one `Wide` quotient, and four squarings,
+the relative error stays below $2^{-95}$. Beyond $|h| \ge 10^{5}$, the
+exponent saturates to $\pm 10^{5}$.

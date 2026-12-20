@@ -217,6 +217,7 @@ binary! {
     polygamma(Moderate, Order) [f32, f64, crate::C32, crate::C64];
     zeta_deriv(Moderate, Order) [f32, f64, crate::C32, crate::C64];
     beta(Moderate, Moderate) [f32, f64, crate::C32, crate::C64];
+    hermite(Moderate, Order) [f32, f64];
 }
 
 /// $xy + z$: one rounding for the real formats, componentwise bounds for the

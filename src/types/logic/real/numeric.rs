@@ -507,7 +507,52 @@ impl Numeric for Real {
         Self::Float(Numeric::zeta(&self.float_value()))
     }
 
-    native_binary!(beta, bessel_j, bessel_y, bessel_i, bessel_k, hermite);
+    native_binary!(beta, bessel_j, bessel_y, bessel_i, bessel_k);
+
+    /// Exact Hermite polynomials for exact operands and nonnegative integer
+    /// degrees while every recurrence step fits; odd integer degrees vanish
+    /// identically at exact zero.
+    fn hermite(&self, degree: &Self) -> Self {
+        if let Self::Int(n) = *degree
+            && n >= 0
+        {
+            if n == 0 {
+                return if matches!(self, Self::Float(value) if value.is_nan()) {
+                    Self::nan()
+                } else {
+                    Self::one()
+                };
+            }
+            if matches!(self, Self::Int(0)) && n % 2 == 1 {
+                return Self::zero();
+            }
+            if self.is_exact() && n <= 32 {
+                let two = Self::from_int(2);
+                if let Some(two_x) = two.checked_mul(self) {
+                    let mut h0 = Self::one();
+                    let mut h1 = two_x.clone();
+                    let mut exact = Some(h1.clone());
+                    for k in 1..n {
+                        let next = two_x
+                            .checked_mul(&h1)
+                            .zip(Self::from_int(2 * k).checked_mul(&h0))
+                            .and_then(|(left, right)| left.checked_sub(&right));
+                        let Some(val) = next else {
+                            exact = None;
+                            break;
+                        };
+                        h0 = h1;
+                        h1 = val;
+                        exact = Some(h1.clone());
+                    }
+                    if let Some(val) = exact {
+                        return val;
+                    }
+                }
+            }
+        }
+        Self::Float(Numeric::hermite(&self.float_value(), &degree.float_value()))
+    }
 
     fn polygamma(&self, order: &Self) -> Self {
         order.rounded_integer().map_or_else(Self::nan, |integer| {

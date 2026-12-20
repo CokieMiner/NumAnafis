@@ -43,12 +43,12 @@ use measure::Summary;
 use native::{Components, Format, Native, Operands};
 use reference::{
     AlgebraicReference, CircularReference, ComplexError, ComplexEulerian, EllipticReference,
-    ExponentialReference, LambertReference, LogarithmReference, RealError, RealEulerian,
-    Reciprocal, ZetaReference,
+    ExponentialReference, HermiteReference, LambertReference, LogarithmReference, RealError,
+    RealEulerian, Reciprocal, ZetaReference,
 };
 use sample::{
     AlgebraicHard, CircularHard, Draw, EllipticHard, ErrorHard, EulerianHard, ExponentialHard,
-    Hard, Inputs, LambertHard, LogarithmHard, PowerBase, Rng, ZetaHard,
+    Hard, HermiteHard, Inputs, LambertHard, LogarithmHard, PowerBase, Rng, ZetaHard,
 };
 use table::{Bound, Case, Function, Reference};
 

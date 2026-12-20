@@ -282,11 +282,17 @@ fn evaluator_special_functions_satisfy_scalar_and_complex_identities() {
             < 1e-14
     );
 
-    // Real elliptic integrals evaluate on real receivers; unproved families
-    // (real hermite/legendre/bessel and complex continuations) return NaN.
+    // Real elliptic and Hermite functions evaluate on real receivers; unproved
+    // families (real legendre/bessel and complex continuations) return NaN.
     assert!((n(0).elliptic_k().to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
     assert!((n(0).elliptic_e().to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
-    for unproved in [n(2).hermite(&n(3)), z.bessel_j(&n(1)), z.bessel_i(&n(1))] {
+    assert_eq!(n(2).hermite(&n(3)), n(40));
+    for unproved in [
+        z.hermite(&n(3)),
+        n(0.5).assoc_legendre(&n(2), &n(1)),
+        z.bessel_j(&n(1)),
+        z.bessel_i(&n(1)),
+    ] {
         assert!(unproved.is_nan());
     }
 }
@@ -412,6 +418,21 @@ fn lambert_evaluates_across_the_real_tiers_and_stays_nan_where_undefined() {
     ] {
         assert!(output.is_nan());
     }
+}
+
+#[test]
+fn hermite_keeps_exact_polynomial_values_and_evaluates_continuous_degrees() {
+    assert_eq!(n(0).hermite(&n(0)), n(1));
+    assert_eq!(n(0).hermite(&n(5)), n(0));
+    assert_eq!(n(0).hermite(&n(4)), n(12));
+    assert_eq!(n(3).hermite(&n(2)), n(34));
+    assert_eq!(r(1, 2).hermite(&n(3)), n(-5));
+    assert_eq!(r(1, 3).hermite(&n(2)), r(-14, 9));
+    // Continuous degree projects cleanly to the binary64 kernel.
+    let half = Real::from_int(0).hermite(&Real::from_rational(RationalType::new(1, 2)));
+    assert!(half.is_float());
+    assert!((half.to_f64() - f64::from_bits(0x3fe6_1fae_65d5_de9c)).abs() < 1e-15);
+    assert!(n(1).hermite(&n(f64::INFINITY)).is_nan());
 }
 
 proptest! {

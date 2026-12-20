@@ -7,7 +7,7 @@
 use proptest::prelude::*;
 
 use super::{
-    Dekker, Fused, Multiplier, Root, Rounding,
+    Dekker, Fused, Multiplier, Quad, Root, Rounding,
     support::{CASES, any32, any64, binade64, positive64, same32, same64},
 };
 
@@ -250,6 +250,30 @@ fn double_sqrt_tracks_the_operand_sum() {
     assert!(same64(Dekker::double_sqrt((0.0, 4.0)).0, 2.0));
     assert!(Dekker::double_sqrt((-1.0, 0.0)).0.is_nan());
     assert!(Dekker::double_sqrt((0.0, -1.0)).0.is_nan());
+}
+
+/// `Quad::sqrt` and `Quad::to_wide` agree with 256-bit squaring and double-word
+/// truncation across normal, odd/even exponents, and zero.
+#[test]
+fn quad_sqrt_and_to_wide_preserve_precision() {
+    assert!(Quad::ZERO.sqrt().is_zero());
+    assert_eq!(Quad::ZERO.to_wide().high(), 0.0);
+    for value in [0.25_f64, 0.5, 1.0, 2.0, 3.0, 10.0, 1e100, 1e-100] {
+        let q = Quad::from_f64(value);
+        let root = q.sqrt();
+        let diff = root.mul(root).add(q.negated());
+        assert!(
+            diff.is_zero() || diff.exponent() <= q.exponent() - 245,
+            "Quad::sqrt({value:e}) squared residual exp {}",
+            diff.exponent()
+        );
+        let wide = root.to_wide();
+        let back = wide.times(wide).round();
+        assert!(
+            same64(back, value),
+            "Quad::to_wide(sqrt({value:e}))^2 = {back:e}"
+        );
+    }
 }
 
 proptest! {

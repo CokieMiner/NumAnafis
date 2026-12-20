@@ -10,7 +10,7 @@ mod rng;
 
 pub use hard::{
     AlgebraicHard, CircularHard, EllipticHard, ErrorHard, EulerianHard, ExponentialHard,
-    LambertHard, LogarithmHard, PowerBase, ZetaHard,
+    HermiteHard, LambertHard, LogarithmHard, PowerBase, ZetaHard,
 };
 pub use inputs::{Draw, Hard, Inputs};
 pub use rng::Rng;

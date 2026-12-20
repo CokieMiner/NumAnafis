@@ -5,7 +5,7 @@
 //! - `shared` — exact/double-word/wide/quad arithmetic, rounding, roots, FMA dispatch;
 //! - `circular`, `logarithm`, `exponential` — elementary kernels (`exponential` builds on `circular`/`logarithm`);
 //! - `algebraic`, `hyperbolic`, `area` — norm/cbrt, hyperbolic/complex circular, inverse hyperbolic/circular;
-//! - `error`, `eulerian`, `zeta`, `elliptic`, `lambert` — special functions building on the elementary layers above.
+//! - `error`, `eulerian`, `zeta`, `elliptic`, `lambert`, `hermite` — special functions building on the elementary layers above.
 
 mod algebraic;
 mod area;
@@ -14,6 +14,7 @@ mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
+mod hermite;
 mod hyperbolic;
 mod lambert;
 mod logarithm;
@@ -36,6 +37,7 @@ pub use exponential::{
     BINARY_BASE, ComplexExponential, ComplexExponentialMinusOne, ComplexPower, Exponential,
     Exponentiation, FixedPower, NATURAL_BASE, Power,
 };
+pub use hermite::HermiteFunction;
 pub use hyperbolic::{
     ComplexCardinalSine, ComplexCircular, ComplexHyperbolic, ComplexTangent, Hyperbolic,
     HyperbolicPair,

@@ -6,12 +6,14 @@ independent `i64` exponent, used on cold root-cancellation paths
 
 | Operation | Hypotheses | Guarantee |
 |---|---|---|
-| `from_u64`, `from_f64` | finite binary64 | exact |
+| `from_u64`, `from_f64`, `from_parts` | finite binary64 or normalized words | exact |
 | `from_turn_row` | 20-word turn-table row | exact top 256 bits of $0.w_1w_2w_3w_4w_5$ |
 | `negated`, `scale`, `unit_fraction` | any `Quad` | exact |
 | `add` | any two `Quad` values | error $< 2^{-319}\max(\vert a\vert, \vert b\vert) + 2^{-255}\vert a + b\vert$ |
 | `mul` | any two `Quad` values | relative error $< 2^{-255}$ |
 | `recip` | nonzero `Quad` | relative error $< 2^{-250}$ |
+| `sqrt` | nonnegative `Quad` | relative error $< 2^{-249}$ |
+| `to_wide` | any `Quad` | relative error $< 2^{-105}$ |
 | `round` | any `Quad` | correctly rounded binary64 (ties to even), including subnormals |
 
 ## Representation
@@ -52,6 +54,18 @@ strictly less than $2^{-255}$ of the normalized magnitude.
   each step up to at most $8 \cdot 2^{-255}$ from `mul`/`add` truncation:
   $|1 - a r_1| < 2^{-101}$, $|1 - a r_2| < 2^{-201}$, and
   $|1 - a r_3| < 2^{-250}$. Restoring sign and exponent `-self.exp` is exact.
+- **Square root (`sqrt`):** Splits $e = 2h + p$ with $p \in \lbrace 0, 1\rbrace$
+  so $u = 2^p m \in [1, 4)$, forms a binary64 seed
+  $r_0 = \operatorname{RN}(1/\sqrt{u_{\text{hi}}})$ with
+  $|r_0\sqrt{u} - 1| < 2^{-51}$, and runs three inverse-square-root Newton
+  steps $r_{k+1} = \frac{1}{2}r_k(3 - u r_k^2)$ (each squaring the residual up
+  to at most $12 \cdot 2^{-255}$ from `mul`/`add` truncation, yielding
+  $|r_3\sqrt{u} - 1| < 2^{-250}$). Multiplying by $u$ and scaling by $h$ gives
+  $\sqrt{v}$ within $2^{-249}\sqrt{v}$.
+- **Conversion to `Wide` (`to_wide`):** Extracts the top 53 bits of `w0` into
+  $h \in [1, 2)$ and the next 53 bits across `w0` and `w1` into
+  $l \in [0, 2^{-52})$, discarding strictly less than $2^{-105}$ of the
+  normalized significand.
 
 ## Rounding to binary64 (`round`)
 

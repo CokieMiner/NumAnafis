@@ -4,7 +4,7 @@
 //!
 //! The proof is in `quad.md`.
 
-use super::Binary;
+use super::{Binary, Root, Wide};
 
 /// 256-bit normalized floating-point value
 /// $(-1)^{\text{neg}}\cdot 2^{\text{exp} - 255}\cdot M$ with $M \in [2^{255}, 2^{256})$
@@ -66,6 +66,13 @@ impl Quad {
         let sig =
             (v.abs().scale(52 - binade).to_bits() & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000;
         Self::norm(v.is_sign_negative(), binade + 11, [sig, 0, 0, 0, 0])
+    }
+
+    /// Construct a normalized `Quad` from certified sign, binary exponent, and
+    /// four 64-bit significand words (bit 63 of `words[0]` set, or all zero).
+    #[inline]
+    pub const fn from_parts(neg: bool, exp: i64, words: [u64; 4]) -> Self {
+        Self { neg, exp, words }
     }
 
     /// Fractional value $0.w_{1}w_{2}w_{3}w_{4}w_{5}$ from a 20-word turn-table row.
@@ -237,6 +244,50 @@ impl Quad {
             exp: r.exp - self.exp,
             words: r.words,
         }
+    }
+
+    /// Square root $\sqrt{v}$ for $v \ge 0$ via a binary64 seed and three
+    /// inverse-square-root Newton–Raphson steps.
+    pub fn sqrt(self) -> Self {
+        if self.words[0] == 0 {
+            return Self::ZERO;
+        }
+        let parity = self.exp & 1;
+        let half = self.exp >> 1;
+        let unit = Self {
+            neg: false,
+            exp: parity,
+            words: self.words,
+        };
+        let [w0, ..] = unit.words;
+        let hi = (f64::from(u32::try_from(w0 >> 32).unwrap_or(0)).scale(-31)
+            + f64::from(u32::try_from(w0 & 0xffff_ffff).unwrap_or(0)).scale(-63))
+        .scale(parity);
+        let (mut r, three) = (Self::from_f64(1.0 / Root::sqrt(hi)), Self::from_u64(3));
+        for _ in 0..3 {
+            r = r.mul(three.add(unit.mul(r.mul(r)).negated())).scale(-1);
+        }
+        unit.mul(r).scale(half)
+    }
+
+    /// Top 106 significand bits normalized into `Wide` (relative error
+    /// $< 2^{-105}$).
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "lo_bits is strictly below 2^53 and converts to f64 without loss"
+    )]
+    pub fn to_wide(self) -> Wide {
+        let [w0, w1, ..] = self.words;
+        if w0 == 0 {
+            return Wide::new((0.0, 0.0), 0);
+        }
+        let hi_bits = w0 >> 11;
+        let lo_bits = ((w0 & 0x7ff) << 42) | (w1 >> 22);
+        let hi = f64::from_bits(0x3ff0_0000_0000_0000 | (hi_bits & 0x000f_ffff_ffff_ffff));
+        let lo = (lo_bits as f64).scale(-105);
+        let pair = if self.neg { (-hi, -lo) } else { (hi, lo) };
+        Wide::new(pair, self.exp)
     }
 
     /// Round once to nearest binary64 (ties to even), including subnormals,

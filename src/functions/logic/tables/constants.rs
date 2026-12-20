@@ -4,7 +4,8 @@
 //! (`eulerian/polygamma_higher/polygamma_higher.py`), $\operatorname{RN}(1/3)$
 //! (`algebraic/cbrt.py`), $\ln 2$ (`exponential/exp.py`), $\ln\pi$
 //! (`eulerian/beta/beta.py`), $\ln\sqrt{2\pi}$ and $\ln(2\pi)$
-//! (`eulerian/gamma/gamma.py`), and $2/\sqrt\pi$ (`error/erf.py`).
+//! (`eulerian/gamma/gamma.py`), $2/\sqrt\pi$ (`error/erf.py`), and $\sqrt\pi$
+//! (`hermite/hermite.py`).
 
 /// The certified constants of the kernels. A constant of one kernel carries
 /// the name of the kernel as a prefix.
@@ -80,6 +81,12 @@ impl Tables {
     pub const TWO_OVER_ROOT_PI: [f64; 2] = [
         f64::from_bits(0x3ff2_0dd7_5042_9b6d),
         f64::from_bits(0x3c71_ae3a_914f_ed80),
+    ];
+
+    /// $\sqrt\pi$ as a double word.
+    pub const SQRT_PI: [f64; 2] = [
+        f64::from_bits(0x3ffc_5bf8_91b4_ef6b),
+        f64::from_bits(0xbc96_18f1_3eb7_ca89),
     ];
 
     /// Reinterpret a 1D array of IEEE 754 bit patterns as `f64` at compile time.

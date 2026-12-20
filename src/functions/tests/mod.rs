@@ -8,6 +8,7 @@ mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
+mod hermite;
 mod hyperbolic;
 mod lambert;
 mod logarithm;
