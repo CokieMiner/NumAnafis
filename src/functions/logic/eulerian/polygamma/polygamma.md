@@ -58,7 +58,7 @@ term and at most its magnitude.
 - NaN gives NaN. At $\pm 0$, $\psi(\pm 0) = \mp\infty$, $\psi'(\pm 0) = +\infty$,
   and $\psi''(\pm 0) = \mp\infty$ (`-1.0 / x` for $m = 0, 2$). At $+\infty$,
   $\psi(+\infty) = +\infty$, $\psi'(+\infty) = +0$, and $\psi''(+\infty) = -0$.
-- Tiny bounds $\tau_{m}$ (`TINY` $= 2^{-1021}$, `TINY_SQUARE` $= 2^{-484}$, and `TINY_CUBE`
+- Tiny bounds $\tau_{m}$ (`TINY` $= 2^{-995}$, `TINY_SQUARE` $= 2^{-484}$, and `TINY_CUBE`
   $= 2^{-323}$): above them on $[-1/4, 1/2)$, $1/x$, $1/x^2$, and $1/x^3$ and
   their `two_product` remainders are normal and free of overflow; below them
   (`complete` in `polygamma_reflection.md`), $|\psi^{(m)}(1 + x)|$ is below

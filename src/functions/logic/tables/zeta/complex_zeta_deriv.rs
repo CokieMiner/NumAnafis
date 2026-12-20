@@ -97,14 +97,10 @@ impl Tables {
     ]);
 
     /// Double-word Riemann–Siegel contour step $h = 1/24$.
-    pub const COMPLEX_ZETA_DERIV_RS_STEP_H: [f64; 2] = Self::f64_1d([
-        0x3fa5_5555_5555_5555,
-        0x3c45_5555_5555_5555,
-    ]);
+    pub const COMPLEX_ZETA_DERIV_RS_STEP_H: [f64; 2] =
+        Self::f64_1d([0x3fa5_5555_5555_5555, 0x3c45_5555_5555_5555]);
 
     /// Double-word Riemann–Siegel diagonal step $h / \sqrt{2} = 1/(24\sqrt{2})$.
-    pub const COMPLEX_ZETA_DERIV_RS_Z_STEP: [f64; 2] = Self::f64_1d([
-        0x3f9e_2b7d_ddfe_fa66,
-        0x3c16_0eea_419d_e8e2,
-    ]);
+    pub const COMPLEX_ZETA_DERIV_RS_Z_STEP: [f64; 2] =
+        Self::f64_1d([0x3f9e_2b7d_ddfe_fa66, 0x3c16_0eea_419d_e8e2]);
 }

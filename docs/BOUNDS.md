@@ -14,6 +14,8 @@ have no proved kernel and return NaN.
   [Error functions](#error-functions) ·
   [Eulerian functions](#eulerian-functions) ·
   [Zeta functions](#zeta-functions) ·
+  [Elliptic integrals](#elliptic-integrals) ·
+  [Lambert W](#lambert-w) ·
   [Rounding](#rounding)
 - **Formats:** `Narrow` is `f32` / `Complex<f32>` (including binary32
   subnormals); `Wide` is `f64` / `Complex<f64>`. In the `Wide subnormal`
@@ -278,7 +280,7 @@ have no proved kernel and return NaN.
   even for NaN; negative finite $x$ requires an integer $y$. Pre-rounding value
   is within a relative $2^{-58}$ (`f32`: $2^{-41}$) of $x^y$, so overflow
   occurs when the exact value is within that distance of the threshold or above
-  it.
+  it; the ULP bound of the table excludes that band (`pow.md`).
 
 ### Complex notes
 
@@ -314,7 +316,9 @@ have no proved kernel and return NaN.
   - *Special values:* $w = 0$ and $z = 1$ give $1$ even for NaN; otherwise
     complex `exp` of $w\ln z$ with exact zero times infinity taken as zero
     ($0^2 = +0 + i0$, $0^{-1} = +\infty - i0$, $0^i = \mathrm{NaN}$,
-    $2^\infty = +\infty + i0$).
+    $2^\infty = +\infty + i0$). The table's binary64 bounds exclude the
+    overflow bands of `complex_power.md` (within $2^{-57}S$, or relative
+    $2^{-57}$ on an axis with real $w$, of the threshold).
 
 ---
 
@@ -579,6 +583,36 @@ have no proved kernel and return NaN.
   has a wider target allowance, binary32 can return a certified finite value at
   high-cancellation strip points where binary64 returns `(NaN, NaN)`; each
   format's bound holds wherever that format returns a finite value.
+
+---
+
+## Elliptic integrals
+
+| Function | Scope | Narrow (`f32`) | Wide (`f64`) | Wide subnormal | Proof |
+|---|---|---|---|---|---|
+| `elliptic_k` | real | `0.5 + 2^-18` | `0.5 + 2^-7` | same | `elliptic.md` |
+| `elliptic_e` | real | `0.5 + 2^-18` | `0.5 + 2^-7` | same | `elliptic.md` |
+
+- Complete elliptic integrals $K(m)$ and $E(m)$ of parameter $m = k^2 \le 1$:
+  NaN for $m > 1$ and $+\infty$, $K(1) = +\infty$, $E(1) = 1$,
+  $K(\pm 0) = E(\pm 0) = \operatorname{RN}(\pi/2)$, $K(-\infty) = +0$, and
+  $E(-\infty) = +\infty$. No finite in-domain operand overflows or produces a
+  subnormal result in either format.
+
+---
+
+## Lambert W
+
+| Function | Scope | Narrow (`f32`) | Wide (`f64`) | Wide subnormal | Proof |
+|---|---|---|---|---|---|
+| `lambert_w` | real | `0.5 + 2^-18` | `0.5 + 2^-7` | same | `lambert.md` |
+
+- Real branches $W_{0}$ ($x \in [-1/e, \infty)$) and $W_{-1}$ ($x \in [-1/e, 0)$)
+  solving $we^{w} = x$. The branch parameter rounds to nearest integer with ties
+  away from zero; branches outside $\lbrace -1, 0\rbrace$, NaN, and operands
+  strictly below $-1/e$ (including $-\operatorname{RN}(1/e)$ in both formats)
+  return NaN. On $W_{0}$, $+\infty \mapsto +\infty$ and $\pm 0 \mapsto \pm 0$;
+  on $W_{-1}$, $\pm 0 \mapsto -\infty$ and $x > 0$ returns NaN.
 
 ---
 

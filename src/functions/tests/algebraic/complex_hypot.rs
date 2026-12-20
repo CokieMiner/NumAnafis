@@ -77,8 +77,8 @@ fn reference(left: Complex<f64>, right: Complex<f64>) -> [(f64, f64); 2] {
 }
 
 /// Whether `computed`, a result for operands scaled by $2^{n}$, is within its
-/// bound of $2^{n}$ times the double word `part`: $0.5 + $ `excess` ulp, or
-/// $0.75 + $ `excess` ulp of the subnormal grid for a subnormal result.
+/// bound of $2^{n}$ times the double word `part`: $0.5 + \text{excess}$ ulp, or
+/// $0.75 + \text{excess}$ ulp of the subnormal grid for a subnormal result.
 fn within_scaled(computed: f64, part: (f64, f64), shift: i64, excess: f64) -> bool {
     let unscale = f64::from_bits((1023 - shift).cast_unsigned() << 52);
     if computed.abs() >= f64::MIN_POSITIVE || computed == 0.0 && part.0 == 0.0 {

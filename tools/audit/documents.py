@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 
-from .common import Finding, ROOT
+from .common import Finding, ROOT, rust_source_paths
 
 KERNELS = ROOT / "src" / "functions" / "logic"
 # The certified constants of the kernels.
@@ -31,6 +31,9 @@ PROOF_DEVELOPMENT_RE = re.compile(
 )
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 OLD_DELIMITER_RE = re.compile(r"\\[\[\]()]")
+# The doc comments of a Rust source (`///` not followed by `/`, or `//!`);
+# line numbers are preserved.
+DOC_COMMENT_RE = re.compile(r"^\s*//(?:/(?!/)|!)")
 # Inside mathematics, Markdown may still take `*` and a `_` after a symbol as
 # emphasis, and it consumes the backslash of `\` before ASCII punctuation.
 MATH_HAZARDS = (
@@ -43,13 +46,37 @@ EXCLUDED_DIRECTORIES = {"target", "__pycache__", "node_modules"}
 
 
 def findings() -> list[Finding]:
-    """The proof findings, and the mathematics findings of every Markdown file
-    outside hidden and generated directories."""
+    """The proof findings, the mathematics findings of every Markdown file
+    outside hidden and generated directories, and the same checks on the doc
+    comments of every Rust source."""
     result = proof_findings()
     for path in sorted(ROOT.rglob("*.md")):
         relative = path.relative_to(ROOT)
         if not any(part.startswith(".") or part in EXCLUDED_DIRECTORIES for part in relative.parts):
             result.extend(math_findings(path.read_text(encoding="utf-8"), relative.as_posix()))
+    result.extend(rust_math_findings())
+    return result
+
+
+def comment_text(text: str) -> str:
+    """The doc comments of a Rust source, with the code blanked and the line
+    numbers kept."""
+    lines = []
+    for line in text.split("\n"):
+        match = DOC_COMMENT_RE.match(line)
+        lines.append(line[match.end():] if match else "")
+    return "\n".join(lines)
+
+
+def rust_math_findings() -> list[Finding]:
+    """The mathematics of every Rust doc comment: `AGENTS.md` applies the
+    Markdown rules to doc comments as well as to the proofs."""
+    result = []
+    for path in rust_source_paths():
+        text = path.read_text(encoding="utf-8")
+        if "///" not in text and "//!" not in text:
+            continue
+        result.extend(math_findings(comment_text(text), path.relative_to(ROOT).as_posix()))
     return result
 
 

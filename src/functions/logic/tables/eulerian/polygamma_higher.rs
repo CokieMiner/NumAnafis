@@ -200,7 +200,7 @@ impl Tables {
     };
 
     /// For $n = 3, \dots, 35$, starting at $3(n - 3) + q(q - 1 + r)$ with
-    /// $q = (n - 3) \gg 1$ and $r = (n - 3) \mathbin{\&} 1$: the $\lfloor(n + 3)/2\rfloor$
+    /// $q = (n - 3) \gg 1$ and $r = (n - 3) \mathbin{\text{and}} 1$: the $\lfloor(n + 3)/2\rfloor$
     /// double words of $a_{n, 0}, \dots, a_{n, m}$ in
     /// $|\cot^{(n)}(u)|/n! = |\cot u|^{1 - (n \bmod 2)}\sum_{j = 0}^{m} a_{n, j}(\cot^{2} u)^{j}$.
     #[rustfmt::skip]

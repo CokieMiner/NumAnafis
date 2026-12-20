@@ -5,6 +5,8 @@ Run from the repository root:
 ```sh
 python3 -m tools audit
 python3 -m tools audit --json
+python3 -m tools audit --allows --lint indexing_slicing --prod-only
+python3 -m tools audit --deny-oversized
 python3 -m tools certify
 python3 -m tools certify logarithm exponential/pow --verbose
 python3 -m tools certify --write

@@ -412,8 +412,8 @@ const fn infinite<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
     Complex { re, im }
 }
 
-/// $0 < y < 2^{-400}$ and $|x| \ge 2^{-300}$: $\ln\Gamma(x + iy) =
-/// \ln\Gamma(x) + iy\psi(x) + O(y^2\psi'(x))$ off the poles, and Laurent
+/// $0 < y < 2^{-400}$ and $|x| \ge 2^{-300}$: $\ln\Gamma(x + iy) = \ln\Gamma(x) + iy\psi(x) + O(y^2\psi'(x))$
+/// off the poles, and Laurent
 /// expansions at the poles $-n$.
 #[cold]
 fn slight<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {

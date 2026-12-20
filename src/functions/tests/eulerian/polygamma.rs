@@ -139,8 +139,8 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(CASES))]
 
     /// $\psi^{(m)}(x) - \psi^{(m)}(x + 1) = (-1)^{m + 1}m!/x^{m + 1}$ and
-    /// $2^{m + 1}\psi^{(m)}(2x) = \psi^{(m)}(x) + \psi^{(m)}(x + 1/2) +
-    /// 2\ln 2\,[m = 0]$ (DLMF 5.15.5, 5.15.7) within 3 ulps of the largest term,
+    /// $2^{m + 1}\psi^{(m)}(2x) = \psi^{(m)}(x) + \psi^{(m)}(x + 1/2) + 2\ln 2\thinspace[m = 0]$
+    /// (DLMF 5.15.5, 5.15.7) within 3 ulps of the largest term,
     /// for $x$ in $[-40, 40)$ on the grid $2^{-32}$, where $x + 1$ and $x + 1/2$
     /// are exact.
     #[test]
@@ -169,8 +169,8 @@ proptest! {
     }
 
     /// At the integers $n$ and half-integers $n + 1/2$, $1 \le n \le 40$:
-    /// $\psi(n) = H_{n - 1} - \gamma$, $\psi'(n) = \pi^2/6 - H^{(2)}_{n - 1}$,
-    /// $\psi''(n) = 2H^{(3)}_{n - 1} - 2\zeta(3)$, and
+    /// $\psi(n) = H_{n - 1} - \gamma$, $\psi'(n) = \pi^2/6 - H_{n - 1}^{(2)}$,
+    /// $\psi''(n) = 2H_{n - 1}^{(3)} - 2\zeta(3)$, and
     /// $\psi(n + 1/2) = 2\sum_{k \le n} 1/(2k - 1) - \gamma - 2\ln 2$, within
     /// $0.5 + 2^{-4}$ ulps of the double words of the sums.
     #[test]

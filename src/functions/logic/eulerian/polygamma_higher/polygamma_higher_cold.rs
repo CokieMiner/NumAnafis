@@ -118,7 +118,7 @@ impl HigherPolygamma {
         if odd { mag } else { -mag }
     }
 
-    /// $y\,|\psi^{(n)}(x)|$ for $n\ge322$, $x\ge1/2$, and binary64 $y>0$,
+    /// $y\thinspace|\psi^{(n)}(x)|$ for $n\ge322$, $x\ge1/2$, and binary64 $y>0$,
     /// applying the scale before rounding or overflowing.
     #[cold]
     pub fn scaled_positive_complete(x: f64, x_low: f64, order: u64, y: f64) -> f64 {

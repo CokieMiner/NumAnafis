@@ -34,7 +34,8 @@ impl HigherPolygammaArb {
         let rad = (11.0 / 32.0_f64).mul_add(s_f, 9.0);
         let z = Disc::from_balls(re, y);
         if order < FLINT_ORDER_LIMIT
-            || ((BRIDGED_ORDER..65_536).contains(&order) && !Self::hypot_ge(approx_re, approx_y, rad))
+            || ((BRIDGED_ORDER..65_536).contains(&order)
+                && !Self::hypot_ge(approx_re, approx_y, rad))
         {
             return z.polygamma_u64(order, working);
         }
@@ -64,34 +65,11 @@ impl HigherPolygammaArb {
         {
             return log_factorial_scale(s, &z, s, &unit, odd, working);
         }
-        let mut unit = Disc::of(1.0, 0.0);
         if order >= BRIDGED_ORDER {
-            let terms = if approx_re >= approx_y {
-                128
-            } else if approx_re >= approx_y / 16.0 {
-                2048
-            } else {
-                32_768
-            };
-            for k in 1..=terms {
-                let shifted = re.add_u64(k, working);
-                let zk = Disc::from_balls(&shifted, y);
-                let term = zk.ln(working).neg().add(&ln_z, working).mul_ball(&s_ball, working).exp(working);
-                let magnitude = term.abs(working);
-                unit = unit.add(&term, working);
-                if k == terms || magnitude.below_shift(-(working + 48)) {
-                    let length = zk.abs(working);
-                    let denominator = shifted.mul(&Ball::of_u64(s - 2), working);
-                    let tail = magnitude.mul(&length.sqr(working).mul(&denominator.inv(working), working), working);
-                    let [mut real, mut imaginary] = [unit.real(), unit.imag()];
-                    real.add_error(&tail);
-                    imaginary.add_error(&tail);
-                    unit = Disc::from_balls(&real, &imaginary);
-                    break;
-                }
-            }
+            let unit = bridged_unit(order, re, y, &ln_z, &s_ball, (approx_re, approx_y), working);
             return log_factorial_scale(s, &z, s, &unit, odd, working);
         }
+        let mut unit = Disc::of(1.0, 0.0);
         let mut k = 1_u64;
         loop {
             #[expect(
@@ -345,7 +323,9 @@ fn steep_delta8_arb(s: u64, z: &Disc, approx_y: f64, working: i64) -> Option<Dis
     for term in poly.iter().rev() {
         inner = inner.add(term, working).mul(&quotient, working);
     }
-    let approx = inner.add(&Disc::of(1.0, 0.0), working).mul(&inv_diff, working);
+    let approx = inner
+        .add(&Disc::of(1.0, 0.0), working)
+        .mul(&inv_diff, working);
     let bound = if approx_y >= 2048.0 * s_f.sqrt() {
         2200.0
     } else {
@@ -380,6 +360,55 @@ fn log_factorial_scale(
         .exp(working);
     let val = scale.mul(unit, working);
     if order_odd { val } else { val.neg() }
+}
+
+/// Bridged unit factor for $n \ge 2^{14}$ off the Euler–Maclaurin region: the
+/// first terms of $\sum_{k \ge 1}(z/(z + k))^{s}$ until the term or the
+/// remainder falls below $2^{-\text{working} - 48}$ (`polygamma_higher.md`).
+fn bridged_unit(
+    order: u64,
+    re: &Ball,
+    y: &Ball,
+    ln_z: &Disc,
+    s_ball: &Ball,
+    (approx_re, approx_y): (f64, f64),
+    working: i64,
+) -> Disc {
+    let s = order + 1;
+    let terms = if approx_re >= approx_y {
+        128
+    } else if approx_re >= approx_y / 16.0 {
+        2048
+    } else {
+        32_768
+    };
+    let mut unit = Disc::of(1.0, 0.0);
+    for k in 1..=terms {
+        let shifted = re.add_u64(k, working);
+        let zk = Disc::from_balls(&shifted, y);
+        let term = zk
+            .ln(working)
+            .neg()
+            .add(ln_z, working)
+            .mul_ball(s_ball, working)
+            .exp(working);
+        let magnitude = term.abs(working);
+        unit = unit.add(&term, working);
+        if k == terms || magnitude.below_shift(-(working + 48)) {
+            let length = zk.abs(working);
+            let denominator = shifted.mul(&Ball::of_u64(s - 2), working);
+            let tail = magnitude.mul(
+                &length.sqr(working).mul(&denominator.inv(working), working),
+                working,
+            );
+            let [mut real, mut imaginary] = [unit.real(), unit.imag()];
+            real.add_error(&tail);
+            imaginary.add_error(&tail);
+            unit = Disc::from_balls(&real, &imaginary);
+            break;
+        }
+    }
+    unit
 }
 
 /// Euler–Maclaurin factor $E_{J}(n, z)$ in `Disc` for $n \ge 1024$ and $|z| \ge R_{n}$.

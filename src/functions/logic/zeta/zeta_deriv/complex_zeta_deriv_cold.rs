@@ -468,7 +468,9 @@ fn tiny_y_linearization_guard(x: f64, y: f64, order: u64, re0: f64, im0: f64) ->
         ZetaDeriv::hypot_f64::<Dekker>(Tables::LOG_TWO_PI[0] - psi, Tables::HALF_PI[0]) + 1.0e-4;
     let psi_ub = psi + 1.0e-4;
     let np2 = f64::from(u32::try_from(order + 2).unwrap_or(3));
-    let rho = (np2 / l1_ub.max(1.0)).clamp(0.05, arg_w - 1.25);
+    // The caller requires x < -1, so arg_w > 2 and the upper bound exceeds 0.05:
+    // max/min rather than clamp, which panics on a crossed interval.
+    let rho = (np2 / l1_ub.max(1.0)).max(0.05).min(arg_w - 1.25);
     let tail_arg = arg_w - rho;
 
     let (lg_np3_hi, lg_np3_lo) = Gamma::lgamma::<Dekker, true>(np2 + 1.0, 0.0);

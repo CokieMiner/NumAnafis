@@ -1,7 +1,10 @@
 //! Shared primitive kernel tests.
 
 use super::{
-    super::logic::{Binary, ComplexFused, ComplexProduct, ComplexQuotient, Fused, Root, Rounding},
+    super::logic::{
+        Binary, ComplexFused, ComplexProduct, ComplexQuotient, Dekker, Fused, Multiplier, Root,
+        Rounding,
+    },
     support,
 };
 

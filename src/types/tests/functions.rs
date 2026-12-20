@@ -282,14 +282,11 @@ fn evaluator_special_functions_satisfy_scalar_and_complex_identities() {
             < 1e-14
     );
 
-    // Unproved special-function families return NaN rather than uncertified values.
-    for unproved in [
-        n(2).hermite(&n(3)),
-        n(0).elliptic_k(),
-        n(0).elliptic_e(),
-        z.bessel_j(&n(1)),
-        z.bessel_i(&n(1)),
-    ] {
+    // Real elliptic integrals evaluate on real receivers; unproved families
+    // (real hermite/legendre/bessel and complex continuations) return NaN.
+    assert!((n(0).elliptic_k().to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
+    assert!((n(0).elliptic_e().to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
+    for unproved in [n(2).hermite(&n(3)), z.bessel_j(&n(1)), z.bessel_i(&n(1))] {
         assert!(unproved.is_nan());
     }
 }
@@ -310,8 +307,9 @@ fn discrete_parameter_storage_does_not_change_the_receiver_domain() {
             "real receiver stays in the real float tier"
         );
     }
-    let unproved = n(0).lambert_w(&c(-1, -0.0));
-    assert!(unproved.is_nan() && unproved.is_float());
+    let branch = n(0).lambert_w(&c(-1, -0.0));
+    assert_eq!(branch, n(0).lambert_w(&n(-1)));
+    assert!(branch.is_float() && branch.to_f64() == f64::NEG_INFINITY);
 }
 
 #[test]
@@ -391,19 +389,29 @@ fn new_real_domain_promotions_retain_complex_components() {
 }
 
 #[test]
-fn unproved_lambert_stub_returns_nan_uniformly_across_tiers() {
+fn lambert_evaluates_across_the_real_tiers_and_stays_nan_where_undefined() {
+    // W_0(0) = 0 on every real tier, and W_{-1} diverges at zero.
+    for output in [n(0).lambert_w(&n(0)), n(0.0).lambert_w(&n(0))] {
+        assert_eq!(output, n(0));
+    }
+    assert_eq!(n(-0.0).lambert_w(&n(-1)), n(f64::NEG_INFINITY));
+    assert_eq!(
+        Real::from_int(0).lambert_w(&Real::zero()).to_f64().to_bits(),
+        0.0_f64.to_bits()
+    );
+    // W_0(1) is the omega constant; the branch 1 is invalid and yields NaN.
+    let omega = f64::from_bits(0x3fe2_2609_af8e_9657);
+    assert!((Real::from_int(1).lambert_w(&Real::zero()).to_f64() - omega).abs() < 1e-15);
+    assert!(Real::from_int(1).lambert_w(&Real::one()).is_nan());
+    // Below the branch point, and on complex receivers whose continuation is
+    // still unproved, the result stays NaN.
     for output in [
-        n(0).lambert_w(&n(0)),
-        n(0.0).lambert_w(&n(0)),
-        n(-0.0).lambert_w(&n(-1)),
         n(-1).lambert_w(&n(0)),
         c(-1.0, 0.0).lambert_w(&n(0)),
         c(-1.0, -0.0).lambert_w(&n(0)),
     ] {
         assert!(output.is_nan());
     }
-    assert!(Real::from_int(0).lambert_w(&Real::zero()).is_nan());
-    assert!(Real::from_int(1).lambert_w(&Real::one()).is_nan());
 }
 
 proptest! {

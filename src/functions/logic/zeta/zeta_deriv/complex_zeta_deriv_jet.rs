@@ -416,8 +416,8 @@ fn add_em_bernoulli_jet_wide(
 }
 
 impl ComplexZetaDeriv {
-    /// Complex Stirling log-derivative jet $l_{1} = \ln(2\pi) + \text{shift\_l1} - i\pi/2 - \psi(w)$
-    /// and $l_{k} = \zeta(k, w)/k$ ($2 \le k \le n \le 600$) in `[Wide; 2]` (DLMF 5.11.2).
+    /// Complex Stirling log-derivative jet $l_{1} = \ln(2\pi) + \Delta_{1} - i\pi/2 - \psi(w)$
+    /// (with $\Delta_{1}$ given by `shift_l1`) and $l_{k} = \zeta(k, w)/k$ ($2 \le k \le n \le 600$) in `[Wide; 2]` (DLMF 5.11.2).
     pub fn stirling_log_jet(
         w_re: (f64, f64),
         w_im: f64,
@@ -554,7 +554,7 @@ impl ComplexZetaDeriv {
     }
 
     /// Complex convolution $\sum_{j = 0}^{n} f_{j} z_{n - j}$ and augmented
-    /// envelope $\sum_{j = 0}^{n} g_{j}(|z_{n - j}| + 2^{-88}\operatorname{Zav}_{n - j})$.
+    /// envelope $\sum_{j = 0}^{n} g_{j}(|z_{n - j}| + 2^{-88}\operatorname{Zav_{n - j}})$.
     pub fn convolve(
         f_re: &[Wide; 601],
         f_im: &[Wide; 601],

@@ -97,7 +97,7 @@ pub fn same32(left: f32, right: f32) -> bool {
     left.to_bits() == right.to_bits() || (left.is_nan() && right.is_nan())
 }
 
-/// Whether the binary32 `value` is within $0.5 + $ `excess` binary32 ulps of
+/// Whether the binary32 `value` is within $0.5 + \text{excess}$ binary32 ulps of
 /// the larger magnitude (or of the subnormal spacing) of the binary64
 /// `reference`, allowing the reference a relative $2^{-52}$; equal values and
 /// two NaN pass.

@@ -10,6 +10,7 @@
 | `sum_of_products` | Range (R) | $\vert r - (ab + cd)\vert \le 2u\vert ab + cd\vert$ ($\le \tfrac32\operatorname{ulp}$ under `Fma`); IEEE signed zero |
 | `double_product`, `double_product_norm` | Range (R); normalized double words | Relative error $\le 4u^2$ (`Fma`), $\le 6u^2$ (`Dekker`) for `double_product_norm` |
 | `double_reciprocal` | Range (R); $\vert d_{l}\vert \le u\vert d\vert$ | $\vert q + q_{l} - 1/(d + d_{l})\vert \le 9.1u^2/\vert d\vert$ (`Fma`), $18.2u^2/\vert d\vert$ (`Dekker`) |
+| `double_sqrt` | Range (R) ($h \ge 2^{-969}$); $\vert h_{l}\vert \le u h$ | Unnormalized pair within $5.2u^2$ relative of $\sqrt{h + h_{l}}$ (`Fma` and `Dekker`) |
 | `double_divide` | Range (R); normalized inputs, `inv` $= \operatorname{RN}(1/d)$ | Relative error $\le 20u^2$ |
 | `scale_double` | Range (R) | $p + e = cx$ exact; low-word error $\le u(\vert cx_{l}\vert + \vert e\vert)$ (`+ u\vert cx_{l}\vert` under `Dekker`) |
 | `double_complex_square`, `double_complex_product` | Range (R); normalized double-word components | Component error $O(u^2)$ of product modulus |
@@ -136,6 +137,26 @@ value of the textbook sum.
   $q_{l} = \operatorname{RN}(\operatorname{RN}(-qd_{l} + \operatorname{RN}(r + n_{l}))\cdot\text{inv})$,
   returning $(n + n_{l})/(d + d_{l})$ as an unevaluated sum (within $20u^{2}$
   relative for normalized inputs).
+- `double_sqrt((h, h_l))`: for $h \ge 2^{-969}$ with $|h_{l}| \le u h$, scales
+  by $2^{-1000}$ when $h > 2^{1000}$ (exact, keeping
+  $r = \operatorname{RN}(\sqrt{w}) \le 2^{500}$ inside `Dekker`'s splitter
+  range $r C < 2^{528}$ and $r^{2} \le 2^{1000}$ under (R), then scaling both
+  output words back by $2^{500}$; for $h \ge 2^{-969}$, $r^{2}$ satisfies (R)
+  for `two_product`). With $r = \operatorname{RN}(\sqrt{w})$ (`root.md`,
+  $|r - \sqrt{w}| \le u\sqrt{w}$) and the exact product $r^{2} = s + e$
+  (`two_product`), $|w - s| \le 4uw$, so $w - s$ is exact by Sterbenz's lemma.
+  Letting $d = w - r^{2}$ ($|d| \le (2 + u)uw$) and $\Delta = d + w_{l}$
+  ($|\Delta| \le (3 + u)uw$), the computed remainder
+  $R = \operatorname{RN}(\operatorname{RN}((w - s) - e) + w_{l})$ satisfies
+  $|R - \Delta| \le u|d| + u((1 + u)|d| + |w_{l}|) \le (5 + 4u + u^{2})u^{2}w$,
+  contributing $|R - \Delta|/(2r) \le 2.51u^{2}\sqrt{w}$. Dividing $R$ by exact
+  $2r$ adds at most $u|R|/(2r) \le 1.51u^{2}\sqrt{w}$, and truncating
+  $\sqrt{r^{2} + \Delta} = r + \Delta/(2r) + O(\Delta^{2}/r^{3})$ omits at most
+  $\Delta^{2}/(8r^{3}(1 - |\Delta|/r^{2})^{3/2}) \le 1.14u^{2}\sqrt{w}$.
+  Summing the three terms ($2.51 + 1.51 + 1.14 = 5.16 < 5.2$) gives
+  $|r + q - \sqrt{w + w_{l}}| \le 5.2u^{2}\sqrt{w + w_{l}}$ for both `Fma` and
+  `Dekker` (with $|q| \le 1.51u r$). Nonpositive $h$ returns
+  $(\operatorname{RN}(\sqrt{h + h_{l}}), 0)$.
 
 ## `scale_double` and complex arithmetic helpers
 

@@ -46,8 +46,8 @@ impl ZetaDeriv {
     /// $1 \le n \le 600$ via the trapezoidal rule on Riemann's integral.
     ///
     /// Returns `(value, env_exp)` where `env_exp` is the binary exponent of
-    /// the sum-absolute trap envelope $E_{\text{Quad}} = 2h\sum_{k}
-    /// (\lvert\operatorname{Re}T_{k}\rvert + \lvert\operatorname{Im}T_{k}\rvert)$
+    /// the sum-absolute trap envelope
+    /// $E_{\text{Quad}} = 2h\sum_{k} (\lvert\operatorname{Re}T_{k}\rvert + \lvert\operatorname{Im}T_{k}\rvert)$
     /// over kept terms $T_{k}$.
     #[cold]
     #[inline(never)]
@@ -315,7 +315,8 @@ fn approx_ln(v: f64) -> f64 {
     if v <= 0.0 || !v.is_finite() {
         return f64::NEG_INFINITY;
     }
-    let (hi, lo) = Reduction::new::<Dekker, NATURAL_LOGARITHM>(v.to_bits()).extended::<Dekker>(-0.0);
+    let (hi, lo) =
+        Reduction::new::<Dekker, NATURAL_LOGARITHM>(v.to_bits()).extended::<Dekker>(-0.0);
     hi + lo
 }
 

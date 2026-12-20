@@ -84,8 +84,9 @@ the exact $|b^2 - a^2| \ge 749.999$ since $a^2, b^2 < 2^{40}$):
   $2^{-170}$ of either component of $w(-z)$, so $-w(-z)$ is returned directly.
 - $w$ for $y < 0$ and $D$, with $b^2 - a^2 \ge 750$: whenever $|\cos 2ab|$ and
   $|\sin 2ab|$ from `phase_trig` both exceed $10^{-4}$, both components exceed
-  $2^{1060}$ and overflow with the exact signs of $2e^{-z^2}$ (or
-  $\tfrac{i\sqrt\pi}{2}e^{-z^2}$).
+  $2^{1060}$ and overflow with the exact signs of $2e^{-z^2}$ for $w$, and of
+  $-\tfrac{i\sqrt\pi}{2}e^{-z^2}$ for $D$ (the prefactor is
+  $+\tfrac{i\sqrt\pi}{2}e^{-z^2}$ only for $y \ge 0$, where $w$ is negligible).
 - $\operatorname{erf}$ and $\operatorname{erfc}$: $w(b + ia)$ agrees with
   $(a + ib)/(\sqrt\pi(a^2 + b^2))$ within $0.003/(\sqrt\pi\sqrt{a^2 + b^2})$
   (plus $e^{a^2 - b^2}$ for $b > a$, which multiplies $e^{-z^2}$ to $1$).

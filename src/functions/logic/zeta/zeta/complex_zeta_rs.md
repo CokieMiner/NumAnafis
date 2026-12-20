@@ -3,8 +3,10 @@
 This file proves the cold-path evaluators of complex $\zeta(z)$ for
 $z = x + iy$ ($y > 0$) outside the moderate rectangle of `complex_zeta.md`:
 
-- high ordinates inside the critical strip ($-1/2 \le x < 7$,
-  $256 < y \le 2^{28}$) via Gaussian-trapezoidal Riemann–Siegel integration;
+- high ordinates inside the critical strip ($-1/2 \le x < 14$,
+  $256 < y \le 2^{28}$; the dispatch sends $x \ge 14$, and $7 \le x < 14$ with
+  $y > 2^{18}$, to the Dirichlet series) via Gaussian-trapezoidal Riemann–Siegel
+  integration;
 - far right half-plane Dirichlet sums ($x \ge 7$, $y > 256$ up to
   $y < 2^{1024}$) and far-RHP imaginary tails ($x \ge 55$, with $x \ge 1000$ or
   $y \ge 2^{30}$) via `FixedPower` (`complex_power_fixed.md`);
@@ -27,7 +29,7 @@ returns $(\mathrm{NaN}, \mathrm{NaN})$.
 
 ## Gaussian-trapezoidal Riemann–Siegel integration
 
-For $1/2 \le x < 7$ and $256 < y \le 2^{28}$, let
+For $-1/2 \le x < 14$ and $256 < y \le 2^{28}$, let
 $a = \sqrt{y/(2\pi)}$, $N = \lfloor a \rfloor \in [6, 6536]$, and
 $w_{0} = N + 1/2$. Siegel's exact integral decomposition gives
 
@@ -123,12 +125,13 @@ $|\zeta(1 - z) - 1| < 2^{-115}$, so $\zeta(z) = \chi(z)$ directly.
 
 `complex_zeta.py` certifies every quadrature, truncation, and phase bound in
 interval arithmetic (using the Trefethen–Weideman strip theorem with strip
-half-width $b = 0.30$ uniformly over $\sigma \in [-6, 7]$ and $w_{0} \ge 6.5$):
+half-width $b = 0.30$ uniformly over $\sigma \in [-13, 14]$—covering both
+$\sigma = x$ and $\sigma = 1 - x$—and $w_{0} \ge 6.5$):
 
 | Component | Certified bound |
 |---|---|
-| Trapezoidal strip discretization ($h = 1/24$, $b = 0.30$, $\sigma \in [-6, 7]$) | $\le 2^{-61.39}\thinspace w_{0}^{-\sigma}$ |
-| Trapezoidal tail truncation ($M = 84$, $\vert r\vert > 3.5$, $\sigma \in [-6, 7]$) | $\le 2^{-73.44}\thinspace w_{0}^{-\sigma}$ |
+| Trapezoidal strip discretization ($h = 1/24$, $b = 0.30$, $\sigma \in [-13, 14]$) | $\le 2^{-61.19}\thinspace w_{0}^{-\sigma}$ |
+| Trapezoidal tail truncation ($M = 84$, $\vert r\vert > 3.5$, $\sigma \in [-13, 14]$) | $\le 2^{-78.76}\thinspace w_{0}^{-\sigma}$ |
 | 104-bit prime logarithm truncation ($\vert v\vert \le 2^{-7}$, degree 13) | $\le 2^{-107.9}$ |
 | Main-sum phase error per term ($y \le 2^{28}$, $N \le 6536$) | $\le 2^{-72.86}$ |
 | Far-RHP Dirichlet tails ($x \ge 7, 12, 16, 22, 32$) | $\le 2^{-66.16}$ |

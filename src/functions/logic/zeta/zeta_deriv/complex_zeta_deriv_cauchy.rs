@@ -432,7 +432,7 @@ fn chi_wide_any(wx: (f64, f64), wy: (f64, f64)) -> [Wide; 2] {
 
 impl ComplexZetaDeriv {
     /// Saddle radius $R$ (nudged so $|w - 1| \ge 0.75$), certified node count $M$
-    /// keeping Cauchy aliasing below $2^{-\text{alias\_bits}}$, and whether the pole lies within $2R$.
+    /// keeping Cauchy aliasing below $2^{-\text{alias bits}}$, and whether the pole lies within $2R$.
     pub fn saddle_radius_and_nodes(
         x: f64,
         y: f64,

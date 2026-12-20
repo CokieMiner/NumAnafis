@@ -7,18 +7,21 @@
 
 use super::{
     AlgebraicHard, AlgebraicReference, CircularHard, CircularReference, ComplexError,
-    ComplexEulerian, Components, Draw, ErrorHard, EulerianHard, ExponentialHard,
-    ExponentialReference, Hard, LogarithmHard, LogarithmReference, Operands, PowerBase, RealError,
-    RealEulerian, Reciprocal, Rng, ZetaHard, ZetaReference,
+    ComplexEulerian, Components, Draw, EllipticHard, EllipticReference, ErrorHard, EulerianHard,
+    ExponentialHard, ExponentialReference, Hard, LambertHard, LambertReference, LogarithmHard,
+    LogarithmReference, Operands, PowerBase, RealError, RealEulerian, Reciprocal, Rng, ZetaHard,
+    ZetaReference,
 };
 
 #[macro_use]
 mod case;
 mod algebraic;
 mod circular;
+mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
+mod lambert;
 mod logarithm;
 mod zeta;
 

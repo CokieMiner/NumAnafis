@@ -334,7 +334,7 @@ impl Bearing {
 /// angle when the abscissa $x$ has a negative sign (the point $(x, \cdot)$;
 /// $\arctan$ takes $x = 1$). The four quadrants share one evaluation: the
 /// table row holds the base of each, read at the index
-/// $q = \mathrm{upper} + 2\,\mathrm{sign}(x)$, and the steps change sign when
+/// $q = \mathrm{upper} + 2\thinspace\mathrm{sign}(x)$, and the steps change sign when
 /// exactly one of `upper` and the sign of $x$ holds, so no case costs a
 /// branch. At $x = -0$ the slope $t$ and the steps are zero and the base is
 /// $\pi/2 + \arctan 0$, the angle of $x = +0$.

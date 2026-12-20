@@ -54,7 +54,9 @@ impl ZetaDeriv {
         }
 
         // 2. Remaining Stieltjes disk |x - 1| <= 2 (1 <= n <= 26, small |x - 1|).
-        if radius <= 2.0 {
+        // The order bound is what keeps the 52-row Stieltjes table in range:
+        // pole_radius(n) >= 2 from n = 27 makes branch 1 win there.
+        if order <= 26 && radius <= 2.0 {
             return stieltjes_wide((d_hi, d_lo), order);
         }
 

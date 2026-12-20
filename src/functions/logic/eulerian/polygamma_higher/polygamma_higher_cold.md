@@ -50,10 +50,17 @@ Here $s = n + 1$ and $e_{z} = \lfloor\log_{2} z\rfloor$.
 
 #### Below the Euler–Maclaurin cutoff ($x < \tfrac{11}{32}s + 9$, $n < 15000$)
 
-`hurwitz_unit_wide` ($x \le 0.35s$, up to 47 terms, tail $< 2^{-66.4}$) or
-`bridged_unit_wide` ($0.35s < x < \tfrac{11}{32}s + 9$, at most 9 shifts plus
-`em32_pair`) computes the positive unit factor $U = z^{s}\zeta(s, z) \in [1, 48)$
-in `Wide`, and `fixed_factorial_scale` evaluates $\Gamma(s)z^{-s}U$ via
+`positive_fixed` computes the positive unit factor $U = z^{s}\zeta(s, z) \in [1, 48)$
+in `Wide` along one of two inlined branches. For $x \le 0.35s$ it sums the
+direct Hurwitz series (up to 47 terms including the leading one), stopping
+early once a term $a_{k_0} = (x/(x + k_{0}))^{s}$ falls below $2^{-70}$. Since
+$(0.35s/(0.35s + 46))^{s} < 2^{-137}$ for all $s \ge 157$, the loop always
+exits on or before $k_{0} = 46$; by the integral test, the remaining infinite
+tail satisfies
+$\sum_{k \ge k_{0}} (x/(x + k))^{s} \le a_{k_0}(1 + (x + k_{0})/(s - 1)) < 1.65 \cdot 2^{-70} < 2^{-69.2}$.
+For $0.35s < x < \tfrac{11}{32}s + 9$ it shifts at most 9 times to
+$a \ge \tfrac{11}{32}s + 9$ and applies the 32-term Euler–Maclaurin
+`em32_pair`. `fixed_factorial_scale` then evaluates $\Gamma(s)z^{-s}U$ via
 `FixedPower::exponential_wide`.
 
 `scaled_positive_complete` reuses this sum for $s \le 32769$. The propagated

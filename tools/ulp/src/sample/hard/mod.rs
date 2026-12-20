@@ -7,16 +7,20 @@ use super::{Draw, Operands, Rng};
 
 mod algebraic;
 mod circular;
+mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
+mod lambert;
 mod logarithm;
 mod zeta;
 
 pub use algebraic::AlgebraicHard;
 pub use circular::CircularHard;
+pub use elliptic::EllipticHard;
 pub use error::ErrorHard;
 pub use eulerian::EulerianHard;
 pub use exponential::{ExponentialHard, PowerBase};
+pub use lambert::LambertHard;
 pub use logarithm::LogarithmHard;
 pub use zeta::ZetaHard;

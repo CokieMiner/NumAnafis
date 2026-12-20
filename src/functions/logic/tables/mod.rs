@@ -9,10 +9,12 @@ mod algebraic;
 mod area;
 mod circular;
 mod constants;
+mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
 mod hyperbolic;
+mod lambert;
 mod logarithm;
 #[cfg(all(
     not(feature = "std"),

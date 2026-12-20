@@ -149,7 +149,7 @@ proptest! {
     }
 
     /// Binary32 within $0.5 + 2^{-13}$ binary32 ULP of binary64 (plus
-    /// $2^{-13}\operatorname{ulp}_{32}(S_{n})$ for even $n$ below $-1/4$).
+    /// $2^{-13}\operatorname{ulp_{32}}(S_{n})$ for even $n$ below $-1/4$).
     #[test]
     fn binary32_agrees_with_binary64(x in any32(), order in 3..45_u16) {
         let wide_x = f64::from(x);

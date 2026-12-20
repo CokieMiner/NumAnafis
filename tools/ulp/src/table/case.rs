@@ -71,7 +71,7 @@ macro_rules! complex {
 }
 
 /// A reciprocal-argument inverse circular or hyperbolic function: $f(1/x)$ for
-/// real operands, and $f(\text{reciprocal\_limit}(z))$ for complex operands,
+/// real operands, and $f(\text{reciprocal limit}(z))$ for complex operands,
 /// with `angle` the component index (`0` for Re, `1` for Im) carrying the
 /// tighter angle bound.
 macro_rules! reciprocal_inverse {
@@ -316,6 +316,8 @@ impl Function {
         table.extend(Self::error());
         table.extend(Self::eulerian());
         table.extend(Self::zeta());
+        table.extend(Self::elliptic());
+        table.extend(Self::lambert());
         table
     }
 

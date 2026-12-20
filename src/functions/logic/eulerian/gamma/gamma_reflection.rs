@@ -138,7 +138,9 @@ impl Reflection {
         };
         let [pi, _] = Tables::PI;
         if FUNCTION == GAMMA {
-            if logarithm < 700.0 {
+            // ln Gamma(y) >= 122 puts pi e^{-L}/|sin(pi x)| below 2^-151
+            // (gamma_reflection.md), which rounds to zero in binary32.
+            if logarithm < 122.0 {
                 pi * Power::exponential_sum::<M>(-logarithm, 0.0) / sine
             } else {
                 0.0_f64.copysign(sine)

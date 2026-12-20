@@ -203,7 +203,7 @@ impl ComplexZetaSeries {
         Some(Self::exp_times_sine_dw::<M>(x, y, lnf_re, lnf_im))
     }
 
-    /// Double-word $e^{\text{ln\_re} + i\,\text{ln\_im}}\sin(\pi(x + iy)/2)$ with
+    /// Double-word $e^{\ln_{\text{re}} + i\thinspace\ln_{\text{im}}}\sin(\pi(x + iy)/2)$ with
     /// exact quarter-turn rotation at negative even integers and parity sign.
     #[expect(
         clippy::inline_always,

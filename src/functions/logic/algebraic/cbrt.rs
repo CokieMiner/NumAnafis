@@ -14,7 +14,7 @@
 //! Off the real axis, conjugation reduces $z = a + ib$ to $b > 0$. The four
 //! octants factor $(a' + iB')^{1/3}$ (scaled by $2^{-3k}$ so
 //! $X = \max(|a'|, B') \in [1, 8)$) into $X^{1/3}$, an octant rotation in
-//! $\{1, e^{i\pi/6}, e^{i\pi/3}\}$, and $(1 \pm it)^{1/3}$ with
+//! $\lbrace 1, e^{i\pi/6}, e^{i\pi/3}\rbrace$, and $(1 \pm it)^{1/3}$ with
 //! $t = \min(|a|, |b|) / \max(|a|, |b|) \in [0, 1]$. A 17-row degree-7
 //! Chebyshev table gives $(1 + it)^{1/3}$, so one complex multiply forms
 //! $W \approx (a' + iB')^{1/3}$ to $> 45$ bits. Binary32 scales and narrows

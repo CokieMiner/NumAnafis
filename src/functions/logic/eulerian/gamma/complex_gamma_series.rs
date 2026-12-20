@@ -240,7 +240,7 @@ impl ComplexGamma {
     }
 
     /// $\mu(w) = \sum_{k = 0}^{11} c_{k}w^{-2k - 1}$ sharing a precomputed
-    /// $|w|^2 = (\text{modulus}, \text{modulus\_low})$ and `inverse = 1 / modulus`.
+    /// $|w|^2 = (\text{modulus}, \text{modulus low})$ and `inverse = 1 / modulus`.
     #[expect(
         clippy::inline_always,
         reason = "Kernel helpers stay inside the FMA-enabled dispatcher"

@@ -205,6 +205,8 @@ unary! {
     trigamma(Moderate) [f32, f64, crate::C32, crate::C64];
     tetragamma(Moderate) [f32, f64, crate::C32, crate::C64];
     zeta(Moderate) [f32, f64, crate::C32, crate::C64];
+    elliptic_k(Unit) [f32, f64];
+    elliptic_e(Unit) [f32, f64];
 }
 
 binary! {
@@ -259,5 +261,20 @@ mod div {
             &T::pairs(crate::Domain::Moderate, crate::Domain::Moderate),
             |z: T, w: T| z / w,
         );
+    }
+}
+
+/// Real Lambert $W$ ($W_{0}$ on $[2^{-10}, 2^{6})$).
+mod lambert_w {
+    #[divan::bench(types = [f32, f64])]
+    fn num<T: crate::Format + Default>(bencher: divan::Bencher<'_, '_>) {
+        let zero = T::default();
+        let pairs: Vec<(T, T)> = T::operands(crate::Domain::Positive)
+            .into_iter()
+            .map(|x| (x, zero))
+            .collect();
+        crate::Measure::binary(bencher, &pairs, |x: T, branch: T| {
+            num_anafis::Numeric::lambert_w(&x, &branch)
+        });
     }
 }

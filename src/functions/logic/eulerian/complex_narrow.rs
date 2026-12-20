@@ -136,7 +136,7 @@ impl ComplexGamma {
     }
 }
 
-/// $\pm e^{\text{re} + i\,\text{im}}$ narrowed to `Complex<f32>` for
+/// $\pm e^{\text{re} + i\thinspace\text{im}}$ narrowed to `Complex<f32>` for
 /// $|\text{im}| < 2^{18}$, including signed underflow below $-106$ and signed
 /// overflow from $126$ when both trig factors stay away from zero.
 #[expect(

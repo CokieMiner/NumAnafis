@@ -1,0 +1,4 @@
+[env]
+# Disable proptest filesystem failure persistence inside Miri's isolated test
+# process (which would call getcwd()) and forward PROPTEST_CASES from the host.
+MIRIFLAGS = "-Zmiri-env-set=PROPTEST_DISABLE_FAILURE_PERSISTENCE=1 -Zmiri-env-forward=PROPTEST_CASES"

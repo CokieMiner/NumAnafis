@@ -215,6 +215,15 @@ impl Ball {
         result
     }
 
+    pub fn lambertw(&self, flags: i32, precision: i64) -> Self {
+        let mut result = Self::new();
+        // SAFETY: both balls are initialized.
+        unsafe {
+            arb_lambertw(&raw mut result.0, &raw const self.0, flags, precision);
+        }
+        result
+    }
+
     const_prec!(sqrt_pi => arb_const_sqrt_pi, pi => arb_const_pi);
     unary_exact!(neg => arb_neg);
     unary_prec!(
@@ -367,7 +376,7 @@ impl Disc {
     }
 
     /// Whether each component's absolute upper bound is below
-    /// $2^{-\text{drop\_bits}}$ times the modulus lower bound.
+    /// $2^{-\text{drop bits}}$ times the modulus lower bound.
     pub fn components_below_modulus(&self, drop_bits: i64, working: i64) -> [bool; 2] {
         let threshold = modulus_threshold(self, drop_bits, working);
         let [real, imaginary] = &self.0.0;
@@ -554,6 +563,8 @@ impl Disc {
         lgamma => acb_lgamma,
         cot_pi => acb_cot_pi,
         sin_pi => acb_sin_pi,
+        elliptic_k => acb_elliptic_k,
+        elliptic_e => acb_elliptic_e,
     );
     binary_prec!(add => acb_add, mul => acb_mul);
 }
@@ -567,7 +578,7 @@ impl Drop for Disc {
     }
 }
 
-/// Lower bound on $|z| \cdot 2^{-\text{drop\_bits}}$ used by modulus tests.
+/// Lower bound on $|z| \cdot 2^{-\text{drop bits}}$ used by modulus tests.
 fn modulus_threshold(disc: &Disc, drop_bits: i64, working: i64) -> Ball {
     let modulus = disc.abs(working);
     let mut lower = Ball::new();
@@ -686,6 +697,7 @@ unsafe extern "C" {
     fn arb_inv(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_exp(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_log(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
+    fn arb_lambertw(result: *mut ArbStruct, x: *const ArbStruct, flags: i32, precision: i64);
     fn arb_hypgeom_erfc(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_hypgeom_erfi(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_const_pi(result: *mut ArbStruct, precision: i64);
@@ -727,6 +739,8 @@ unsafe extern "C" {
     );
     fn acb_cot_pi(result: *mut AcbStruct, z: *const AcbStruct, precision: i64);
     fn acb_sin_pi(result: *mut AcbStruct, z: *const AcbStruct, precision: i64);
+    fn acb_elliptic_k(result: *mut AcbStruct, m: *const AcbStruct, precision: i64);
+    fn acb_elliptic_e(result: *mut AcbStruct, m: *const AcbStruct, precision: i64);
     fn acb_pow_si(result: *mut AcbStruct, z: *const AcbStruct, power: i64, precision: i64);
     fn acb_dirichlet_zeta_jet_rs(res: *mut AcbStruct, s: *const AcbStruct, len: i64, prec: i64);
     fn acb_dirichlet_zeta_jet(

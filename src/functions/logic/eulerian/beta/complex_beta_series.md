@@ -45,7 +45,7 @@ strictly in the upper half-plane away from $(-\infty, 0]$), `push_ratio`
 writes, with $r = d/a$,
 
 $$
-\ln\frac{\Gamma(a)}{\Gamma(a + d)} = -d\ln a + \frac{1}{2}\ln(1 + r) - a\sum_{k = 2}^{48}\frac{(-1)^{k}}{k(k - 1)}r^{k} + \frac{1}{12a}\sum_{k = 1}^{48}(-1)^{k}r^{k} + O\Bigl(\frac{|r|}{360|a|^3}\Bigr),
+\ln\frac{\Gamma(a)}{\Gamma(a + d)} = -d\ln a + \frac{1}{2}\ln(1 + r) - a\sum_{k = 2}^{48}\frac{(-1)^{k}}{k(k - 1)}r^{k} - \frac{1}{12a}\sum_{k = 1}^{48}(-1)^{k}r^{k} + O\Bigl(\frac{|r|}{360|a|^3}\Bigr),
 $$
 
 pushing $-d\ln a$ as an exact `FixedPower` base and each `Wide` power $r^{k}$

@@ -7,7 +7,7 @@
 use proptest::prelude::*;
 
 use super::{
-    Fused, Root, Rounding,
+    Dekker, Fused, Multiplier, Root, Rounding,
     support::{CASES, any32, any64, binade64, positive64, same32, same64},
 };
 
@@ -206,5 +206,67 @@ fn fused_and_roots_match_ieee_at_special_operands() {
                 );
             }
         }
+    }
+}
+
+/// The double-word square root `Multiplier::double_sqrt`: on every in-range
+/// normalized operand (including above the $2^{1000}$ scaling threshold),
+/// $(r + r_{l})^{2}$ matches $h + h_{l}$ to $O(u^{2})$ relative accuracy,
+/// confirming the low word carries full double-word precision.
+#[test]
+fn double_sqrt_tracks_the_operand_sum() {
+    let u = 0.5 * f64::EPSILON;
+    for (high, low) in [
+        (1.0, 0.0),
+        (2.0, 2.0_f64.powi(-53)),
+        (0.25, -(2.0_f64.powi(-55))),
+        (1.0e300, 1.0e284),
+        // Above the 2^1000 scaling threshold, with |low| <= u * high.
+        (f64::from_bits(0x7e80_0000_0000_0000), 1.0e285),
+        (f64::from_bits(0x0370_0000_0000_0000), 0.0), // 2^-968, near (R) edge
+    ] {
+        let (root, root_low) = Dekker::double_sqrt((high, low));
+        assert!(
+            root_low.abs() <= 1.52 * u * root,
+            "low word out of bound: ({high:e}, {low:e}) -> ({root:e}, {root_low:e})"
+        );
+        // Scale down huge operands so `two_product(root, root)` stays finite.
+        let (sh, sl, sr, srl) = if high > f64::from_bits(0x7e70_0000_0000_0000) {
+            let down = f64::from_bits(0x0170_0000_0000_0000);
+            let rdown = f64::from_bits(0x20b0_0000_0000_0000);
+            (high * down, low * down, root * rdown, root_low * rdown)
+        } else {
+            (high, low, root, root_low)
+        };
+        let (sq, sq_err) = Dekker::two_product(sr, sr);
+        let residual = ((sq - sh) + (sq_err - sl)) + (2.0 * sr).mul_add(srl, srl * srl);
+        assert!(
+            residual.abs() <= 12.0 * u * u * sh,
+            "square residual({high:e}, {low:e}) = {residual:e} vs {:e}",
+            12.0 * u * u * sh
+        );
+    }
+    assert!(same64(Dekker::double_sqrt((0.0, 0.0)).0, 0.0));
+    assert!(same64(Dekker::double_sqrt((0.0, 4.0)).0, 2.0));
+    assert!(Dekker::double_sqrt((-1.0, 0.0)).0.is_nan());
+    assert!(Dekker::double_sqrt((0.0, -1.0)).0.is_nan());
+}
+
+proptest! {
+    /// The double-word root of a random positive operand pair squares back
+    /// to the operand sum within a few ulps of its scale.
+    #[test]
+    fn double_sqrt_squares_back(high in positive64(), word in any::<u64>()) {
+        // Subnormal high words have ulps large enough that the rounded sum
+        // differs from the exact pair sum by more than the root tolerance;
+        // the double-word root of the exact sum is the more accurate value.
+        prop_assume!(high >= f64::MIN_POSITIVE);
+        let low = (f64::from_bits(0x3f00_0000_0000_0000 | (word >> 12)) - 0.5) * high * 2.0_f64.powi(-51);
+        let (root, root_low) = Dekker::double_sqrt((high, low));
+        let sum = high + low;
+        let (square, error) = Dekker::two_product(root, root);
+        let back = root_low.mul_add(root_low, (2.0 * root).mul_add(root_low, square + error));
+        prop_assert!((back - sum).abs() <= 64.0 * sum * f64::EPSILON);
+        prop_assert!((root - sum.sqrt()).abs() <= 4.0 * sum.sqrt() * f64::EPSILON);
     }
 }

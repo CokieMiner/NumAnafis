@@ -41,7 +41,7 @@ are loaded by path.
    bounds for `ZETA_CORE_*` and `ZETA_LHP_*`.
 5. Gaussian-trapezoidal Riemann-Siegel error bound (Trefethen-Weideman strip
    shift b = 0.30 and tail |r| > 3.5) certified in `arb` across all y >= 256
-   and sigma in [-6, 7].
+   and sigma in [-13, 14].
 6. 104-bit atanh logarithm truncation bound and phase budget up to T_MAX = 2^28.
 
 Every certified quantity is a ball of python-flint `arb`, which rounds outward.
@@ -731,7 +731,7 @@ def certify_dirichlet() -> None:
 def certify_riemann_siegel() -> None:
     """Certify Trefethen-Weideman strip discretization and tail truncation of
     Gaussian-trapezoidal RS (h = 1/24, M = 84, |r| <= 3.5) rigorously in arb
-    interval arithmetic across ALL sigma in [-6, 7] and ALL y >= 256 (w0 >= 6.5)."""
+    interval arithmetic across ALL sigma in [-13, 14] and ALL y >= 256 (w0 >= 6.5)."""
     ctx.prec = 128
     pi = arb.pi()
     inv_sqrt2 = 1 / arb(2).sqrt()
@@ -755,7 +755,7 @@ def certify_riemann_siegel() -> None:
         m_lo = abs(one_plus_q).lower()
         m_hi = abs(one_plus_q).upper()
         assert m_lo > 0
-        sig_fac = max(m_lo**-7, m_hi**6)
+        sig_fac = max(m_lo**-14, m_hi**13)
         if a_iv.upper() * abs(z).upper() < 0.75:
             q_abs = abs(q).upper()
             sq = acb(0)
@@ -802,35 +802,35 @@ def certify_riemann_siegel() -> None:
 
     m_plus = (
         integrate_seg(b, -8.5, -1.0, 0.25)
-        + integrate_seg(b, -1.0, 1.0, 0.05)
+        + integrate_seg(b, -1.0, 1.0, 0.025)
         + integrate_seg(b, 1.0, 8.5, 0.25)
     )
     m_minus = (
         integrate_seg(-b, -8.5, -1.0, 0.25)
-        + integrate_seg(-b, -1.0, 1.0, 0.05)
+        + integrate_seg(-b, -1.0, 1.0, 0.025)
         + integrate_seg(-b, 1.0, 8.5, 0.25)
     )
-    tail_mid = integrate_seg(arb(0), 3.5, 8.5, 0.25) + integrate_seg(arb(0), -8.5, -3.5, 0.25)
+    tail_mid = integrate_seg(arb(0), 3.5, 8.5, 0.1) + integrate_seg(arb(0), -8.5, -3.5, 0.1)
 
-    # Exact global analytic Gaussian bound for |u| >= 8.5 (all w0 >= 6.5, sig in [-6, 7]):
+    # Exact global analytic Gaussian bound for |u| >= 8.5 (all w0 >= 6.5, sig in [-13, 14]):
     # On real r: Phi(xi) <= -(c_gauss/2)*pi*xi^2 and |arg(1 + rot*xi)| <= sqrt(2)*|xi|.
     r0 = arb("8.5")
     a2 = (c_gauss / 2) * pi
-    a1 = 2 * arb(2).sqrt() * pi * (1 + arb(1) / 26) - pi * inv_sqrt2 + arb(6) / arb("6.5")
+    a1 = 2 * arb(2).sqrt() * pi * (1 + arb(1) / 26) - pi * inv_sqrt2 + arb(13) / arb("6.5")
     tail_far_real = (
-        2 * (arb(2) ** arb("3.5")) * (-a2 * r0 * r0 + a1 * r0).exp() / (2 * a2 * r0 - a1)
+        2 * (arb(2) ** arb(7)) * (-a2 * r0 * r0 + a1 * r0).exp() / (2 * a2 * r0 - a1)
     )
     # On shifted strip Im(r) = +-b: MVT on eta in [-b/w0, b/w0] gives uniform shift
     # E(u +- i*b) - E(u) <= (2*pi*b/m0)*|u| + (2*pi*b^2 + |delta|_max*b)/m0 + 2*pi*b^2,
-    # with m0 = 1/sqrt(2) - b/6.5 > 0.66, |1+q|^{-7} <= m0^{-7}, and extra 1/(2 cos) factor e^{pi*b/sqrt(2)}.
+    # with m0 = 1/sqrt(2) - b/6.5 > 0.66, |1+q|^{-14} <= m0^{-14}, and extra 1/(2 cos) factor e^{pi*b/sqrt(2)}.
     m0 = inv_sqrt2 - b / arb("6.5")
     d_max = pi * (2 + arb(1) / 13)
     a1_strip = a1 + 2 * pi * b / m0
     c_strip = (2 * pi * b * b + d_max * b) / m0 + 2 * pi * b * b + pi * b * inv_sqrt2
     tail_far_strip = (
         2
-        * (m0**-7)
-        * (1 + b / arb("6.5")) ** 6
+        * (m0**-14)
+        * (1 + b / arb("6.5")) ** 13
         * c_strip.exp()
         * (-a2 * r0 * r0 + a1_strip * r0).exp()
         / (2 * a2 * r0 - a1_strip)

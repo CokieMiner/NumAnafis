@@ -17,6 +17,10 @@ const TIGHT_EM_MARGIN: f64 = f64::from_bits(0x3b50_0000_0000_0000); // 2^-74
 const DIRECT_WIDTH: f64 = 3072.0;
 /// Smallest height ratio used by the Euler–Maclaurin overflow sign test.
 const EM_HEIGHT: f64 = 0.1875;
+/// Exact dyadic upper bound $2^{-70}$ on the degree-23 Gauss–Legendre remainder
+/// per unit width, $32e^{14}(1/16)^{24}/(1 - 1/16) < 2^{-70}$
+/// (`complex_polygamma_steep.md`).
+const GAUSS_REMAINDER: f64 = f64::from_bits(0x3b90_0000_0000_0000); // 2^-70
 
 impl ComplexHigherPolygamma {
     /// Steep-wedge cascade (`shifts == 0`, `left == 0`): EM, geometric,
@@ -313,7 +317,11 @@ fn resonant_hurwitz(
     let quadrature = width * Dekker::mul_add(width, slope_error, 1.0_f64.scale(-69));
     let [re, im] = sum.map(Wide::round);
     let rotation = Root::sqrt(Dekker::mul_add(re, re, im * im)).scale(-89);
-    let error = (r2 * r2 * r2 * r).scale(-32) + quadrature + rotation + 1.0_f64.scale(-119);
+    let error = Dekker::mul_add(
+        width,
+        GAUSS_REMAINDER,
+        (r2 * r2 * r2 * r).scale(-32) + quadrature + rotation + 1.0_f64.scale(-119),
+    );
     Some((sum, error))
 }
 

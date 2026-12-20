@@ -45,21 +45,6 @@ macro_rules! analytic_binary {
     )* };
 }
 
-/// Native evaluation with an integer index rounded exactly from `Re(index)`.
-macro_rules! analytic_discrete {
-    ($($name:ident),* $(,)?) => { $(
-        fn $name(&self, index: &Self) -> Self {
-            let Some(integer) = index.re.rounded_integer() else {
-                return Self { re: Real::nan(), im: Real::nan() };
-            };
-            real_axis(self, |value| Numeric::$name(value, &Real::Int(integer))).unwrap_or_else(|| {
-                let order = Complex { re: FloatMath::from_int(&integer), im: 0.0 };
-                native(self, Numeric::$name(&self.float_components(), &order), Parity::General)
-            })
-        }
-    )* };
-}
-
 /// Real-axis-only unary operations returning `(NaN, NaN)` off the real axis or on NaN,
 /// preserving exact vs float tier on zero imaginary components.
 macro_rules! real_only_unary {
@@ -501,7 +486,27 @@ impl Numeric for Complex {
         })
     }
 
-    analytic_discrete!(lambert_w);
+    fn lambert_w(&self, branch: &Self) -> Self {
+        let Some(integer) = branch.re.rounded_integer() else {
+            return Self {
+                re: Real::nan(),
+                im: Real::nan(),
+            };
+        };
+        real_axis(self, |value| Numeric::lambert_w(value, &Real::Int(integer))).unwrap_or_else(
+            || {
+                let order = Complex {
+                    re: FloatMath::from_int(&integer),
+                    im: 0.0,
+                };
+                native(
+                    self,
+                    Numeric::lambert_w(&self.float_components(), &order),
+                    Parity::General,
+                )
+            },
+        )
+    }
 
     fn assoc_legendre(&self, degree: &Self, order: &Self) -> Self {
         if matches!((&degree.im, &order.im), (Real::Int(0), Real::Int(0)))

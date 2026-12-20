@@ -8,8 +8,8 @@
 //! identity $\arccos w = 2\arcsin\sqrt{(1 - w)/2}$ above $31/32$ (and on
 //! $1 < |x| < 529/512$ for `acsc`/`asec`), which feeds into `ARCSINE_LOW`.
 //! Binary64 uses one `two_product` and one `Fast2Sum` (binary32 uses zero
-//! `two_product`s); `acos` and `asec` compute $\pi/2 - \operatorname{sign}(x)
-//! a_{0,h}$ in parallel with the Estrin series so no cosine table columns are
+//! `two_product`s); `acos` and `asec` compute $\pi/2 - \operatorname{sign}(x) a_{0,h}$ in
+//! parallel with the Estrin series so no cosine table columns are
 //! stored. The proofs are in `arcsine.md`, and `arcsine.py` certifies every
 //! table word and bound.
 
@@ -394,8 +394,8 @@ fn eval_wide<
 
 /// From $\arcsin y \approx \text{high} + \text{low}$ on the half-angle branch:
 /// $\operatorname{sign}(x)(\pi/2 - 2(\text{high} + \text{low}))$ for
-/// $\arcsin$/$\operatorname{arccsc}$, or $|\text{base} - 2(\text{high} +
-/// \text{low})|$ with $\text{base} \in \{0, \pi\}$ selected branchlessly by
+/// $\arcsin$/$\operatorname{arccsc}$, or $|\text{base} - 2(\text{high} + \text{low})|$ with
+/// $\text{base} \in \lbrace 0, \pi\rbrace$ selected branchlessly by
 /// the sign of `x` for $\arccos$/$\operatorname{arcsec}$.
 #[expect(
     clippy::inline_always,

@@ -70,7 +70,8 @@ write `\vert` for `|` in a table cell.
 - Lint expectations are narrow and have a `reason`; never `allow` or `expect` `dead_code`. The three manifests carry the same lint tables.
 - Casts need a range proof that holds on 32-bit and 64-bit targets.
 - Optimize the mathematics and the data flow first, and check the generated code (LLVM IR or assembly); never trade a proved invariant for a micro-optimization.
-- Order code by execution: validation, dispatch, evaluation, reconstruction, helpers, leaf kernels. Production files stay within about 600 lines.
+- A default x86 build with `std` and without the `fma` target feature carries two instantiations of every kernel, the fused one entered through the run-time check and the `Dekker` one: 62% of the emitted instructions. This is the price of the `ifunc`-style dispatch and is deliberate. Build with `-C target-cpu=x86-64-v3` (or `+fma`) for size and timing work, and keep one build without it so the portable path stays exercised.
+- Order code by execution: validation, dispatch, evaluation, reconstruction, helpers, leaf kernels. Production files stay within about 600 lines; a file above it is either split or listed in `SIZE_EXEMPT` of `tools/audit/conventions.py` with the reason it is reviewed whole (a kernel is one proof, a `Numeric` impl one trait contract).
 
 ## Modules
 

@@ -35,6 +35,8 @@ GENERATORS = (
     "zeta/zeta_deriv/zeta_deriv",
     "zeta/zeta/complex_zeta",
     "zeta/zeta_deriv/complex_zeta_deriv",
+    "elliptic/elliptic",
+    "lambert/lambert",
 )
 
 

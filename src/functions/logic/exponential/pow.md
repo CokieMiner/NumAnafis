@@ -8,7 +8,7 @@ used below, with the tables and the rounding model of `log.py`.
 
 | Function | binary64 | binary32 |
 |---|---|---|
-| `pow` | $\le 0.5 + 2^{-5}$ ULP; subnormal results $\le 0.75 + 2^{-6}$ | $\le 0.5 + 2^{-17}$ ULP |
+| `pow` | $\le 0.5 + 2^{-5}$ ULP outside the overflow band of **Overflow**; subnormal results $\le 0.75 + 2^{-6}$ | $\le 0.5 + 2^{-17}$ ULP outside the same band |
 
 ## Special values
 
@@ -160,6 +160,13 @@ $0.5 + \tfrac12(0.5 + 0.0261) < 0.75 + 2^{-6}$ subnormal ulps (`pow.py`).
 rounding reaches $\Omega$. That value is within a relative $2^{-58}$ of $x^y$,
 and $x^y$ comes arbitrarily close to $\Omega$: an infinite result means
 $x^y > (1 - 2^{-58})\Omega$, and a finite one $x^y < (1 + 2^{-58})\Omega$.
+The band $((1 - 2^{-58})\Omega, \Omega)$ is therefore the one operand set
+where the bound of the table does not apply: there the kernel returns
+$+\infty$ while the exact value rounds to the largest finite value (`f64::MAX`).
+The band is $2^{-58.7}$
+wide in $y\ln x$, and $(x, y)$ is two-dimensional, so no certified operand
+margin can exclude it; `exp` proves the analogous decision with the margin of
+`exp.md` because its exponent is one operand rather than a product.
 
 ## Binary32
 

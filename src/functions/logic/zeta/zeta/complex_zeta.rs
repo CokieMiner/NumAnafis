@@ -280,9 +280,11 @@ impl Kernel for ComplexZetaRhp {
             euler_maclaurin::<M, 23>(x, x_low, y, n, m_terms)
         } else if y <= 256.0 {
             euler_maclaurin::<M, 85>(x, x_low, y, 84, 36)
-        } else if x >= 12.0 {
+        } else if x >= 14.0 {
             ComplexZetaCold::dirichlet_fixed((x, x_low), y)
         } else if y <= RS_T_MAX && (x < 7.0 || y <= 262_144.0) {
+            // Riemann-Siegel takes -1/2 <= x < 14 (complex_zeta_rs.md); above
+            // 2^18 the Dirichlet series is cheaper and stays in the far-RHP tier.
             ComplexZetaCold::riemann_siegel((x, x_low), y)
         } else if x >= 7.0 {
             ComplexZetaCold::dirichlet_fixed((x, x_low), y)

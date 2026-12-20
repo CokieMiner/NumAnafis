@@ -17,8 +17,8 @@ least normal exponent, also above the largest binade of the format.
 
 | Operands | binary64 | binary32 |
 |---|---|---|
-| $z$ on an axis, $d = \pm 0$ | $\le 0.5 + 2^{-4}$ ULP; subnormal components $\le 0.75 + 2^{-5}$ | $\le 0.5 + 2^{-28}$ ULP |
-| otherwise | $\le 0.5$ ULP $+ 2^{-4}$ ULP($S$); subnormal components $\le 0.75$ ULP $+ 2^{-4}$ ULP($S$) | $\le 0.5$ ULP $+ 2^{-16}$ ULP($S$) |
+| $z$ on an axis, $d = \pm 0$ | $\le 0.5 + 2^{-4}$ ULP outside the overflow band of **Overflow**; subnormal components $\le 0.75 + 2^{-5}$ | $\le 0.5 + 2^{-28}$ ULP |
+| otherwise | $\le 0.5$ ULP $+ 2^{-4}$ ULP($S$) outside the overflow band of **Overflow**; subnormal components $\le 0.75$ ULP $+ 2^{-4}$ ULP($S$) | $\le 0.5$ ULP $+ 2^{-16}$ ULP($S$) |
 
 An error $\eta$ of the exponent moves each component by up to
 $S\vert e^{\alpha + i\beta} - 1\vert$ for $\alpha + i\beta$ of modulus $\eta$,
@@ -165,7 +165,10 @@ reaches the overflow threshold $\Omega$; that value is within
 $\delta|y| + (1 + \delta)S\eta(1 + \eta)$ of $y$, so an infinite component means
 an exact value above $\Omega - 2^{-57}S$, and a finite one an exact value
 below $\Omega + 2^{-57}S$; on an axis with a real exponent the bound is
-relative, $(1 - 2^{-57})\Omega$ and $(1 + 2^{-57})\Omega$.
+relative, $(1 - 2^{-57})\Omega$ and $(1 + 2^{-57})\Omega$. Those two bands are
+the only operands where the bound of the table does not apply: inside them the
+kernel can return $+\infty$ where the exact component rounds to the largest
+finite value (`f64::MAX`), for the reason stated in `pow.md`.
 
 ## Binary32
 

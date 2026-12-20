@@ -11,7 +11,7 @@ use super::{
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(CASES))]
 
-    /// The `std` `atanh` is $\operatorname{ln\_1p}(2x/(1 - x))/2$, which loses
+    /// The `std` `atanh` is $\operatorname{ln_{1p}}(2x/(1 - x))/2$, which loses
     /// accuracy next to $-1$, so the references take $|x|$. `acoth` is checked
     /// at $1.25/x$, where the rounded reciprocal keeps the reference accurate,
     /// and both next to 1, where $1 - |x|$ and $|x| - 1$ are exact.

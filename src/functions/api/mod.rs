@@ -7,9 +7,9 @@ use super::{
     ComplexExponential, ComplexExponentialMinusOne, ComplexFused, ComplexGammaFunction,
     ComplexHyperbolic, ComplexHypotenuse, ComplexLogarithm, ComplexNorm, ComplexPolygammaFunction,
     ComplexPower, ComplexProduct, ComplexQuotient, ComplexTangent, ComplexZetaDerivFunction,
-    ComplexZetaFunction, CubeRoot, DawsonIntegral, ErrorFunction, Exponential, Exponentiation,
-    Fused, GammaFunction, Hyperbolic, Hypotenuse, Logarithm, PolygammaFunction, Root, Rounding,
-    ZetaDerivFunction, ZetaFunction,
+    ComplexZetaFunction, CubeRoot, DawsonIntegral, EllipticIntegral, ErrorFunction, Exponential,
+    Exponentiation, Fused, GammaFunction, Hyperbolic, Hypotenuse, LambertFunction, Logarithm,
+    PolygammaFunction, Root, Rounding, ZetaDerivFunction, ZetaFunction,
 };
 
 mod complex;

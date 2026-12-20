@@ -4,10 +4,12 @@
 mod algebraic;
 mod area;
 mod circular;
+mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
 mod hyperbolic;
+mod lambert;
 mod logarithm;
 mod shared;
 mod support;

@@ -125,7 +125,7 @@ impl ComplexZetaCold {
         }
     }
 
-    /// $\zeta(x + iy)$ for $1/2 \le x < 7$ and $256 < y \le 2^{28}$ by the
+    /// $\zeta(x + iy)$ for $-1/2 \le x < 14$ and $256 < y \le 2^{28}$ by the
     /// Gaussian-trapezoidal Riemann-Siegel formula:
     /// $\zeta(s) = \mathcal{R}(s) + \chi(s)\overline{\mathcal{R}(1 - \bar s)}$.
     #[cold]
@@ -453,7 +453,7 @@ fn chi_fixed((x, x_low): (f64, f64), y: f64) -> ([Wide; 2], u64) {
     }
 }
 
-/// Double-word $(\cos, \sin)$ of $-y \cdot (\text{ln\_hi} + \text{ln\_lo}) + \pi \cdot \text{offset}$
+/// Double-word $(\cos, \sin)$ of $-y \cdot (\ln_{\text{hi}} + \ln_{\text{lo}}) + \pi \cdot \text{offset}$
 /// via 104-bit half-turn modular reduction and first-order residual shift.
 fn phase_cos_sin(y: f64, ln: (f64, f64), offset: f64) -> ComplexDw {
     let (raw_q, raw_q_lo) = Dekker::double_product(ln, Tables::INV_PI.into());
@@ -471,7 +471,7 @@ fn phase_cos_sin(y: f64, ln: (f64, f64), offset: f64) -> ComplexDw {
     ]
 }
 
-/// Double-word $\exp(-(c + c_{l})(\text{ln\_hi} + \text{ln\_lo}))$ for $|c\ln| < 70$.
+/// Double-word $\exp(-(c + c_{l})(\ln_{\text{hi}} + \ln_{\text{lo}}))$ for $|c\ln| < 75$.
 fn exp_neg_product((c, c_low): (f64, f64), ln: (f64, f64)) -> (f64, f64) {
     let (p_hi, p_lo) = Dekker::double_product((-c, -c_low), ln);
     let (s_hi, s_lo) = p_hi.two_sum(p_lo);

@@ -670,7 +670,7 @@ fn add_em_bernoulli_jet_dw<M: Multiplier>(
 }
 
 /// FMA double-word complex convolution $\sum f_{j}z_{n - j}$ and augmented
-/// envelope $\sum g_{j}(|z_{n - j}| + 2^{-88}\operatorname{Zav}_{n - j})$.
+/// envelope $\sum g_{j}(|z_{n - j}| + 2^{-88}\operatorname{Zav_{n - j}})$.
 #[expect(
     clippy::inline_always,
     reason = "Kernel helper stays inside FMA-enabled dispatcher"

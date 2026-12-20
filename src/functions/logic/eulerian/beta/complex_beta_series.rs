@@ -1,7 +1,7 @@
 //! Fixed-point series, recurrence, reflection, and separated-scale evaluation
 //! of the cold complex beta path (`complex_beta.rs`).
 //!
-//! Canonicalized operands $(p, q)$ with $|p|_{\infty} \ge |q|_{\infty}$ enter
+//! Canonicalized operands $(p, q)$ with $\lVert p\rVert_{\infty} \ge \lVert q\rVert_{\infty}$ enter
 //! `ComplexGamma::cold_beta`. When $e_{p} \ge 200$ and $2e_{q} \le e_{p} - 60$,
 //! `separated` expands $\ln(\Gamma(p)/\Gamma(p + q))$ directly around $p$ so
 //! $p + q$ never loses low-binade offsets at scale $|p|$. Otherwise each of
@@ -29,7 +29,7 @@ const RATIO_ORDER: i32 = 48;
 
 impl ComplexGamma {
     /// $B(p, q)$ for finite non-pole canonicalized cold operands with
-    /// $|p|_{\infty} \ge |q|_{\infty}$.
+    /// $\lVert p\rVert_{\infty} \ge \lVert q\rVert_{\infty}$.
     #[cold]
     pub fn cold_beta(p: Complex<f64>, q: Complex<f64>) -> Option<Complex<f64>> {
         let p_size = p.re.abs().max(p.im.abs());
@@ -166,7 +166,7 @@ fn push_ratio(
     let scale_12 = Wide::new((sign, 0.0), 0).over(Wide::new((12.0, 0.0), 0));
     let inv_12a = inv_a.map(|w| w.times(scale_12));
     let [first_mu_re, first_mu_im] = Wide::complex_product(inv_12a, ratio);
-    builder.term_wide(first_mu_re.negated(), first_mu_im.negated());
+    builder.term_wide(first_mu_re, first_mu_im);
     let mut power = ratio;
     for k in 2..=RATIO_ORDER {
         power = Wide::complex_product(power, ratio);
@@ -180,7 +180,7 @@ fn push_ratio(
         let c_half = Wide::new((-0.5 * sign * alt, 0.0), 0).over(Wide::new((f64::from(k), 0.0), 0));
         builder.term_wide(p_re.times(c_half), p_im.times(c_half));
         let [step_mu_re, step_mu_im] = Wide::complex_product(inv_12a, power);
-        let mu_sign = Wide::new((alt, 0.0), 0);
+        let mu_sign = Wide::new((-alt, 0.0), 0);
         builder.term_wide(step_mu_re.times(mu_sign), step_mu_im.times(mu_sign));
         if (t_re.high() == 0.0 && t_im.high() == 0.0)
             || t_re.exponent().max(t_im.exponent()) < -4560
@@ -353,7 +353,7 @@ fn split_integer(x: f64, xl: f64) -> (f64, f64, f64, u64) {
     )
 }
 
-/// 106-bit Stirling remainder $\mu(x + x_{l} + i(y + y_{l}))$ for $|z|_{\infty} \ge 128$,
+/// 106-bit Stirling remainder $\mu(x + x_{l} + i(y + y_{l}))$ for $\lVert z\rVert_{\infty} \ge 128$,
 /// evaluating $c_{0}/z$, $c_{1}/z^{3}$, and $c_{2}/z^{5}$ in `Wide` and the
 /// remaining odd powers in binary64 (`< 2^-112` error).
 fn stirling_mu((x, xl): (f64, f64), (y, yl): (f64, f64)) -> [Wide; 2] {

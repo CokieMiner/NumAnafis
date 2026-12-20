@@ -95,7 +95,7 @@ residual to $p_e$.
 
 - **`asin`, `acsc` (direct).** Since $a_{0,h} = 0$ on row 0 and
   $|p| < 0.0046 < 0.0078 \le a_{0,h}$ on every row $k \ge 1$ (and
-  $|p| < 0.002 < 0.523 \le a_{0,h}$ on `ARCSINE_HIGH`),
+  $|p| < 0.0059 < 0.528 \le a_{0,h}$ on `ARCSINE_HIGH`),
   $(H, e) = \operatorname{Fast2Sum}(a_{0,h}, p)$ is exact; the kernel returns
   $\operatorname{RN}(H + (h s + (p_e + (a_{0,l} + e))))$ with the sign of $x$.
 - **`acos`, `asec` (direct).** With $\sigma = \operatorname{sign}(x) \in \lbrace -1, +1\rbrace$,
@@ -130,7 +130,10 @@ $\operatorname{RN}(1/x)$ and `asec` returns $\operatorname{RN}(\pi/2)$.
 ## Binary32
 
 The binary32 kernel widens the operand to binary64 and evaluates the same
-tables without `two_product` (`NARROW = true`). For $z < 1/32$, a 5-term odd
+tables without `two_product` (`NARROW = true`). The widening is deliberate:
+`ARCSINE_LOW` and `ARCSINE_HIGH` are binary64 rows, so a binary32 kernel would
+need its own tables and certificate, and the binary64 evaluation already meets
+the binary32 bound ($0.5 + 2^{-29}$ on the direct paths). For $z < 1/32$, a 5-term odd
 Taylor polynomial
 $$
 z + z^3\left(\frac{1}{6} + \frac{3}{40} z^2 + \frac{5}{112} z^4 + \frac{35}{1152} z^6 + \frac{63}{2816} z^8\right)

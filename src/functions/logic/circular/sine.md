@@ -215,7 +215,11 @@ reconstruction (`Angle::sine_cosine_double`) are proved in `half_turns.md`.
 
 The operand is widened, reduced as in `reduction.md` (binary32 radians,
 Payne–Hanek, or half turns, keeping $y = y_h$), and the function is formed
-in binary64 from the high table words:
+in binary64 from the high table words. The widening is deliberate: the
+reduction tables and both polynomial tables are binary64, so a binary32 kernel
+would need its own reduction and tables and could not reuse the certified
+bounds, while the binary64 evaluation already meets the binary32 bound where
+$x$ lies near a zero of the function.
 $\sin x \approx \operatorname{RN}(S_h c_y + \operatorname{RN}(C_h s_y))$ and
 $\cos x \approx \operatorname{RN}(C_h c_y - \operatorname{RN}(S_h s_y))$, with
 $s_y = \operatorname{RN}(\operatorname{RN}(y\hat t) P_{32} + y)$ and

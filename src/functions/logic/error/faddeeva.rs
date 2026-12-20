@@ -274,7 +274,7 @@ impl Faddeeva {
         ]
     }
 
-    /// $e^{-z^2}$ (or $s\,e^{-z^2}$ when `factor` is `Some(s)`) as
+    /// $e^{-z^2}$ (or $s\thinspace e^{-z^2}$ when `factor` is `Some(s)`) as
     /// $2^m(c + is')$ for $0 \le x, y < 2^{20}$ with $|y^2 - x^2| < 1400$.
     #[expect(
         clippy::inline_always,

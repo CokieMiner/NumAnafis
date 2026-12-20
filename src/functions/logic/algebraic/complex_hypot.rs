@@ -120,10 +120,10 @@ fn fast<M: Multiplier>(left: Complex<f64>, right: Complex<f64>) -> Option<Comple
     {
         return None;
     }
-    // Fast2Sum for Y (|imaginary| dominates its rest, or the rest is zero),
+    // Fast2Sum for Y (|imaginary| dominates its rest, or the rest is zero, so
+    // `half_low` is already within 0.5 ulp <= u of `half` for `SquareRoot::parts`),
     // TwoSum for X, which may be small against Y.
-    let half = imaginary + imaginary_rest;
-    let half_low = (imaginary - half) + imaginary_rest;
+    let (half, half_low) = imaginary.fast_two_sum(imaginary_rest);
     let (real_high, real_low) = real.two_sum(real_rest);
     let (doubled, doubled_low) = (half + half, half_low + half_low);
     let modulus = (

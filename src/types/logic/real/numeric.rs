@@ -8,12 +8,12 @@
 use core::{cmp::Ordering, num::NonZeroU64};
 
 use crate::{
-    functions::{PolygammaFunction, ZetaDerivFunction},
+    functions::{LambertFunction, PolygammaFunction, ZetaDerivFunction},
     traits::Numeric,
 };
 
 use super::{
-    FloatMath, IntMath, IntType, Number, RationalConstruction, RationalMath, RationalType, Real,
+    IntMath, IntType, Number, RationalConstruction, RationalMath, RationalType, Real,
     RealArithmetic, RealProjection,
 };
 
@@ -43,17 +43,6 @@ macro_rules! native_binary {
     ($($name:ident),* $(,)?) => { $(
         fn $name(&self, other: &Self) -> Self {
             Self::Float(Numeric::$name(&self.float_value(), &other.float_value()))
-        }
-    )* };
-}
-
-/// Native evaluation with an integer index rounded exactly from `index`.
-macro_rules! native_discrete {
-    ($($name:ident),* $(,)?) => { $(
-        fn $name(&self, index: &Self) -> Self {
-            index.rounded_integer().map_or_else(Self::nan, |integer| {
-                Self::Float(Numeric::$name(&self.float_value(), &FloatMath::from_int(&integer)))
-            })
         }
     )* };
 }
@@ -267,10 +256,14 @@ impl Numeric for Real {
             return Self::nan();
         }
         if let (Self::Int(left), Self::Int(right)) = (self, other) {
+            // Local proof of the divisor: the guard above is opaque to LLVM.
+            if *right == 0 {
+                return Self::nan();
+            }
             if *right == -1 {
                 return Self::zero();
             }
-            let remainder = left % right;
+            let remainder = left.wrapping_rem(*right);
             return Self::Int(if remainder == 0 || (remainder < 0) == (*right < 0) {
                 remainder
             } else {
@@ -537,7 +530,17 @@ impl Numeric for Real {
         })
     }
 
-    native_discrete!(lambert_w);
+    fn lambert_w(&self, branch: &Self) -> Self {
+        branch.rounded_integer().map_or_else(Self::nan, |integer| {
+            if integer == 0 && matches!(self, Self::Int(0)) {
+                return Self::zero();
+            }
+            Self::Float(LambertFunction::lambert_w_branch(
+                self.float_value(),
+                integer,
+            ))
+        })
+    }
 
     fn assoc_legendre(&self, degree: &Self, order: &Self) -> Self {
         Self::Float(Numeric::assoc_legendre(

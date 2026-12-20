@@ -28,7 +28,7 @@ pub enum Domain {
     Outside,
     /// `Moderate` divided by 64: small operands of $\ln(1 + x)$.
     Shifted,
-    /// Integer orders $\{3, \dots, 34\}$ for higher-order `polygamma`.
+    /// Integer orders $\lbrace 3, \dots, 34\rbrace$ for higher-order `polygamma`.
     Order,
 }
 

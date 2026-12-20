@@ -2,8 +2,12 @@
 
 `python3 -m tools audit` checks mechanical organization rules that are cheap to
 review before Cargo runs. Zero findings exit with status 0, any finding with
-status 1. `--json` prints one object with the findings of the `structure`,
-`documents`, `imports`, and `math_api` audits.
+status 1. `--json` prints one object with `"findings"` (keyed by `structure`,
+`documents`, `imports`, `math_api`, `conventions`, and `tools`) and
+`"oversized_files"`.
+`--allows` inventories the `allow` and `expect` attributes instead
+(`--lint`, `--prod-only`, `--test-only`, `--verbose`), and `--deny-oversized`
+turns the sizes of the files that carry no exemption into findings.
 
 | File | Contents |
 |---|---|
@@ -14,6 +18,7 @@ status 1. `--json` prints one object with the findings of the `structure`,
 | `documents.py` | The documents audit |
 | `imports.py`, `import_parser.py` | The imports audit; use trees, import order, and module paths |
 | `math_api.py` | The `math_api` audit |
+| `conventions.py` | The lint, architecture, file-size, and Python tooling checks |
 
 ## Scope
 
@@ -40,7 +45,8 @@ level-one title and contain no development material (measurements, samples,
 benchmarks, provenance).
 
 **Mathematics in Markdown** (`documents.py`), for every `.md` file outside
-hidden and build directories: inline mathematics is `$...$` on one line with
+hidden and build directories and for the doc comments of every Rust source
+(`AGENTS.md` applies the same rules to both): inline mathematics is `$...$` on one line with
 no space inside the delimiters; display mathematics stands between `$$` lines;
 `\(`, `\[`, and `math` fences are rejected. Since GitHub's Markdown parser can
 read some characters inside mathematics as syntax, these are rejected too: `*`
@@ -48,6 +54,15 @@ read some characters inside mathematics as syntax, these are rejected too: `*`
 `\operatorname{RN_{53}}`), a backslash before ASCII punctuation such as `\,`
 or `\{` (write `\thinspace`, `\lbrace`), and `|` inside mathematics in a table
 row (write `\vert`).
+
+**Conventions** (`conventions.py`): every `allow` and `expect` carries a
+literal `reason`, `dead_code` is never suppressed, run-time CPU detection and
+`#[target_feature]` selection stay in `shared/`, no `todo!` or `unimplemented!`
+remains, and the tooling tree parses, keeps `__init__.py` to documentation and
+imports, imports names explicitly, and holds no tests. Production files above
+the 600-line cohesion target are listed with the reason they are reviewed
+whole (`SIZE_EXEMPT`); `--deny-oversized` fails the ones that carry none, and
+an exemption whose file is gone or now fits is a `stale_size_exemption`.
 
 **Imports** (`imports.py`, `import_parser.py`):
 grouping and order (`core`/`std`, `alloc`, external crates, `crate::`,

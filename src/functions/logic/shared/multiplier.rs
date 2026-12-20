@@ -10,6 +10,17 @@ use super::Binary;
     any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
 ))]
 use super::Fused;
+use super::Root;
+
+/// $2^{1000}$: above it `double_sqrt` scales the operand down by
+/// $2^{-1000}$ so the root's square stays finite and inside Dekker's
+/// splitter range.
+const SQRT_BIG: f64 = f64::from_bits(0x7e70_0000_0000_0000);
+
+/// $2^{-1000}$ and $2^{500}$: the exact scaling `double_sqrt` applies to
+/// huge operands and to its result.
+const SQRT_DOWN: f64 = f64::from_bits(0x0170_0000_0000_0000);
+const SQRT_BACK: f64 = f64::from_bits(0x5f30_0000_0000_0000);
 
 /// How a kernel forms exact products.
 pub trait Multiplier {
@@ -117,6 +128,39 @@ pub trait Multiplier {
             Self::exact_mul_add(-inverse, divisor, 1.0),
         );
         (inverse, residual * inverse)
+    }
+
+    /// $\sqrt{h + h_{l}}$ as an unevaluated sum, to about $2^{-105}$
+    /// relative: the correctly rounded root of the high word beside the
+    /// exact remainder over the doubled root, all remainder terms summed
+    /// exactly. The pair is deliberately NOT normalized by `Fast2Sum`:
+    /// the high word depends only on the root instruction, keeping the
+    /// remainder chain off the critical path of sequential consumers
+    /// (an AGM loop); normalize with `fast_two_sum` at the call site when
+    /// a normalized pair is needed. The high word must be positive; a zero
+    /// high word falls back to the correctly rounded root of the low word
+    /// alone, and a negative operand gives NaN. High words above
+    /// $2^{1000}$ are scaled down by $2^{-1000}$ first (the root's square
+    /// and Dekker's splitter would overflow) and the result is scaled back
+    /// exactly.
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn double_sqrt((high, low): (f64, f64)) -> (f64, f64) {
+        if high <= 0.0 {
+            return (Root::sqrt(high + low), 0.0);
+        }
+        let (word, word_low, back) = if high > SQRT_BIG {
+            (high * SQRT_DOWN, low * SQRT_DOWN, SQRT_BACK)
+        } else {
+            (high, low, 1.0)
+        };
+        let root = Root::sqrt(word);
+        let (square, square_error) = Self::two_product(root, root);
+        let remainder = (word - square) - square_error + word_low;
+        (root * back, remainder / (root + root) * back)
     }
 
     /// $(n + n_{l})/(d + d_{l})$ as an unevaluated sum, reusing `inverse`

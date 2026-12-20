@@ -287,7 +287,7 @@ fn goertzel_sw<M: Multiplier>(hi: &[f64], deg: usize, u: f64, y: f64) -> (f64, f
     )
 }
 
-/// Single-word $e^{\text{ln\_re} + i\,\text{ln\_im}}\sin(\pi(x + iy)/2)$ for binary32.
+/// Single-word $e^{\ln_{\text{re}} + i\thinspace\ln_{\text{im}}}\sin(\pi(x + iy)/2)$ for binary32.
 #[expect(
     clippy::inline_always,
     reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
