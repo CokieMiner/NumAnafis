@@ -149,7 +149,7 @@ def write() -> None:
     out = [
         "//! The tables of the polygamma kernels (`eulerian/polygamma.rs` and",
         "//! `polygamma_reflection.rs`), generated and certified by",
-        "//! `eulerian/polygamma.py`.",
+        "//! `eulerian/polygamma/polygamma.py`.",
         "",
         "use super::Tables;",
         "",

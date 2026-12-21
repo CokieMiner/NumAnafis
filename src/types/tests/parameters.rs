@@ -231,6 +231,13 @@ fn continuous_parameters_retain_fractional_and_imaginary_components() {
     assert!(continued_pow.re().to_f64().abs() < 2e-15);
     assert!((continued_pow.im().to_f64() - 1.0).abs() < 2e-15);
 
+    let real_legendre = n(0.4).assoc_legendre(&n(1.5), &n(1));
+    assert!(real_legendre.is_real());
+    assert_eq!(
+        real_legendre.to_f64().to_bits(),
+        Numeric::assoc_legendre(&0.4_f64, &1.5, &1.0).to_bits()
+    );
+
     // Unproved continuous-parameter families return NaN cleanly across domains.
     for stub in [
         input.bessel_j(&other),
@@ -239,7 +246,6 @@ fn continuous_parameters_retain_fractional_and_imaginary_components() {
         input.bessel_k(&other),
         input.hermite(&other),
         c(0.4, 0.1).assoc_legendre(&c(1.5, 0.25), &c(0.3, -0.2)),
-        n(0.4).assoc_legendre(&n(1.5), &n(1)),
     ] {
         assert!(stub.is_nan());
     }

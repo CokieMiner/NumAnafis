@@ -177,45 +177,54 @@ proptest! {
 
 #[test]
 fn special_values_follow_the_contract() {
-    let negative_zero = f64::from_bits(1_u64 << 63);
-    let negative_zero32 = f32::from_bits(1_u32 << 31);
-    // NaN propagates on both branches in both formats.
-    assert!(f64::NAN.lambert_w(0.0).is_nan() && f64::NAN.lambert_w(-1.0).is_nan());
-    assert!(f32::NAN.lambert_w(0.0).is_nan() && f32::NAN.lambert_w(-1.0).is_nan());
-    // $W_{0}$: $+\infty \to +\infty$, $-\infty \to$ NaN, $\pm 0$ kept.
-    assert!(same64(f64::INFINITY.lambert_w(0.0), f64::INFINITY));
-    assert!(f64::NEG_INFINITY.lambert_w(0.0).is_nan());
-    assert!(same64(0.0_f64.lambert_w(0.0), 0.0));
-    assert!(same64(negative_zero.lambert_w(0.0), negative_zero));
-    assert!(same32(f32::INFINITY.lambert_w(0.0), f32::INFINITY));
-    assert!(same32(0.0_f32.lambert_w(0.0), 0.0));
-    assert!(same32(negative_zero32.lambert_w(0.0), negative_zero32));
-    // $-\operatorname{RN}(1/e) < -1/e$ is strictly outside $[-1/e, \infty)$: NaN.
-    assert!(f64::from_bits(BELOW_BRANCH).lambert_w(0.0).is_nan());
-    assert!(f64::from_bits(BELOW_BRANCH).lambert_w(-1.0).is_nan());
-    assert!(f32::from_bits(BELOW_BRANCH32).lambert_w(0.0).is_nan());
-    assert!(f32::from_bits(BELOW_BRANCH32).lambert_w(-1.0).is_nan());
-    assert!(f64::from_bits(BELOW_BRANCH + 1).lambert_w(0.0).is_nan());
-    assert!(f64::from_bits(BELOW_BRANCH + 1).lambert_w(-1.0).is_nan());
-    assert!(f32::from_bits(BELOW_BRANCH32 + 1).lambert_w(0.0).is_nan());
-    assert!(f32::from_bits(BELOW_BRANCH32 + 1).lambert_w(-1.0).is_nan());
-    // Least representable values strictly above $-1/e$ are in domain and finite.
-    assert!(f64::from_bits(BELOW_BRANCH - 1).lambert_w(0.0).is_finite());
-    assert!(f64::from_bits(BELOW_BRANCH - 1).lambert_w(-1.0).is_finite());
-    assert!(f32::from_bits(BELOW_BRANCH32 - 1).lambert_w(0.0).is_finite());
-    assert!(f32::from_bits(BELOW_BRANCH32 - 1).lambert_w(-1.0).is_finite());
-    assert!((-1.0_f64).lambert_w(0.0).is_nan() && (-0.5_f64).lambert_w(-1.0).is_nan());
-    // $W_{-1}$: $-\infty$ at $\pm 0$, NaN at positive $z$ and at $\pm\infty$.
-    assert!(same64(0.0_f64.lambert_w(-1.0), f64::NEG_INFINITY));
-    assert!(same64(negative_zero.lambert_w(-1.0), f64::NEG_INFINITY));
-    assert!((1.0_f64).lambert_w(-1.0).is_nan());
-    assert!(f64::INFINITY.lambert_w(-1.0).is_nan());
-    assert!(f64::NEG_INFINITY.lambert_w(-1.0).is_nan());
-    assert!(same32(0.0_f32.lambert_w(-1.0), f32::NEG_INFINITY));
-    assert!(same32(negative_zero32.lambert_w(-1.0), f32::NEG_INFINITY));
-    assert!((1.0_f32).lambert_w(-1.0).is_nan());
-    assert!(f32::INFINITY.lambert_w(-1.0).is_nan());
-    // Exact integer branches outside $\lbrace -1, 0\rbrace$, including `i64` extremes.
+    let neg_zero = f64::from_bits(1_u64 << 63);
+    let neg_zero32 = f32::from_bits(1_u32 << 31);
+    let cases64 = [
+        (f64::NAN, 0.0, f64::NAN),
+        (f64::NAN, -1.0, f64::NAN),
+        (f64::INFINITY, 0.0, f64::INFINITY),
+        (f64::NEG_INFINITY, 0.0, f64::NAN),
+        (0.0, 0.0, 0.0),
+        (neg_zero, 0.0, neg_zero),
+        (f64::from_bits(BELOW_BRANCH), 0.0, f64::NAN),
+        (f64::from_bits(BELOW_BRANCH), -1.0, f64::NAN),
+        (f64::from_bits(BELOW_BRANCH + 1), 0.0, f64::NAN),
+        (f64::from_bits(BELOW_BRANCH + 1), -1.0, f64::NAN),
+        (-1.0, 0.0, f64::NAN),
+        (-0.5, -1.0, f64::NAN),
+        (0.0, -1.0, f64::NEG_INFINITY),
+        (neg_zero, -1.0, f64::NEG_INFINITY),
+        (1.0, -1.0, f64::NAN),
+        (f64::INFINITY, -1.0, f64::NAN),
+        (f64::NEG_INFINITY, -1.0, f64::NAN),
+    ];
+    for (x, branch, expected) in cases64 {
+        assert!(same64(x.lambert_w(branch), expected), "W_{branch}({x})");
+    }
+    let cases32 = [
+        (f32::NAN, 0.0, f32::NAN),
+        (f32::NAN, -1.0, f32::NAN),
+        (f32::INFINITY, 0.0, f32::INFINITY),
+        (0.0, 0.0, 0.0),
+        (neg_zero32, 0.0, neg_zero32),
+        (f32::from_bits(BELOW_BRANCH32), 0.0, f32::NAN),
+        (f32::from_bits(BELOW_BRANCH32), -1.0, f32::NAN),
+        (f32::from_bits(BELOW_BRANCH32 + 1), 0.0, f32::NAN),
+        (f32::from_bits(BELOW_BRANCH32 + 1), -1.0, f32::NAN),
+        (0.0, -1.0, f32::NEG_INFINITY),
+        (neg_zero32, -1.0, f32::NEG_INFINITY),
+        (1.0, -1.0, f32::NAN),
+        (f32::INFINITY, -1.0, f32::NAN),
+    ];
+    for (x, branch, expected) in cases32 {
+        assert!(same32(x.lambert_w(branch), expected), "W_{branch}({x})");
+    }
+    // Least representable values strictly above -1/e are in domain and finite.
+    for (branch32, branch64) in [(0.0_f32, 0.0_f64), (-1.0_f32, -1.0_f64)] {
+        assert!(f64::from_bits(BELOW_BRANCH - 1).lambert_w(branch64).is_finite());
+        assert!(f32::from_bits(BELOW_BRANCH32 - 1).lambert_w(branch32).is_finite());
+    }
+    // Exact integer branches outside {-1, 0}, including i64 extremes.
     for branch in [1_i64, -2, i64::MAX, i64::MIN] {
         assert!(1.0_f64.lambert_w_branch(branch).is_nan());
         assert!((-0.1_f64).lambert_w_branch(branch).is_nan());

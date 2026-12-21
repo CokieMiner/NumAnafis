@@ -170,7 +170,8 @@ def project_import_violation(raw_target: str, *, source_path: str, source_mod: s
         return None
     if parts[0] == "super" and len(parts) == 3:
         parent = (ROOT / source_path).parent
-        if (parent / f"{parts[1]}.rs").is_file() or (parent / parts[1] / "mod.rs").is_file():
+        sibling = (parent / f"{parts[1]}.rs").is_file() or (parent / parts[1] / "mod.rs").is_file()
+        if not sibling and parts[1][0].isupper():
             return None
     return "non_parent_implementation_import"
 

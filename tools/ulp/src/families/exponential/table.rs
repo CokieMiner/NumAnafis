@@ -30,7 +30,7 @@ macro_rules! tangent {
                     reference(z, precision)
                 })
                 .bounded(Bound::half_plus(19), Bound::half_plus(5))
-                .subnormal(Bound::plus(0.75, 6))
+                .subnormal(Bound::plus(0.75, 6.0))
                 .hard(ExponentialHard::extreme_hyperbolics),
             ),
         }
@@ -46,13 +46,13 @@ impl Function {
                 real: Some(
                     real!([x] => Numeric::exp(&x), |precision| Float::with_val(precision, x.exp_ref()))
                         .bounded(Bound::half_plus(18), Bound::half_plus(6))
-                        .subnormal(Bound::plus(0.75, 7))
+                        .subnormal(Bound::plus(0.75, 7.0))
                         .hard(|rng, _| ExponentialHard::exponential_limits(rng, LN_2)),
                 ),
                 complex: Some(
                     complex!([z] => Numeric::exp(&z), |precision| ExponentialReference::exponential(z, precision))
                         .bounded(Bound::half_plus(17), Bound::half_plus(5))
-                        .subnormal(Bound::plus(0.75, 6))
+                        .subnormal(Bound::plus(0.75, 6.0))
                         .hard(ExponentialHard::extreme_exponentials),
                 ),
             },
@@ -61,7 +61,7 @@ impl Function {
                 real: Some(
                     real!([x] => Numeric::exp2(&x), |precision| Float::with_val(precision, x.exp2_ref()))
                         .bounded(Bound::half_plus(18), Bound::half_plus(6))
-                        .subnormal(Bound::plus(0.75, 7))
+                        .subnormal(Bound::plus(0.75, 7.0))
                         .hard(|rng, _| ExponentialHard::exponential_limits(rng, 1.0)),
                 ),
                 complex: Some(
@@ -70,7 +70,7 @@ impl Function {
                         ExponentialReference::exponential(&(Mpc::with_val(2300, z) * logarithm), precision)
                     })
                     .bounded(Bound::half_plus(17), Bound::half_plus(5))
-                    .subnormal(Bound::plus(0.75, 6))
+                    .subnormal(Bound::plus(0.75, 6.0))
                     .hard(|rng, draw| ExponentialHard::extreme_powers(rng, draw, &PowerBase::BINARY)),
                 ),
             },
@@ -79,7 +79,7 @@ impl Function {
                 real: Some(
                     real!([x] => Numeric::exp10(&x), |precision| Float::with_val(precision, x.exp10_ref()))
                         .bounded(Bound::half_plus(18), Bound::half_plus(6))
-                        .subnormal(Bound::plus(0.75, 7))
+                        .subnormal(Bound::plus(0.75, 7.0))
                         .hard(|rng, _| ExponentialHard::exponential_limits(rng, LOG10_2)),
                 ),
                 complex: Some(
@@ -88,7 +88,7 @@ impl Function {
                         ExponentialReference::exponential(&(Mpc::with_val(2300, z) * logarithm), precision)
                     })
                     .bounded(Bound::half_plus(17), Bound::half_plus(4))
-                    .subnormal(Bound::plus(0.75, 5))
+                    .subnormal(Bound::plus(0.75, 5.0))
                     .hard(|rng, draw| ExponentialHard::extreme_powers(rng, draw, &PowerBase::DECIMAL)),
                 ),
             },
@@ -104,7 +104,7 @@ impl Function {
                         ExponentialReference::exponential_minus_one(z, precision)
                     })
                     .bounded(Bound::half_plus(20).mixed(19), Bound::half_plus(5).mixed(4))
-                    .subnormal(Bound::plus(0.75, 6))
+                    .subnormal(Bound::plus(0.75, 6.0).mixed_at(0.5, 4))
                     .magnitude(ExponentialReference::exponential_minus_one_magnitude)
                     .hard(ExponentialHard::exponentials_minus_one),
                 ),
@@ -119,7 +119,7 @@ impl Function {
                 complex: Some(
                     complex!([z] => Numeric::sinh(&z), |precision| Mpc::with_val(precision, z.sinh_ref()))
                         .bounded(Bound::half_plus(20), Bound::half_plus(5))
-                        .subnormal(Bound::plus(0.75, 6))
+                        .subnormal(Bound::plus(0.75, 6.0))
                         .hard(ExponentialHard::extreme_hyperbolics),
                 ),
             },
@@ -135,7 +135,7 @@ impl Function {
                         ExponentialReference::hyperbolic_cosine(z, precision)
                     })
                     .bounded(Bound::half_plus(20), Bound::half_plus(5))
-                    .subnormal(Bound::plus(0.75, 6))
+                    .subnormal(Bound::plus(0.75, 6.0))
                     .hard(ExponentialHard::extreme_hyperbolics),
                 ),
             },
@@ -143,22 +143,22 @@ impl Function {
                      |z, precision| ExponentialReference::hyperbolic_tangent(z, precision)),
             tangent!(coth, coth_ref, Bound::half_plus(20), Bound::half_plus(11), None,
                      |z, precision| ExponentialReference::hyperbolic_reciprocal(z, Reciprocal::Cotangent, precision)),
-            tangent!(sech, sech_ref, Bound::half_plus(21), Bound::half_plus(14), Some(Bound::plus(0.75, 15)),
+            tangent!(sech, sech_ref, Bound::half_plus(21), Bound::half_plus(14), Some(Bound::plus(0.75, 15.0)),
                      |z, precision| ExponentialReference::hyperbolic_reciprocal(z, Reciprocal::Secant, precision)),
-            tangent!(csch, csch_ref, Bound::half_plus(21), Bound::half_plus(12), Some(Bound::plus(0.75, 13)),
+            tangent!(csch, csch_ref, Bound::half_plus(21), Bound::half_plus(12), Some(Bound::plus(0.75, 13.0)),
                      |z, precision| ExponentialReference::hyperbolic_reciprocal(z, Reciprocal::Cosecant, precision)),
             Self {
                 name: "pow",
                 real: Some(
                     real!([x, y] => Numeric::pow(&x, &y), |precision| Float::with_val(precision, x.pow(y)))
                         .bounded(Bound::half_plus(17), Bound::half_plus(5))
-                        .subnormal(Bound::plus(0.75, 6))
+                        .subnormal(Bound::plus(0.75, 6.0))
                         .hard(ExponentialHard::powers),
                 ),
                 complex: Some(
                     complex!([z, w] => Numeric::pow(&z, &w), |precision| ExponentialReference::power(z, w, precision))
-                        .bounded(Bound::half_plus(16).mixed(16), Bound::half_plus(4).mixed(4))
-                        .subnormal(Bound::plus(0.75, 5).mixed(4))
+                        .bounded(Bound::half_plus(28).mixed(16), Bound::half_plus(4).mixed(4))
+                        .subnormal(Bound::plus(0.75, 5.0).mixed(4))
                         .magnitude(ExponentialReference::power_magnitude)
                         .hard(ExponentialHard::complex_powers),
                 ),

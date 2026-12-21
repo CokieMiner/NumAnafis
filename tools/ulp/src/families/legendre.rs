@@ -35,6 +35,18 @@ impl Function {
                     real_legendre(x.to_f64(), nu.to_f64(), mu.to_f64(), precision)
                 })
                 .bounded(Bound::half_plus(18), Bound::half_plus(7))
+                .nan_on_gate(|&[x, nu, mu, ..], _, _| {
+                    let nu_p = if nu < -0.5 { -1.0 - nu } else { nu };
+                    x.is_finite()
+                        && nu.is_finite()
+                        && mu.is_finite()
+                        && x.abs() < 1.0
+                        && x != 0.0
+                        && !(x > 0.0 && mu <= -180.0)
+                        && nu_p != 0.0
+                        && nu_p.to_bits() != 1.0_f64.to_bits()
+                        && !in_gate(x, nu_p, mu, ((1.0 - x) * (1.0 + x)).sqrt())
+                })
                 .hard(hard_legendre),
             ),
             complex: None,
@@ -97,7 +109,7 @@ fn real_legendre(x: f64, nu: f64, mu: f64, precision: u32) -> Float {
         );
     }
     let sin_t = ((1.0 - x) * (1.0 + x)).sqrt();
-    if nu_p != 0.0 && nu_p != 1.0 && !in_gate(x, nu_p, mu, sin_t) {
+    if nu_p != 0.0 && nu_p != 1.0 && !in_gate(x, nu_p, mu, sin_t) && (nu_p > 1024.0 || mu.abs() > 1024.0) {
         return Float::with_val(precision, Special::Nan);
     }
     Ball::converge(precision, precision, |working| {

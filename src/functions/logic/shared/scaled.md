@@ -138,7 +138,7 @@ with a wide margin, since the terms' exponents lie in $[-2300, 2100]$.
 `pair` returns the normalized double word $(h, l)$ with $h = \operatorname{RN}(v)$
 and $l = \operatorname{RN}(v - h)$ via `round`, `add(float(-h))`, and `round`.
 `to_wide` lifts any `Scaled` value directly into `Wide` without trial shifts:
-zero maps to signed zero, and any nonzero value with top bit exponent $t$
+zero maps to `Wide::ZERO`, and any nonzero value with top bit exponent $t$
 shifts by $-t$ into $[1, 2)$, extracts `pair`, and sets exponent $t$.
 
 ## `quotient`

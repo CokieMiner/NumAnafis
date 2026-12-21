@@ -21,7 +21,7 @@ mod scaled;
 mod wide;
 
 pub use accumulator::Accumulator;
-pub use binary::{Binary, SHIFT};
+pub use binary::{BINARY_BASE, Binary, NATURAL_BASE, SHIFT};
 pub use complex_fused::ComplexFused;
 pub use dispatch::Kernel;
 pub use fused::Fused;

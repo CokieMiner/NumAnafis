@@ -43,7 +43,7 @@ use std::{env::args, process::ExitCode};
 
 use arb::{Ball, Disc};
 use case::{Bound, Case, Function, Reference};
-use cli::{Options, USAGE};
+use cli::{Action, Options, USAGE};
 use measure::Summary;
 use native::{Components, Format, Native, Operands};
 use sample::{Draw, Hard, Inputs, Rng};
@@ -56,12 +56,12 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if options.help {
+    if options.action == Action::Help {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
     let table = Function::table();
-    if options.list {
+    if options.action == Action::List {
         Function::list(&table);
         return ExitCode::SUCCESS;
     }
@@ -73,7 +73,7 @@ fn main() -> ExitCode {
         }
     };
     let mut failed = false;
-    for function in selected {
+    'outer: for function in selected {
         for case in [function.real, function.complex].iter().flatten() {
             if options.exhaustive && (case.is_complex() || case.arguments != 1) {
                 continue;
@@ -81,10 +81,16 @@ fn main() -> ExitCode {
             if options.formats.contains(&f32::format(case.is_complex())) {
                 failed |=
                     !Summary::measure::<f32>(case, &options).report::<f32>(function.name, case);
+                if failed && options.fail_fast {
+                    break 'outer;
+                }
             }
             if !options.exhaustive && options.formats.contains(&f64::format(case.is_complex())) {
                 failed |=
                     !Summary::measure::<f64>(case, &options).report::<f64>(function.name, case);
+                if failed && options.fail_fast {
+                    break 'outer;
+                }
             }
         }
     }

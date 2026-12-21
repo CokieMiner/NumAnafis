@@ -259,7 +259,7 @@ def write() -> None:
     parts = [
         "//! The tables of the Riemann zeta derivative kernels (`zeta/zeta_deriv*.rs`\n"
         "//! and `zeta/complex_zeta_deriv*.rs`), generated and certified by\n"
-        "//! `zeta/zeta_deriv.py`.\n\n"
+        "//! `zeta/zeta_deriv/zeta_deriv.py`.\n\n"
         "use super::Tables;\n\n"
         "impl Tables {\n",
         render_f64_2d(

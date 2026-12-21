@@ -33,12 +33,20 @@ pub fn positive64() -> impl Strategy<Value = f64> {
 }
 
 /// Binary64 values with an exponent in `exponents`, both signs, uniform in
-/// the significand; the exponent $-1023$ gives zeros and subnormals.
+/// the significand; exponents in $[-1074, -1023]$ produce subnormals (and
+/// zeros at $-1023$ when `exponents` starts at $-1023$).
 pub fn binade64(exponents: Range<i64>) -> impl Strategy<Value = f64> {
-    (exponents, any::<u64>()).prop_map(|(exponent, word)| {
-        let value = f64::from_bits(
-            ((exponent + 1023).cast_unsigned() << 52) | (word & 0x000f_ffff_ffff_ffff),
-        );
+    let exact_subnormal_binades = exponents.start < -1023;
+    (exponents, any::<u64>()).prop_map(move |(exponent, word)| {
+        let magnitude = if exponent >= -1022 {
+            ((exponent + 1023).cast_unsigned() << 52) | (word & 0x000f_ffff_ffff_ffff)
+        } else if !exact_subnormal_binades {
+            word & 0x000f_ffff_ffff_ffff
+        } else {
+            let bit = u32::try_from((exponent + 1074).clamp(0, 51)).unwrap_or(0);
+            (1_u64 << bit) | (word & ((1_u64 << bit) - 1))
+        };
+        let value = f64::from_bits(magnitude);
         if word >> 63 == 0 { value } else { -value }
     })
 }

@@ -64,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
     scope.add_argument("--test-only", action="store_true", help="with --allows, test files only")
     parser.add_argument("--verbose", action="store_true", help="with --allows, print every entry")
     parser.add_argument("--deny-oversized", action="store_true",
-                        help="fail the production files above the cohesion target that carry no exemption")
+                        help="enforced by default; retained as a no-op flag")
     options = parser.parse_args(argv)
     if options.allows:
         return _allows(options)
@@ -74,11 +74,10 @@ def main(argv: list[str] | None = None) -> int:
     reports = {name: sorted(set(run()), key=order) for name, run in AUDITS.items()}
     oversized = conventions.sizes()
     reports["conventions"].extend(conventions.stale_size_exemptions(oversized))
-    if options.deny_oversized:
-        reports["conventions"].extend(
-            Finding("oversized_source_file", review.path, 1,
-                    f"{review.lines} lines exceeds the {conventions.COHESION_LIMIT}-line target")
-            for review in oversized if not review.reason)
+    reports["conventions"].extend(
+        Finding("oversized_source_file", review.path, 1,
+                f"{review.lines} lines exceeds the {conventions.COHESION_LIMIT}-line target")
+        for review in oversized if not review.reason)
     reports["conventions"] = sorted(set(reports["conventions"]), key=order)
     if options.json:
         print(json.dumps({

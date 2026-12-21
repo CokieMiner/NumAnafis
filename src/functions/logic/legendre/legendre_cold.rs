@@ -1,6 +1,6 @@
 //! 256-bit `Quad` cold paths for real $P_{\nu}^{\mu}(x)$ (`legendre_cold.md`).
 //!
-//! All helpers run with `Dekker` so only one cold instantiation is emitted.
+//! All helpers operate on `Quad` (integer arithmetic) so only one cold path is emitted.
 
 use super::{LegendreQuad, Quad, Rounding};
 
@@ -238,7 +238,7 @@ impl LegendreCold {
     }
 
     /// Pole-free integer-order DLMF 15.8.10/15.8.12 formula on $x \in (-1, 0)$ in
-    /// 256-bit `Quad` for $m \in [0, 512]$ (and $|\mu| < 2^{-120}$ via $m = 0$).
+    /// 256-bit `Quad` for $m \in [0, 512]$ (and $|\mu| < 2^{-170}$ via $m = 0$).
     #[cold]
     #[inline(never)]
     pub fn neg_int_m_quad(x: f64, nu_dw: (f64, f64), m: u32) -> f64 {

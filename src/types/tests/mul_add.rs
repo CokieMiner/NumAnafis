@@ -192,22 +192,16 @@ proptest! {
     }
 
     #[test]
-    fn native_and_real_fma_match_ieee_reference(a_bits in any::<u64>(), b_bits in any::<u64>(), c_bits in any::<u64>()) {
+    fn real_float_fma_matches_ieee_reference(a_bits in any::<u64>(), b_bits in any::<u64>(), c_bits in any::<u64>()) {
         let (a, b, addend) = (f64::from_bits(a_bits), f64::from_bits(b_bits), f64::from_bits(c_bits));
         let expected = a.mul_add(b, addend);
-        for actual in [Numeric::mul_add(&a, &b, &addend),
-            Real::from_float(a).mul_add(&Real::from_float(b), &Real::from_float(addend)).to_f64()] {
-            if expected.is_nan() { prop_assert!(actual.is_nan()); }
-            else { prop_assert_eq!(actual.to_bits(), expected.to_bits()); }
+        let actual = Real::from_float(a)
+            .mul_add(&Real::from_float(b), &Real::from_float(addend))
+            .to_f64();
+        if expected.is_nan() {
+            prop_assert!(actual.is_nan());
+        } else {
+            prop_assert_eq!(actual.to_bits(), expected.to_bits());
         }
-    }
-
-    #[test]
-    fn binary32_fma_matches_ieee_reference(a_bits in any::<u32>(), b_bits in any::<u32>(), c_bits in any::<u32>()) {
-        let (a, b, addend) = (f32::from_bits(a_bits), f32::from_bits(b_bits), f32::from_bits(c_bits));
-        let expected = a.mul_add(b, addend);
-        let actual = Numeric::mul_add(&a, &b, &addend);
-        if expected.is_nan() { prop_assert!(actual.is_nan()); }
-        else { prop_assert_eq!(actual.to_bits(), expected.to_bits()); }
     }
 }

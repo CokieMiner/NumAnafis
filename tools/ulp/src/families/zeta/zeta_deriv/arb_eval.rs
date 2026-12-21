@@ -45,7 +45,7 @@ impl ZetaDerivArb {
         let max_doublings = if y > 4096.0 || re <= -270.0 { 4 } else { 8 };
         let (first, second) =
             Disc::converge_with(precision, accuracy, start, max_doublings, |working| {
-                if re >= -0.5 {
+                if re >= 0.0 || (re >= -0.5 && y < 0.25) {
                     if y > 4096.0 && order >= 2 {
                         return Self::cauchy_zeta_deriv(re, y, order, accuracy, working);
                     }
@@ -351,8 +351,13 @@ impl ZetaDerivArb {
     }
 }
 
-/// Full $\zeta^{(n)}(z)$ in the pole disk ($n \le 600$): pole term plus deflated jet.
+/// Full $\zeta^{(n)}(z)$ in the pole disk ($n \le 600$): reflection on
+/// $\operatorname{Re} z < -1/2$ (where Arb's deflated jet loses precision for
+/// large $n$), and pole term plus deflated jet otherwise.
 fn pole_total_disc(re: f64, y: f64, order: u64, working: i64) -> Disc {
+    if re < -0.5 || (re < 0.0 && y >= 0.25) {
+        return ZetaDerivArb::reflected_zeta_deriv(re, y, order, 80, working);
+    }
     let fac = Ball::factorial_u64(order, working);
     let pole = ZetaDerivArb::pole_disc(re, y, order, working);
     let n_ord = usize::try_from(order).unwrap_or(0);

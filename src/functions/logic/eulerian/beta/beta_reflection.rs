@@ -112,6 +112,10 @@ impl Beta {
         if sum <= 0.0 && sum - ((sum + SHIFT) - SHIFT) == 0.0 {
             return Some(0.0);
         }
+        // Keep `sum` inside `positive32`'s certified domain |u| >= 2^-14.
+        if sum.abs() < f64::from_bits(0x3f10_0000_0000_0000) {
+            return None;
+        }
         let [log_pi, log_pi_low] = Tables::LOG_PI;
         let constant = log_pi + log_pi_low;
         let (sine_p, _) = Angle::half_turns::<M>(p).sine_cosine_binary32::<M>();

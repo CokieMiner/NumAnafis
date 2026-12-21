@@ -309,26 +309,21 @@ impl Numeric for Real {
         sec: 0 => Self::one(),
         sinc: 0 => Self::one(),
         atan: 0 => Self::zero(),
-        asec: 1 => Self::zero(),
         sinh: 0 => Self::zero(),
         cosh: 0 => Self::one(),
         tanh: 0 => Self::zero(),
         sech: 0 => Self::one(),
         asinh: 0 => Self::zero(),
-        atanh: 0 => Self::zero(),
-        asech: 1 => Self::zero(),
         erf: 0 => Self::zero(),
         erfc: 0 => Self::one(),
         erfcx: 0 => Self::one(),
         erfi: 0 => Self::zero(),
         dawson: 0 => Self::zero(),
         faddeeva: 0 => Self::one(),
-        lgamma: 1 | 2 => Self::zero(),
     );
 
     native!(
-        cot, csc, acot, acsc, coth, csch, acoth, acsch, digamma, trigamma, tetragamma, elliptic_k,
-        elliptic_e
+        cot, csc, acot, coth, csch, acsch, digamma, trigamma, tetragamma, elliptic_k, elliptic_e
     );
 
     fn exp2(&self) -> Self {
@@ -425,7 +420,7 @@ impl Numeric for Real {
             return Self::zero();
         }
         let native = self.float_value();
-        if matches!(self, Self::Rational(_)) && Self::Float(native).abs().is_one() {
+        if self.is_rational() && Self::Float(native).abs().is_one() {
             if self > &Self::one() || self < &Self::neg_one() {
                 return Self::nan();
             }
@@ -436,7 +431,7 @@ impl Numeric for Real {
 
     fn acos(&self) -> Self {
         let native = self.float_value();
-        if matches!(self, Self::Rational(_)) && Self::Float(native).abs().is_one() {
+        if self.is_rational() && Self::Float(native).abs().is_one() {
             if self > &Self::one() || self < &Self::neg_one() {
                 return Self::nan();
             }
@@ -462,7 +457,7 @@ impl Numeric for Real {
 
     fn acosh(&self) -> Self {
         let native = self.float_value();
-        if matches!(self, Self::Rational(_)) && Self::Float(native).is_one() {
+        if self.is_rational() && Self::Float(native).is_one() {
             if self < &Self::one() {
                 return Self::nan();
             }
@@ -474,6 +469,74 @@ impl Numeric for Real {
         Self::Float(Numeric::acosh(&native))
     }
 
+    fn asec(&self) -> Self {
+        if matches!(self, Self::Int(1)) {
+            return Self::zero();
+        }
+        let native = self.float_value();
+        if self.is_rational() && Self::Float(native).abs().is_one() {
+            if self > &Self::neg_one() && self < &Self::one() {
+                return Self::nan();
+            }
+            return Self::Float(Numeric::atan2(&self.unit_root(), &native));
+        }
+        Self::Float(Numeric::asec(&native))
+    }
+
+    fn acsc(&self) -> Self {
+        let native = self.float_value();
+        if self.is_rational() && Self::Float(native).abs().is_one() {
+            if self > &Self::neg_one() && self < &Self::one() {
+                return Self::nan();
+            }
+            return Self::Float(Numeric::atan2(&native, &self.unit_root()));
+        }
+        Self::Float(Numeric::acsc(&native))
+    }
+
+    fn atanh(&self) -> Self {
+        if matches!(self, Self::Int(0)) {
+            return Self::zero();
+        }
+        let native = self.float_value();
+        if self.is_rational() && Self::Float(native).abs().is_one() {
+            if self > &Self::one() || self < &Self::neg_one() {
+                return Self::nan();
+            }
+            let num = (&Self::one() + self).float_value();
+            let den = (&Self::one() - self).float_value();
+            return Self::Float(0.5 * Numeric::ln(&(num / den)));
+        }
+        Self::Float(Numeric::atanh(&native))
+    }
+
+    fn acoth(&self) -> Self {
+        let native = self.float_value();
+        if self.is_rational() && Self::Float(native).abs().is_one() {
+            if self > &Self::neg_one() && self < &Self::one() {
+                return Self::nan();
+            }
+            let num = (self + &Self::one()).float_value();
+            let den = (self - &Self::one()).float_value();
+            return Self::Float(0.5 * Numeric::ln(&(num / den)));
+        }
+        Self::Float(Numeric::acoth(&native))
+    }
+
+    fn asech(&self) -> Self {
+        if matches!(self, Self::Int(1)) {
+            return Self::zero();
+        }
+        let native = self.float_value();
+        if self.is_rational() && Self::Float(native).is_one() {
+            if self > &Self::one() {
+                return Self::nan();
+            }
+            return Self::Float(Numeric::asinh(&self.unit_root()));
+        }
+        Self::Float(Numeric::asech(&native))
+    }
+
     /// Exact factorials for the integer arguments 1 through 21 (20! < 2^63).
     fn gamma(&self) -> Self {
         if let Self::Int(integer) = self
@@ -482,6 +545,13 @@ impl Numeric for Real {
             return Self::Int((1..*integer).product());
         }
         Self::Float(Numeric::gamma(&self.float_value()))
+    }
+
+    fn lgamma(&self) -> Self {
+        if let Self::Int(1 | 2) = self {
+            return Self::zero();
+        }
+        Self::Float(Numeric::lgamma(&self.float_value()))
     }
 
     /// Exact at $0$, pole $1$, all negative even integers, and small negative

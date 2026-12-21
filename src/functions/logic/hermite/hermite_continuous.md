@@ -73,16 +73,16 @@ H_{\nu}(x) = (2x)^{\nu} \sum_{k = 0}^{K - 1} \frac{\prod_{j = 0}^{2k - 1}(j - \n
 $$
   is strictly alternating once $2k > \nu$ with $|R_{K}| \le |T_{K}| < 2^{-100}$,
   while $x^{2} \ge \nu^{2}/16$ keeps internal swelling below 10 bits in `Wide`.
-- **Small degree $0 < \nu < 1/2$:** On $x \le 5$, `series_1f1_wide` runs when
-  cancellation is at most 32 bits; otherwise (and on $5 < x < 10$),
-  `HermiteCold::pos_tiny_pos_quad` evaluates in 256-bit `Quad` without
+- **Small degree $0 < \nu < 1/2$:** On $x \le 1$, `series_1f1_wide` runs when
+  cancellation is at most 6 bits; otherwise (and on $1 < x < 10$),
+  `HermiteCold::pos_1f1_quad` evaluates in 256-bit `Quad` without
   subtracting $\nu$ from $1$.
 - **Recurrence regime $1/2 \le \nu \le 512$:** Sets $m = \lceil\nu\rceil \in [1, 512]$
   and $\alpha = \nu - m \in (-1, 0)$ (exact by Sterbenz's lemma since
   $\nu \ge m/2$). Starts from $(H_{\alpha - 1}(x), H_{\alpha}(x))$ in `Wide`
   via `neg_pair_wide` and runs $m$ upward steps
   $H_{\mu + 1}(x) = 2x H_{\mu}(x) - 2\mu H_{\mu - 1}(x)$ (zero envelope
-  swelling on $x > 0$). If final root cancellation exceeds 32 bits,
+  swelling on $x > 0$). If final root cancellation exceeds 6 bits,
   `HermiteCold::pos_upward_quad` resolves it in 256-bit `Quad`.
 
 ### Negative argument $x = -y < 0$, $0 < \nu \le 512$
@@ -95,8 +95,8 @@ $$
 H_{\nu}(-y) = \cos(\pi\nu)H_{\nu}(y) + \frac{\sqrt{\pi}}{\Gamma(-\nu)} e^{y^{2}} y^{-\nu - 1} F_{2,0}\left(\frac{\nu + 1}{2}, \frac{\nu + 2}{2}; \frac{1}{y^{2}}\right)
 $$
   truncates $F_{2,0}$ at its minimal term ($< 2^{-100}$ on $y^{2} \ge 160$).
-  If $\nu > 0$ and the two terms cancel by more than 32 bits near an extra
-  zero, `HermiteCold::pos_neg_1f1_quad` resolves the sum in 256-bit `Quad`.
+  If $\nu > 0$ and the two terms cancel by more than 6 bits near an extra
+  zero, `HermiteCold::pos_1f1_quad` resolves the sum in 256-bit `Quad`.
 - **High-order overflow** ($\nu > 320$, or $y \ge \max(28.5, 2\sqrt{\nu})$):
   for $y \ge \max(28.5, 2\sqrt{\nu})$, the $e^{y^{2}}$ term strictly dominates
   and exceeds $2^{1024}$, giving $(-1)^{\lfloor\nu\rfloor + 1}\cdot(+\infty)$;
@@ -104,5 +104,5 @@ $$
   $10^{380}$ and the unresolved oscillatory sign returns NaN.
 - **Convergent Kummer $M$ series** ($0 < \nu \le 320$,
   $y < \max(28.5, 2\sqrt{\nu})$): evaluates $E_{\nu}(y) - O_{\nu}(y)$ in `Wide`
-  when total internal and final cancellation is at most 32 bits, and delegates
-  to `HermiteCold::pos_neg_1f1_quad` otherwise.
+  when total internal and final cancellation is at most 6 bits, and delegates
+  to `HermiteCold::pos_1f1_quad` otherwise.

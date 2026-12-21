@@ -227,68 +227,64 @@ fn generic_numeric_projections_preserve_approximate_tiers_and_zero_signs() {
 
 #[test]
 fn evaluator_special_functions_satisfy_scalar_and_complex_identities() {
-    assert!((n(5).gamma().to_f64() - 24.0).abs() < 1e-12);
-    assert_eq!(n(2).polygamma(&n(0)), n(2).digamma());
-    assert_eq!(n(2).polygamma(&n(1)), n(2).trigamma());
-    assert_eq!(n(2).polygamma(&n(2)), n(2).tetragamma());
-    let psi3_two = 6.0 * (core::f64::consts::PI.powi(4) / 90.0 - 1.0);
-    assert!((n(2).polygamma(&n(3)).to_f64() - psi3_two).abs() < 1e-14);
-    assert_eq!(n(0).erf(), n(0));
-    assert_eq!(n(0).erfc(), n(1));
-    assert!((n(2).beta(&n(3)).to_f64() - 1.0 / 12.0).abs() < 1e-15);
+    let exact_checks = [
+        (n(2).polygamma(&n(0)), n(2).digamma()),
+        (n(2).polygamma(&n(1)), n(2).trigamma()),
+        (n(2).polygamma(&n(2)), n(2).tetragamma()),
+        (n(0).erf(), n(0)),
+        (n(0).erfc(), n(1)),
+        (n(0).zeta(), r(-1, 2)),
+        (n(-2).zeta(), n(0)),
+        (n(-1).zeta(), r(-1, 12)),
+        (n(0).zeta_deriv(&n(0)), r(-1, 2)),
+        (n(-2).zeta_deriv(&n(0)), n(0)),
+        (n(2).zeta_deriv(&n(0)), n(2).zeta()),
+        (n(2).hermite(&n(3)), n(40)),
+        (r(1, 2).assoc_legendre(&n(2), &n(0)), r(-1, 8)),
+    ];
+    for (got, expected) in exact_checks {
+        assert_eq!(got, expected);
+    }
+    assert!(n(1).zeta().is_nan());
 
     let z = c(1.5, 0.25);
     let w = c(0.75, -0.5);
-    let recurrence_error = ((&z + &n(1)).gamma() - &z * z.gamma()).abs().to_f64();
-    assert!(recurrence_error < 1e-12, "complex gamma recurrence");
-    let beta_expected = (z.gamma() * w.gamma()) / (&z + &w).gamma();
-    assert!(
-        (z.beta(&w) - beta_expected).abs().to_f64() < 1e-12,
-        "complex beta Euler identity"
-    );
-    let complement = z.erf() + z.erfc();
-    assert!(
-        (complement - n(1)).abs().to_f64() < 1e-12,
-        "complex erf complement"
-    );
-
-    assert_eq!(n(0).zeta(), r(-1, 2));
-    assert_eq!(n(-2).zeta(), n(0));
-    assert_eq!(n(-1).zeta(), r(-1, 12));
-    assert!(n(1).zeta().is_nan());
+    let psi3_two = 6.0 * (core::f64::consts::PI.powi(4) / 90.0 - 1.0);
     let pi_sq_6 = core::f64::consts::PI * core::f64::consts::PI / 6.0;
-    assert!((n(2).zeta().to_f64() - pi_sq_6).abs() < 1e-15);
-    assert!(
-        (z.zeta() - c(2.212_702_022_791_047_4, -0.783_057_352_752_751_7))
+    let approx_checks = [
+        ((n(5).gamma().to_f64() - 24.0).abs(), 1e-12),
+        ((n(2).polygamma(&n(3)).to_f64() - psi3_two).abs(), 1e-14),
+        ((n(2).beta(&n(3)).to_f64() - 1.0 / 12.0).abs(), 1e-15),
+        (((&z + &n(1)).gamma() - &z * z.gamma()).abs().to_f64(), 1e-12),
+        ((z.beta(&w) - (z.gamma() * w.gamma()) / (&z + &w).gamma()).abs().to_f64(), 1e-12),
+        ((z.erf() + z.erfc() - n(1)).abs().to_f64(), 1e-12),
+        ((n(2).zeta().to_f64() - pi_sq_6).abs(), 1e-15),
+        (
+            (z.zeta() - c(2.212_702_022_791_047_4, -0.783_057_352_752_751_7))
+                .abs()
+                .to_f64(),
+            1e-13,
+        ),
+        (
+            (n(2).zeta_deriv(&n(1)).to_f64() - f64::from_bits(0xbfee_0065_3256_ab8a)).abs(),
+            1e-14,
+        ),
+        (
+            (c(2.0, 3.0).zeta_deriv(&n(1))
+                - c(
+                    f64::from_bits(0x3fc1_efc4_3360_d4a4),
+                    f64::from_bits(0x3f96_07f1_9e5f_588b),
+                ))
             .abs()
-            .to_f64()
-            < 1e-13
-    );
-
-    assert_eq!(n(0).zeta_deriv(&n(0)), r(-1, 2));
-    assert_eq!(n(-2).zeta_deriv(&n(0)), n(0));
-    assert_eq!(n(2).zeta_deriv(&n(0)), n(2).zeta());
-    assert!(
-        (n(2).zeta_deriv(&n(1)).to_f64() - f64::from_bits(0xbfee_0065_3256_ab8a)).abs() < 1e-14
-    );
-    assert!(
-        (c(2.0, 3.0).zeta_deriv(&n(1))
-            - c(
-                f64::from_bits(0x3fc1_efc4_3360_d4a4),
-                f64::from_bits(0x3f96_07f1_9e5f_588b)
-            ))
-        .abs()
-        .to_f64()
-            < 1e-14
-    );
-
-    // Real elliptic, Hermite, and Legendre functions evaluate on real
-    // receivers; unproved families (real bessel and complex continuations)
-    // return NaN.
-    assert!((n(0).elliptic_k().to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
-    assert!((n(0).elliptic_e().to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
-    assert_eq!(n(2).hermite(&n(3)), n(40));
-    assert_eq!(r(1, 2).assoc_legendre(&n(2), &n(0)), r(-1, 8));
+            .to_f64(),
+            1e-14,
+        ),
+        ((n(0).elliptic_k().to_f64() - core::f64::consts::FRAC_PI_2).abs(), 1e-15),
+        ((n(0).elliptic_e().to_f64() - core::f64::consts::FRAC_PI_2).abs(), 1e-15),
+    ];
+    for (err, tol) in approx_checks {
+        assert!(err < tol, "error {err} >= tolerance {tol}");
+    }
     for unproved in [
         z.hermite(&n(3)),
         z.assoc_legendre(&n(2), &n(1)),

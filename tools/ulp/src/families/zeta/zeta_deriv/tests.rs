@@ -45,3 +45,37 @@ fn high_window_and_gate_regressions() {
         }
     }
 }
+
+#[test]
+fn negative_pole_disk_reference_converges() {
+    // Points inside the pole disk with Re(z) < -0.5 where Arb's deflated jet
+    // loses precision; the reflection path must match the dominant pole term.
+    let v35 = ZetaReference::real_deriv(-1.0, 35.0, 128);
+    assert!(
+        (v35.to_f64() - (-1.503_670_932_490_225e29)).abs() < 1.0e15,
+        "zeta_deriv(-1, 35) = {v35}"
+    );
+
+    let v257 = ZetaReference::real_deriv(-6.497_276_880_931_484, 257.0, 256);
+    assert!(
+        (v257.to_f64() - (-4.151_569_006_154_791e283)).abs() < 1.0e270,
+        "zeta_deriv(-6.497..., 257) = {v257}"
+    );
+
+    let v402 = ZetaReference::real_deriv(-9.090_545_349_847_737, 402.0, 256);
+    assert!(
+        v402.is_sign_negative() && v402.to_f64().is_infinite(),
+        "zeta_deriv(-9.09..., 402) must overflow negatively, got {v402}"
+    );
+
+    // Tiny negative Re(z) with moderate y: FLINT's direct zeta_jet loses
+    // precision here, so complex_general must route through reflection.
+    let z_tiny = Mpc::with_val(256, (-f64::MIN_POSITIVE, 3.0));
+    let ord3 = Mpc::with_val(256, (3.0, 0.0));
+    let v_tiny = ZetaReference::complex_deriv(&z_tiny, &ord3, 256);
+    assert!(
+        (v_tiny.real().to_f64() - (-1.732_746_236_771_832e-2)).abs() < 1.0e-15
+            && (v_tiny.imag().to_f64() - 6.980_122_858_889_486e-2).abs() < 1.0e-15,
+        "zeta_deriv((-MIN_POSITIVE, 3), 3) = {v_tiny}"
+    );
+}

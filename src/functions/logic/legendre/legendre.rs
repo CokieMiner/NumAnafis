@@ -233,14 +233,14 @@ fn eval_neg_one(nu_dw: (f64, f64), nu_is_int: bool, nu_odd: bool, mu: f64) -> f6
         };
     }
     if nu_dw.1 != 0.0 {
-        // nu_dw.0 >= 2^53 is an even integer and nu_dw.1 == -1.0, so nu' = nu_dw.0 - 1 is odd.
-        if -mu >= nu_dw.0 {
+        // nu_dw.0 >= 2^53 is an even integer and nu_dw.1 is +/-1.0, so nu' = nu_dw.0 + nu_dw.1 is odd.
+        if (nu_dw.1 < 0.0 && -mu >= nu_dw.0) || (nu_dw.1 > 0.0 && -mu > nu_dw.0) {
             return f64::INFINITY;
         }
         if Rounding::trunc(mu) == mu {
             return 0.0;
         }
-        // floor(nu' + mu) = nu_dw.0 - 1 + floor(mu) has opposite parity to floor(mu).
+        // floor(nu' + mu) = nu_dw.0 +/- 1 + floor(mu) has opposite parity to floor(mu).
         return if (Rounding::floor(mu) as i64) & 1 == 0 {
             f64::INFINITY
         } else {

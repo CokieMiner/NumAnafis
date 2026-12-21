@@ -4,7 +4,7 @@
 //! forms (with a `Quad` guard near the irrational roots of $H_{4}$ and
 //! $H_{5}$). Integer degrees $n \in [6, 512]$ use parity
 //! $H_{n}(-x) = (-1)^{n}H_{n}(x)$ and a scaled double-word three-term recurrence on
-//! $y = |x|$, falling back to 256-bit `Quad` when cancellation exceeds 36
+//! $y = |x|$, falling back to 256-bit `Quad` when cancellation exceeds 30
 //! bits. Continuous and negative degrees delegate to `HermiteContinuous`.
 //! The proof is in `hermite.md`, and `hermite.py` certifies the constants and
 //! thresholds.
@@ -14,7 +14,8 @@ use super::{Binary, HermiteCold, HermiteContinuous, Kernel, Multiplier, Rounding
 /// $2^{53}$, above which every binary64 value is an even integer.
 const TWO_POW_53: f64 = f64::from_bits(0x4340_0000_0000_0000);
 
-/// $2^{512}$ and $2^{-512}$: safe non-overflow/non-underflow squares for $H_{2}$.
+/// $2^{511}$ and $2^{-512}$: safe non-overflow/non-underflow squares for $H_{2}$.
+const TWO_POW_511: f64 = f64::from_bits(0x5fe0_0000_0000_0000);
 const TWO_POW_512: f64 = f64::from_bits(0x5ff0_0000_0000_0000);
 const TWO_POW_NEG_512: f64 = f64::from_bits(0x1ff0_0000_0000_0000);
 
@@ -183,7 +184,7 @@ fn eval_infinite_x(x: f64, nu: f64) -> f64 {
 #[inline(always)]
 fn eval_h2<M: Multiplier>(x: f64) -> f64 {
     let ax = x.abs();
-    if ax >= TWO_POW_512 {
+    if ax >= TWO_POW_511 {
         return f64::INFINITY;
     }
     if ax < TWO_POW_NEG_512 {
@@ -214,7 +215,7 @@ fn eval_h3<M: Multiplier>(x: f64) -> f64 {
     let (u, u_err) = (2.0 * x2).two_sum(-3.0);
     let (f_hi, f_lo) = u.fast_two_sum(M::mul_add(2.0, x2_err, u_err));
     if ax < f64::from_bits(0x52b0_0000_0000_0000) && ax >= f64::from_bits(0x2d50_0000_0000_0000) {
-        // 2^-300 <= |x| < 2^300: product with 4x cannot overflow or underflow.
+        // 2^-298 <= |x| < 2^300: product with 4x cannot overflow or underflow.
         let (p_hi, p_lo) = M::scale_double(4.0 * x, (f_hi, f_lo));
         p_hi + p_lo
     } else {
@@ -380,7 +381,7 @@ fn eval_integer<M: Multiplier>(x: f64, n: u32) -> f64 {
         };
     }
     if y < f64::from_bits(0x2d50_0000_0000_0000) {
-        // |x| < 2^-300: run directly in Quad so subnormal 2y never loses bits.
+        // |x| < 2^-298: run directly in Quad so subnormal 2y never loses bits.
         return HermiteCold::integer_quad(y, n, neg);
     }
     let two_y = 2.0 * y;

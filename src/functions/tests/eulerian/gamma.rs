@@ -199,11 +199,14 @@ proptest! {
         }
         let wide = f64::from(narrow);
         let narrow_value = f64::from(GammaFunction::gamma(narrow));
-        let narrow_logarithm = f64::from(GammaFunction::lgamma(narrow));
-        if narrow_value.is_normal() && narrow_value.abs() > 1e-30 && narrow_logarithm.abs() >= 1.0 {
+        let narrow_logarithm = GammaFunction::lgamma(narrow);
+        if narrow_value.is_normal()
+            && narrow_value.abs() > 1e-30
+            && f64::from(narrow_logarithm).abs() >= 1.0
+        {
             let expected = Logarithm::ln(narrow_value.abs());
             prop_assert!(
-                (narrow_logarithm - expected).abs() <= 1e-6 * narrow_logarithm.abs(),
+                within32(narrow_logarithm, expected, 1.5),
                 "lgamma({wide}) = {narrow_logarithm} against ln|gamma| {expected}"
             );
         }

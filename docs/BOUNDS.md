@@ -4,8 +4,10 @@ Every native kernel has a proved error bound over its whole domain, in ULP of
 the exact result (with the upper binade at powers of two, and the subnormal
 grid for subnormal results). Each bound is proved in the `.md` file beside its
 kernel under `src/functions/logic/`, and checked against MPFR, MPC, and Arb by
-`tools/ulp` (`cargo run --release -p num_anafis_ulp`). Functions not listed
-have no proved kernel and return NaN.
+`tools/ulp` (`cargo run --release -p num_anafis_ulp`). Exact and IEEE scalar
+operations (`heaviside`, `max`, `min`, `clamp`, `modulo`, `rem`) are
+implemented directly; special functions not listed below have no proved kernel
+and return NaN.
 
 - **Contents:** [Arithmetic, norms, and roots](#arithmetic-norms-and-roots) ·
   [Circular and inverse circular](#circular-and-inverse-circular) ·
@@ -21,7 +23,12 @@ have no proved kernel and return NaN.
 - **Formats:** `Narrow` is `f32` / `Complex<f32>` (including binary32
   subnormals); `Wide` is `f64` / `Complex<f64>`. In the `Wide subnormal`
   column, `same` means the `Wide` bound holds in the binary64 subnormal range
-  as well.
+  as well, `none` means no nonzero finite result is subnormal in binary64, and
+  `—` means the subnormal regime is not applicable (results in that scope never
+  fall in the subnormal range or overflow). In parity tables, `—` marks
+  functions that are neither even nor odd. For reflected polygamma rows,
+  $g = x - \operatorname{round}(x) \in [-1/2, 1/2]$ is the signed distance to
+  the nearest integer.
 - **Complex and mixed bounds:** Complex bounds are per component. Where a
   component cancels on a curve of operands, the bound is mixed:
   `0.5 + 2^-k ULP(S)` stands for half an ULP of the result plus $2^{-k}$ ULP of
@@ -329,7 +336,7 @@ have no proved kernel and return NaN.
 |---|---|---|---|---|---|
 | `erf` | real | `0.5 + 2^-21` | `0.5 + 2^-7` | same | `erf.md` |
 | `erfc` | real | `0.5 + 2^-17` | `0.5 + 2^-5` | same | `erf.md` |
-| `erfcx` | real | `0.5 + 2^-17` | `0.5 + 2^-5` | same | `erf.md` |
+| `erfcx` | real | `0.5 + 2^-17` | `0.5 + 2^-5.75` | same | `erf.md` |
 | `erfi` | real | `0.5 + 2^-16` | `0.5 + 2^-4` | same | `dawson.md` |
 | `dawson` | real | `0.5 + 2^-14` | `0.5 + 2^-6` | same | `dawson.md` |
 | `faddeeva` | real | `0` | `0` | same | exact ($1$ at $\pm 0$, NaN elsewhere) |
@@ -397,11 +404,11 @@ have no proved kernel and return NaN.
 
 | Function | Scope | Narrow (`f32`) | Wide (`f64`) | Wide subnormal | Proof |
 |---|---|---|---|---|---|
-| `gamma` | real | `0.5 + 2^-15` | `0.5 + 2^-4` | `0.75 + 2^-5` | `gamma.md`, `gamma_reflection.md` |
+| `gamma` | real | `0.5 + 2^-15` | `0.5 + 2^-4.5` | `0.75 + 2^-5` | `gamma.md`, `gamma_reflection.md` |
 | `lgamma` | real | `0.5 + 2^-13` | `0.5 + 2^-7` | same | `gamma.md`, `gamma_reflection.md` |
 | `digamma` | real, $x \ge -1/4$ | `0.5 + 2^-18` | `0.5 + 2^-7` | same | `polygamma.md` |
 | `digamma` | real, $x < -1/4$ | `0.5 + 2^-17` | `0.5 + 2^-3` | — | `polygamma_reflection.md` |
-| `trigamma` | real | `0.5 + 2^-19` | `0.5 + 2^-5` | same | `polygamma.md`, `polygamma_reflection.md` |
+| `trigamma` | real | `0.5 + 2^-19` | `0.5 + 2^-5.5` | same | `polygamma.md`, `polygamma_reflection.md` |
 | `tetragamma` | real, $x \ge -1/4$ | `0.5 + 2^-16` | `0.5 + 2^-4` | same | `polygamma.md` |
 | `tetragamma` | real, $x < -1/4$ | `0.5 + 2^-14` | `0.5 + 2^-2` | — | `polygamma_reflection.md` |
 | `polygamma` | real, orders $0, 1, 2$ | as above | as above | same | `polygamma.md`, `polygamma_reflection.md` |
@@ -516,8 +523,8 @@ have no proved kernel and return NaN.
 
 | Function | Scope | Narrow (`f32`) | Wide (`f64`) | Wide subnormal | Proof |
 |---|---|---|---|---|---|
-| `zeta` | real | `0.5 + 2^-10` | `0.5 + 2^-3` | none | `zeta.md` |
-| `zeta` | complex, real axis | `0.5 + 2^-10` | `0.5 + 2^-3` | none | `zeta.md`, `complex_zeta.md` |
+| `zeta` | real | `0.5 + 2^-10` | `0.5 + 2^-3.19` | none | `zeta.md` |
+| `zeta` | complex, real axis | `0.5 + 2^-10` | `0.5 + 2^-3.19` | none | `zeta.md`, `complex_zeta.md` |
 | `zeta` | complex, off axis (outside uncomputable strip) | `0.5 + 2^-9 ULP(S)` | `0.5 + 2^-3 ULP(S)` | same | `complex_zeta.md`, `complex_zeta_rs.md` |
 | `zeta_deriv` | real, supported domain ($0 \le n \le 2^{63} - 1$) | `0.5 + 2^-9` | `0.5 + 2^-3` | same | `zeta_deriv.md`, `zeta_deriv_f32.md`, `zeta_deriv_neg.md`, `zeta_deriv_cold.md`, `zeta_deriv_neg_cold.md`, `zeta_deriv_quad.md` |
 | `zeta_deriv` | complex, real axis | `0.5 + 2^-9` | `0.5 + 2^-3` | same | `zeta_deriv.md`, `complex_zeta_deriv.md` |

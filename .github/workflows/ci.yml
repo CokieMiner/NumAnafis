@@ -1,0 +1,231 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  audit:
+    name: Audit
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Run repository audit
+        run: python3 -m tools audit
+
+  check:
+    name: Clippy, no_std, and tests
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (std, all targets)
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Clippy (no_std)
+        run: cargo clippy --lib --no-default-features -- -D warnings
+      - name: Clippy (bench)
+        run: cargo clippy --manifest-path bench/Cargo.toml --all-targets -- -D warnings
+      - name: Check pure no_std target (wasm32)
+        run: cargo check --lib --no-default-features --target wasm32-unknown-unknown
+      - name: Check pure FMA target (x86-64-v3)
+        env:
+          RUSTFLAGS: -C target-cpu=x86-64-v3
+        run: cargo check --lib
+
+      - name: Unit tests (std)
+        run: cargo test --lib
+      - name: Unit tests (no_std portable kernels)
+        run: cargo test --lib --no-default-features
+      - name: Doctests
+        run: cargo test --doc
+
+  certify:
+    name: Kernel certificates
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: tools/requirements.txt
+      - name: Create certificate environment
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --upgrade pip
+          .venv/bin/pip install -r tools/requirements.txt
+      - name: Run all kernel certificates
+        run: python3 -m tools certify
+
+  prepare-mpc:
+    name: Cache GNU MPC 1.4.1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Install GMP and MPFR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev xz-utils
+      - name: Cache GNU MPC 1.4.1
+        id: mpc-cache
+        uses: actions/cache@v6
+        with:
+          path: /opt/mpc-1.4.1
+          key: mpc-1.4.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Build GNU MPC 1.4.1
+        if: steps.mpc-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors \
+            https://ftp.gnu.org/gnu/mpc/mpc-1.4.1.tar.xz -o /tmp/mpc-1.4.1.tar.xz \
+          || curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors \
+            https://ftpmirror.gnu.org/mpc/mpc-1.4.1.tar.xz -o /tmp/mpc-1.4.1.tar.xz
+          echo "91204cd32f164bd3b7c992d4a6a8ce6519511aadab30f78b6982d0bf8d73e931  /tmp/mpc-1.4.1.tar.xz" | sha256sum -c -
+          tar -xf /tmp/mpc-1.4.1.tar.xz -C /tmp
+          cd /tmp/mpc-1.4.1
+          sudo mkdir -p /opt/mpc-1.4.1
+          sudo chown "$(id -u):$(id -g)" /opt/mpc-1.4.1
+          ./configure --prefix=/opt/mpc-1.4.1 --disable-static
+          make -j"$(nproc)"
+          make install
+          rm -rf /tmp/mpc-1.4.1 /tmp/mpc-1.4.1.tar.xz
+
+  ulp-fast:
+    name: ULP bounds (fast, ${{ matrix.features.name }})
+    needs: prepare-mpc
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - name: std
+            flags: ""
+          - name: no_std
+            flags: "--no-default-features"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/ulp
+      - name: Install GMP, MPFR, and FLINT 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev libflint-dev
+      - name: Restore GNU MPC 1.4.1
+        uses: actions/cache@v6
+        with:
+          path: /opt/mpc-1.4.1
+          key: mpc-1.4.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Link GNU MPC 1.4.1 into /usr/local
+        run: |
+          sudo cp -a /opt/mpc-1.4.1/. /usr/local/
+          sudo ldconfig
+          echo "LIBRARY_PATH=/usr/local/lib${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+
+      - name: Clippy (tools/ulp, ${{ matrix.features.name }})
+        run: cargo clippy --manifest-path tools/ulp/Cargo.toml ${{ matrix.features.flags }} --all-targets -- -D warnings
+      - name: Unit tests (tools/ulp)
+        if: matrix.features.name == 'std'
+        run: cargo test --manifest-path tools/ulp/Cargo.toml
+      - name: Special-value ULP sweep
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            --exclude zeta,zeta_deriv --inputs special --samples 5000 --fail-fast
+      - name: Hard-operand ULP sweep
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            --exclude zeta,zeta_deriv --inputs hard --samples 20000 --fail-fast
+      - name: Mixed-operand ULP sweep
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            --exclude zeta,zeta_deriv --inputs mixed --samples 20000 --fail-fast
+
+  ulp-zeta:
+    name: ULP bounds (zeta, ${{ matrix.features.name }})
+    needs: prepare-mpc
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - name: std
+            flags: ""
+          - name: no_std
+            flags: "--no-default-features"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/ulp
+      - name: Install GMP, MPFR, and FLINT 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev libflint-dev
+      - name: Restore GNU MPC 1.4.1
+        uses: actions/cache@v6
+        with:
+          path: /opt/mpc-1.4.1
+          key: mpc-1.4.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Link GNU MPC 1.4.1 into /usr/local
+        run: |
+          sudo cp -a /opt/mpc-1.4.1/. /usr/local/
+          sudo ldconfig
+          echo "LIBRARY_PATH=/usr/local/lib${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+
+      - name: Zeta ULP sweep (special, hard, mixed)
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta --inputs special --samples 2000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta --inputs hard --samples 5000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta --inputs mixed --samples 5000 --fail-fast
+      - name: Real zeta_deriv ULP sweep (special, hard, mixed)
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats f32,f64 --inputs special --samples 2000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats f32,f64 --inputs hard --samples 5000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats f32,f64 --inputs mixed --samples 5000 --fail-fast
+      - name: Complex zeta_deriv ULP sweep (special, hard, mixed)
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats c32,c64 --inputs special --samples 1000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats c32,c64 --inputs hard --samples 500 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats c32,c64 --inputs mixed --samples 500 --fail-fast

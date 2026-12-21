@@ -201,8 +201,8 @@ fn complete(a: Complex<f64>, b: Complex<f64>) -> Complex<f64> {
     };
     let (na, nb) = (norm(a), norm(b));
     if (na.im == 0.0 && nb.im == 0.0) || (na.im.to_bits() ^ nb.im.to_bits()) == SIGN {
-        if (na.re + nb.re).is_finite() {
-            let sum_re = na.re.two_sum(nb.re);
+        let sum_re = na.re.two_sum(nb.re);
+        if sum_re.0.is_finite() && sum_re.1.is_finite() {
             if (sum_re.0 < 0.0 || (sum_re.0 == 0.0 && sum_re.1 <= 0.0))
                 && Rounding::fract(sum_re.0) == 0.0
                 && Rounding::fract(sum_re.1) == 0.0

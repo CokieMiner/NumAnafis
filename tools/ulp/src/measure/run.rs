@@ -16,7 +16,15 @@ impl Summary {
         } else {
             options.samples
         };
-        let threads = options.threads.min(total.max(1));
+        let (range_start, range_end) = match options.shard {
+            Some((index, count)) => (
+                (total * (index - 1)).div_euclid(count),
+                (total * index).div_euclid(count),
+            ),
+            None => (0, total),
+        };
+        let span = range_end - range_start;
+        let threads = options.threads.min(span.max(1));
         scope(|pool| {
             #[expect(
                 clippy::needless_collect,
@@ -26,8 +34,8 @@ impl Summary {
                 .map(|worker| {
                     pool.spawn(move || {
                         let mut summary = Self::default();
-                        for index in (total * worker).div_euclid(threads)
-                            ..(total * (worker + 1)).div_euclid(threads)
+                        for index in range_start + (span * worker).div_euclid(threads)
+                            ..range_start + (span * (worker + 1)).div_euclid(threads)
                         {
                             let components = if options.exhaustive {
                                 array::from_fn(|component| {

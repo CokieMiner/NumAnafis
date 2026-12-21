@@ -46,18 +46,18 @@ impl ComplexGamma {
         let mut builder = Builder::new();
         push_lgamma(&mut builder, (p.re, 0.0), (p.im, 0.0), 1.0, None)?;
         push_lgamma(&mut builder, (q.re, 0.0), (q.im, 0.0), 1.0, None)?;
-        if !(p.re + q.re).is_finite() || !(p.im + q.im).is_finite() {
-            let sum_re = (0.5 * p.re).two_sum(0.5 * q.re);
-            let sum_im = (0.5 * p.im).two_sum(0.5 * q.im);
-            push_lgamma(&mut builder, sum_re, sum_im, -1.0, Some([p, q]))?;
+        let sum_re = p.re.two_sum(q.re);
+        let sum_im = p.im.two_sum(q.im);
+        if sum_re.0.is_finite()
+            && sum_re.1.is_finite()
+            && sum_im.0.is_finite()
+            && sum_im.1.is_finite()
+        {
+            push_lgamma(&mut builder, sum_re, sum_im, -1.0, None)?;
         } else {
-            push_lgamma(
-                &mut builder,
-                p.re.two_sum(q.re),
-                p.im.two_sum(q.im),
-                -1.0,
-                None,
-            )?;
+            let half_re = (0.5 * p.re).two_sum(0.5 * q.re);
+            let half_im = (0.5 * p.im).two_sum(0.5 * q.im);
+            push_lgamma(&mut builder, half_re, half_im, -1.0, Some([p, q]))?;
         }
         Some(builder.finish())
     }

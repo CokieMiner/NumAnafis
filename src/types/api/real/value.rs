@@ -11,6 +11,8 @@ pub enum Real {
     /// Exact native integer.
     Int(IntType),
     /// Reduced exact rational with unsigned positive denominator.
+    /// Construct via [`Real::from_rational`] so denominator-one fractions
+    /// normalize to [`Real::Int`].
     Rational(RationalType),
     /// Approximate value, including signed zeros, infinities, and NaNs.
     Float(FloatType),
@@ -123,7 +125,7 @@ impl Real {
     #[inline]
     #[must_use]
     pub const fn is_rational(&self) -> bool {
-        matches!(self, Self::Rational(_))
+        matches!(self, Self::Rational(value) if !value.is_int())
     }
 
     /// Whether the approximate representation is active.

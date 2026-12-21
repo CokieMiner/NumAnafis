@@ -3,7 +3,7 @@
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
 | `FUSED` | — | `true` for `Fma`, `false` for `Dekker` |
-| `two_product` | Range (R); under `Dekker`, $\vert x\vert C$ finite | $p = \operatorname{RN}(ab)$ and $p + e = ab$ exact |
+| `two_product` | Range (R); under `Dekker`, $\vert a\vert C, \vert b\vert C$ finite | $p = \operatorname{RN}(ab)$ and $p + e = ab$ exact |
 | `mul_add` | Range (R) | $\operatorname{RN}(ab + c)$ (`Fma`); $\operatorname{RN}(\operatorname{RN}(ab) + c)$ (`Dekker`) |
 | `exact_mul_add` | Range (R); $\operatorname{RN}(ab) + c$ representable | $\operatorname{RN}(ab + c)$ (exact when $ab + c$ is representable) |
 | `two_mul_add` | Range (R); $\vert ab\vert \le \vert c\vert$ or $c = 0$; $c - \operatorname{RN}(ab + c)$ representable | $\vert s + t - (ab + c)\vert \le u^2(\vert s\vert + \vert ab\vert)$, $\vert t\vert \le u(1 + u)(\vert s\vert + \vert ab\vert)$ |

@@ -7,7 +7,7 @@ use num_anafis::{Complex, Numeric};
 pub const COUNT: usize = 1024;
 
 /// A set of real operands; the complex formats take moderate components in
-/// every domain except `Quarter` and `Order`.
+/// every domain except `Quarter`, `Order`, `SmallOrder`, and `Zero`.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub enum Domain {

@@ -56,6 +56,15 @@ $q \in \lbrace 0, 1, 2, 3\rbrace$ and exact fractional double words
 $2f \in [-1, 1]$, giving $\sin(\pi a)$ and $\sin(\pi b)$ as shifted double
 words down to $f = 2^{-1075}$ without losing low words at $|\nu'| \ge 2^{106}$.
 In the large-$\nu'$ strip $a \ge 16, b \le -15$, Euler reflection cancels the
-large factorials via `log_gamma_ratio(a, mu - 0.5)`. For positive subnormal
-$0 < 2z < 2^{-1021}$, $\ln(1/\Gamma(z)) = \ln(2z) - \ln 2 + O(2^{-1022})$
-avoids subnormal halving loss.
+large factorials via `log_gamma_ratio(a, mu - 0.5)`. When $a \ge 10^{6}$ and
+$|\delta| > 1000$ ($\delta = \mu - 1/2$), $|\delta|\ln a > 13815$ dominates
+even the smallest nonzero binary64 sine factor ($\ln|\sin(\pi b)| > -744$),
+strictly certifying signed overflow ($\delta > 1000$) or underflow
+($\delta < -1000$). Outside that strip, $a \ge b$ and $\mu > -180$ imply that
+$|a| \ge 10^{9}$ or $|b| \ge 10^{9}$ occurs only for $b \le -10^{9}$ and
+$a < 16$, where $\mu = 3/2 - a - b > 10^{9} - 15$ and
+$\ln\Gamma(1 - b) > 2 \cdot 10^{10}$ strictly certify signed overflow with
+the sign of $1/(\Gamma(a)\Gamma(b))$ (zero when either sine vanishes). For
+positive subnormal $0 < 2z < 2^{-1021}$,
+$\ln(1/\Gamma(z)) = \ln(2z) - \ln 2 + O(2^{-1022})$ avoids subnormal halving
+loss.

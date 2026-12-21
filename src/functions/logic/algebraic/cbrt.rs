@@ -264,8 +264,9 @@ fn octant_cbrt<M: Multiplier>(re: f64, im: f64) -> Complex<f64> {
     let (triple_im, triple_im_err) = (im_sq + im_sq).fast_two_sum(im_sq);
     let (real_factor, real_factor_err) = re_sq.two_sum(-triple_im);
     let real_low = real_factor_err + (re_sq_err - M::mul_add(3.0, im_sq_err, triple_im_err));
-    // Principal root has arg(W) in (0, pi/3), so 3*u0^2 > v0^2: Fast2Sum is exact.
-    let (imag_factor, imag_factor_err) = triple_re.fast_two_sum(-im_sq);
+    // Near arg(W) = pi/3 (negative real axis), 3*u0^2 and v0^2 can tie or invert
+    // under rounding of W0, so TwoSum guarantees exactness unconditionally.
+    let (imag_factor, imag_factor_err) = triple_re.two_sum(-im_sq);
     let imag_low = imag_factor_err + (M::mul_add(3.0, re_sq_err, triple_re_err) - im_sq_err);
     let (re3_hi, re3_err) = M::two_product(u0, real_factor);
     let (im3_hi, im3_err) = M::two_product(v0, imag_factor);

@@ -125,7 +125,7 @@ def write() -> None:
     text = (
         "//! Double-word low corrections and contour constants for the complex\n"
         "//! Riemann zeta derivative kernels (`zeta/complex_zeta_deriv*.rs`),\n"
-        "//! generated and certified by `zeta/complex_zeta_deriv.py`.\n\n"
+        "//! generated and certified by `zeta/zeta_deriv/complex_zeta_deriv.py`.\n\n"
         "use super::Tables;\n\n"
         "impl Tables {\n"
         "    /// Low binary64 words complementing `ZETA_RS_WEIGHTS` ($0 \\le j \\le 84$,\n"

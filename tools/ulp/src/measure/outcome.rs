@@ -142,6 +142,8 @@ pub struct Summary {
     pub gated_nans: u64,
     /// The first difference of class, with its reason.
     pub first_mismatch: Option<(&'static str, Site)>,
+    /// The largest error observed under a regional bound, with its limit and site.
+    pub regional_max: Option<(Bound, Float, Site)>,
     /// The first error above a regional bound, with its operands and limit.
     pub regional_violation: Option<(Bound, Float, Site)>,
     pub regional_components: u64,
@@ -170,7 +172,14 @@ impl Summary {
                 self.above_half += u64::from(above_half);
                 if let Some(bound) = regional {
                     if self.regional_violation.is_none() && !bound.admits(&ulp) {
-                        self.regional_violation = Some((bound, ulp, site));
+                        self.regional_violation = Some((bound, ulp.clone(), site.clone()));
+                    }
+                    if self
+                        .regional_max
+                        .as_ref()
+                        .is_none_or(|(_, current, _)| ulp > *current)
+                    {
+                        self.regional_max = Some((bound, ulp, site));
                     }
                     return;
                 }
@@ -203,6 +212,14 @@ impl Summary {
         }
         if self.regional_violation.is_none() {
             self.regional_violation = other.regional_violation;
+        }
+        if let Some(candidate) = other.regional_max
+            && self
+                .regional_max
+                .as_ref()
+                .is_none_or(|(_, current, _)| candidate.1 > *current)
+        {
+            self.regional_max = Some(candidate);
         }
         for (mine, theirs) in [
             (&mut self.normal, other.normal),

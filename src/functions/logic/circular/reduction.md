@@ -160,7 +160,7 @@ $0 \le \theta < 2^{-132}$.
 
 Each row of `REDUCTION_TURNS` holds the bits of $c/\pi$ after a zero word, so bit $i$
 sits at position $63 + i$ and bit $E - 52$ at $E + 11$, the biased exponent
-minus 1012; the position is at most 1035, so the four words read stay inside
+minus 1012; the position is at most 1034, so the four words read stay inside
 the 20-word row. Each 64-bit window word is cut from two table words by the
 same shift. The three products of $M$ by the window words, with carries, give
 $P \bmod 2^{192}$ exactly (no 128-bit sum overflows: each is below $2^{118}$).

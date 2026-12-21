@@ -1,0 +1,279 @@
+name: Exhaustive ULP
+
+on:
+  schedule:
+    # Weekly full binary32 exhaustive sweep and deep multi-argument ULP run.
+    - cron: "0 3 * * 0"
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      functions:
+        description: "Space-separated function names (leave empty for all shards)"
+        required: false
+        default: ""
+      no_std:
+        description: "Test portable no_std kernels (--no-default-features)"
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  group: exhaustive-ulp-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare-mpc:
+    name: Cache GNU MPC 1.4.1
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Install GMP and MPFR
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev xz-utils
+      - name: Cache GNU MPC 1.4.1
+        id: mpc-cache
+        uses: actions/cache@v6
+        with:
+          path: /opt/mpc-1.4.1
+          key: mpc-1.4.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Build GNU MPC 1.4.1
+        if: steps.mpc-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors \
+            https://ftp.gnu.org/gnu/mpc/mpc-1.4.1.tar.xz -o /tmp/mpc-1.4.1.tar.xz \
+          || curl -fsSL --retry 4 --retry-delay 5 --retry-all-errors \
+            https://ftpmirror.gnu.org/mpc/mpc-1.4.1.tar.xz -o /tmp/mpc-1.4.1.tar.xz
+          echo "91204cd32f164bd3b7c992d4a6a8ce6519511aadab30f78b6982d0bf8d73e931  /tmp/mpc-1.4.1.tar.xz" | sha256sum -c -
+          tar -xf /tmp/mpc-1.4.1.tar.xz -C /tmp
+          cd /tmp/mpc-1.4.1
+          sudo mkdir -p /opt/mpc-1.4.1
+          sudo chown "$(id -u):$(id -g)" /opt/mpc-1.4.1
+          ./configure --prefix=/opt/mpc-1.4.1 --disable-static
+          make -j"$(nproc)"
+          make install
+          rm -rf /tmp/mpc-1.4.1 /tmp/mpc-1.4.1.tar.xz
+
+  plan:
+    name: Plan exhaustive shards
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      shards: ${{ steps.shards.outputs.json }}
+    steps:
+      - id: shards
+        env:
+          CUSTOM_FUNCTIONS: ${{ inputs.functions }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+
+          custom = os.environ.get("CUSTOM_FUNCTIONS", "").strip()
+          if custom:
+              shards = [{"shard": "custom", "functions": custom, "range": ""}]
+          else:
+              shards = [
+                  {"shard": "algebraic-rounding", "functions": "recip sqrt rsqrt cbrt abs signum floor ceil round trunc fract", "range": ""},
+                  {"shard": "circular-1", "functions": "sin cos tan", "range": ""},
+                  {"shard": "circular-2", "functions": "cot sec csc", "range": ""},
+                  {"shard": "circular-3", "functions": "sin_pi cos_pi sinc", "range": ""},
+                  {"shard": "inverse-circular-1", "functions": "asin acos atan", "range": ""},
+                  {"shard": "inverse-circular-2", "functions": "acsc asec acot", "range": ""},
+                  {"shard": "exp-1", "functions": "exp exp2 exp10", "range": ""},
+                  {"shard": "exp-2", "functions": "exp_m1 ln log2", "range": ""},
+                  {"shard": "exp-3", "functions": "log10 ln_1p", "range": ""},
+                  {"shard": "hyperbolic-1", "functions": "sinh cosh tanh", "range": ""},
+                  {"shard": "hyperbolic-2", "functions": "coth sech csch", "range": ""},
+                  {"shard": "area-1", "functions": "asinh acosh", "range": ""},
+                  {"shard": "area-2", "functions": "acsch asech", "range": ""},
+                  {"shard": "area-3", "functions": "atanh acoth", "range": ""},
+                  {"shard": "error-1", "functions": "erf erfc", "range": ""},
+                  {"shard": "error-2", "functions": "erfcx erfi", "range": ""},
+                  {"shard": "error-3", "functions": "dawson faddeeva", "range": ""},
+                  {"shard": "elliptic-k", "functions": "elliptic_k", "range": ""},
+                  {"shard": "elliptic-e", "functions": "elliptic_e", "range": ""},
+              ]
+              for fn, n in [
+                  ("gamma", 4),
+                  ("lgamma", 4),
+                  ("digamma", 2),
+                  ("trigamma", 2),
+                  ("tetragamma", 2),
+                  ("zeta", 4),
+              ]:
+                  for k in range(1, n + 1):
+                      shards.append({
+                          "shard": f"{fn}-{k}of{n}",
+                          "functions": fn,
+                          "range": f"{k}/{n}",
+                      })
+          print(f"json={json.dumps(shards)}")
+          PY
+
+  exhaustive-f32:
+    name: Exhaustive f32 (${{ matrix.shard }})
+    needs: [prepare-mpc, plan]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/ulp
+      - name: Install GMP, MPFR, and FLINT 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev libflint-dev
+      - name: Restore GNU MPC 1.4.1
+        uses: actions/cache@v6
+        with:
+          path: /opt/mpc-1.4.1
+          key: mpc-1.4.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Link GNU MPC 1.4.1 into /usr/local
+        run: |
+          sudo cp -a /opt/mpc-1.4.1/. /usr/local/
+          sudo ldconfig
+          echo "LIBRARY_PATH=/usr/local/lib${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Run exhaustive binary32 check
+        env:
+          SHARD_FUNCTIONS: ${{ matrix.functions }}
+          SHARD_RANGE: ${{ matrix.range }}
+          NO_STD: ${{ inputs.no_std }}
+        run: |
+          FEATURES=""
+          if [ "$NO_STD" = "true" ]; then
+            FEATURES="--no-default-features"
+          fi
+          SHARD_ARG=""
+          if [ -n "$SHARD_RANGE" ]; then
+            SHARD_ARG="--shard $SHARD_RANGE"
+          fi
+          # shellcheck disable=SC2086
+          cargo run --release $FEATURES --manifest-path tools/ulp/Cargo.toml -- \
+            --exhaustive --fail-fast $SHARD_ARG $SHARD_FUNCTIONS
+
+  deep-sampled-fast:
+    name: Deep ULP (fast, ${{ matrix.features.name }})
+    needs: prepare-mpc
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    if: github.event_name != 'workflow_dispatch' || inputs.functions == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - name: std
+            flags: ""
+          - name: no_std
+            flags: "--no-default-features"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/ulp
+      - name: Install GMP, MPFR, and FLINT 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev libflint-dev
+      - name: Restore GNU MPC 1.4.1
+        uses: actions/cache@v6
+        with:
+          path: /opt/mpc-1.4.1
+          key: mpc-1.4.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Link GNU MPC 1.4.1 into /usr/local
+        run: |
+          sudo cp -a /opt/mpc-1.4.1/. /usr/local/
+          sudo ldconfig
+          echo "LIBRARY_PATH=/usr/local/lib${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Deep special-value ULP sweep (${{ matrix.features.name }})
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            --exclude zeta,zeta_deriv --inputs special --samples 20000 --fail-fast
+      - name: Deep hard-operand ULP sweep (${{ matrix.features.name }})
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            --exclude zeta,zeta_deriv --inputs hard --samples 100000 --fail-fast
+      - name: Deep mixed-operand ULP sweep (${{ matrix.features.name }})
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            --exclude zeta,zeta_deriv --inputs mixed --samples 100000 --fail-fast
+
+  deep-sampled-zeta:
+    name: Deep ULP (zeta, ${{ matrix.features.name }})
+    needs: prepare-mpc
+    runs-on: ubuntu-26.04
+    timeout-minutes: 240
+    if: github.event_name != 'workflow_dispatch' || inputs.functions == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        features:
+          - name: std
+            flags: ""
+          - name: no_std
+            flags: "--no-default-features"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/ulp
+      - name: Install GMP, MPFR, and FLINT 3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgmp-dev libmpfr-dev libflint-dev
+      - name: Restore GNU MPC 1.4.1
+        uses: actions/cache@v6
+        with:
+          path: /opt/mpc-1.4.1
+          key: mpc-1.4.1-${{ runner.os }}-${{ runner.arch }}
+      - name: Link GNU MPC 1.4.1 into /usr/local
+        run: |
+          sudo cp -a /opt/mpc-1.4.1/. /usr/local/
+          sudo ldconfig
+          echo "LIBRARY_PATH=/usr/local/lib${LIBRARY_PATH:+:$LIBRARY_PATH}" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=/usr/local/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
+      - name: Deep zeta ULP sweep (${{ matrix.features.name }})
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta --inputs special --samples 10000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta --inputs hard --samples 50000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta --inputs mixed --samples 50000 --fail-fast
+      - name: Deep real zeta_deriv ULP sweep (${{ matrix.features.name }})
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats f32,f64 --inputs special --samples 10000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats f32,f64 --inputs hard --samples 50000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats f32,f64 --inputs mixed --samples 50000 --fail-fast
+      - name: Deep complex zeta_deriv ULP sweep (${{ matrix.features.name }})
+        run: |
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats c32,c64 --inputs special --samples 5000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats c32,c64 --inputs hard --samples 2000 --fail-fast
+          cargo run --release ${{ matrix.features.flags }} --manifest-path tools/ulp/Cargo.toml -- \
+            zeta_deriv --formats c32,c64 --inputs mixed --samples 2000 --fail-fast

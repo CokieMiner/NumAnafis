@@ -200,7 +200,9 @@ proptest! {
         let scale = 3.0 * (1.0 + y.mul_add(y, -(x * x)).abs().exp());
         let close = |value: f32, reference: f64| {
             within32(value, reference, 1.0 / 8192.0)
-                || (f64::from(value) - reference).abs() <= scale * f64::from_bits(0x3dc0_0000_0000_0000)
+                || (scale.is_finite()
+                    && (f64::from(value) - reference).abs()
+                        <= scale * f64::from_bits(0x3dc0_0000_0000_0000))
                 || (f64::from(value).abs() >= f64::from(f32::MAX) / 2.0
                     && reference.abs() >= f64::from(f32::MAX) / 2.0
                     && value.is_sign_negative() == reference.is_sign_negative())

@@ -105,9 +105,11 @@ macro_rules! reciprocal_inverse {
 #[derive(Clone, Copy, Debug)]
 pub struct Bound {
     base: f64,
-    excess: Option<i32>,
+    excess: f64,
     strict: bool,
     mixed: Option<i32>,
+    mixed_base: f64,
+    keep_excess: bool,
 }
 
 impl Bound {
@@ -117,27 +119,33 @@ impl Bound {
     pub const fn at_most(base: f64) -> Self {
         Self {
             base,
-            excess: None,
+            excess: f64::NAN,
             strict: false,
             mixed: None,
+            mixed_base: base,
+            keep_excess: false,
         }
     }
 
     pub const fn below(base: f64) -> Self {
         Self {
             base,
-            excess: None,
+            excess: f64::NAN,
             strict: true,
             mixed: None,
+            mixed_base: base,
+            keep_excess: false,
         }
     }
 
-    pub const fn plus(base: f64, excess: i32) -> Self {
+    pub const fn plus(base: f64, excess: f64) -> Self {
         Self {
             base,
-            excess: Some(excess),
+            excess,
             strict: false,
             mixed: None,
+            mixed_base: base,
+            keep_excess: false,
         }
     }
 
@@ -146,6 +154,30 @@ impl Bound {
     pub const fn mixed(self, j: i32) -> Self {
         Self {
             mixed: Some(j),
+            mixed_base: self.base,
+            keep_excess: false,
+            ..self
+        }
+    }
+
+    /// A mixed bound whose net ULP limit is `mixed_base` (differing from the
+    /// relative `base`, e.g. `0.5` outside a disk vs `0.75` inside).
+    pub const fn mixed_at(self, mixed_base: f64, j: i32) -> Self {
+        Self {
+            mixed: Some(j),
+            mixed_base,
+            keep_excess: false,
+            ..self
+        }
+    }
+
+    /// A mixed bound that keeps both its relative `excess` and the $2^{-j}$
+    /// ULP($S$) allowance (`base + 2^-excess + 2^-j ULP(S)`).
+    pub const fn mixed_plus(self, j: i32) -> Self {
+        Self {
+            mixed: Some(j),
+            mixed_base: self.base,
+            keep_excess: true,
             ..self
         }
     }
@@ -155,25 +187,37 @@ impl Bound {
         self.mixed
     }
 
-    /// The bound of the components with a magnitude: `base` alone, after the
-    /// allowance of $2^{-j}$ ULP of the magnitude.
+    /// The bound of the components with a magnitude: `mixed_base` (plus
+    /// `excess` when `keep_excess` is set), after subtracting the allowance of
+    /// $2^{-j}$ ULP of the magnitude.
     pub const fn net(self) -> Self {
         Self {
-            excess: None,
+            base: self.mixed_base,
+            excess: if self.keep_excess {
+                self.excess
+            } else {
+                f64::NAN
+            },
             mixed: None,
+            mixed_base: self.mixed_base,
+            keep_excess: false,
             ..self
         }
     }
 
+    #[expect(
+        clippy::as_conversions,
+        reason = "small integer exponents convert exactly to f64 in const fn"
+    )]
     pub const fn half_plus(excess: i32) -> Self {
-        Self::plus(0.5, excess)
+        Self::plus(0.5, excess as f64)
     }
 
     /// Whether an error of `ulp` lies within the bound.
     pub fn admits(&self, ulp: &Float) -> bool {
         let mut limit = Float::with_val(128, self.base);
-        if let Some(excess) = self.excess {
-            limit += Float::with_val(128, Float::i_exp(1, -excess));
+        if self.excess.is_finite() {
+            limit += Float::with_val(128, -self.excess).exp2();
         }
         if self.strict {
             *ulp < limit
@@ -185,13 +229,19 @@ impl Bound {
 
 impl Display for Bound {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
-        match (self.strict, self.excess) {
-            (true, _) => write!(formatter, "< {}", self.base),
-            (false, Some(excess)) => write!(formatter, "{} + 2^-{excess}", self.base),
-            (false, None) => write!(formatter, "{}", self.base),
-        }?;
+        if self.strict {
+            write!(formatter, "< {}", self.base)?;
+        } else if self.excess.is_finite() {
+            write!(formatter, "{} + 2^-{}", self.base, self.excess)?;
+        } else {
+            write!(formatter, "{}", self.base)?;
+        }
         self.mixed.map_or(Ok(()), |mixed| {
-            write!(formatter, "; mixed {} + 2^-{mixed} ULP(S)", self.base)
+            if self.keep_excess {
+                write!(formatter, " + 2^-{mixed} ULP(S)")
+            } else {
+                write!(formatter, "; mixed {} + 2^-{mixed} ULP(S)", self.mixed_base)
+            }
         })
     }
 }

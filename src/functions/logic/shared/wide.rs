@@ -17,8 +17,11 @@ pub struct Wide {
 }
 
 impl Wide {
-    /// $v^{p}$ for an integer $p \ge 1$ by binary exponentiation.
+    /// $v^{p}$ for an integer $p \ge 0$ by binary exponentiation.
     pub fn power(mut self, mut exponent: u64) -> Self {
+        if exponent == 0 {
+            return Self::new((1.0, 0.0), 0);
+        }
         while exponent & 1 == 0 {
             self = self.times(self);
             exponent >>= 1;
@@ -35,9 +38,12 @@ impl Wide {
         acc
     }
 
-    /// $(a + ib)^{p}$ in `[Wide; 2]` for an integer $p \ge 1$ by binary
+    /// $(a + ib)^{p}$ in `[Wide; 2]` for an integer $p \ge 0$ by binary
     /// exponentiation.
     pub fn complex_power(mut base: [Self; 2], mut exponent: u64) -> [Self; 2] {
+        if exponent == 0 {
+            return [Self::new((1.0, 0.0), 0), Self::new((0.0, 0.0), 0)];
+        }
         while exponent & 1 == 0 {
             base = Self::complex_square(base);
             exponent >>= 1;

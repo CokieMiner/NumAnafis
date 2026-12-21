@@ -64,4 +64,6 @@ def crate_root_module(path: Path) -> str:
 
 def is_test_path(path: Path) -> bool:
     """Whether `path` is a `tests.rs` or lies in a `tests` or `benches` directory."""
-    return path.name == "tests.rs" or any(part in {"tests", "benches"} for part in path.parts)
+    resolved = path.resolve()
+    parts = resolved.relative_to(ROOT).parts if resolved.is_relative_to(ROOT) else path.parts
+    return path.name == "tests.rs" or any(part in {"tests", "benches"} for part in parts)

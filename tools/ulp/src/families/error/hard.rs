@@ -91,7 +91,7 @@ impl ErrorHard {
             }
             2 => (rng.neighbour(0.924_138_873_004_591_8, 64), rng.unit() * 0.5),
             3 => {
-                let tiny = if rng.next() % 4 == 0 {
+                let tiny = if rng.next().is_multiple_of(4) {
                     0.0
                 } else {
                     rng.power_in(-1074, -880).abs()

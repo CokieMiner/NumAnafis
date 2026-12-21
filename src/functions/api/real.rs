@@ -119,12 +119,7 @@ macro_rules! impl_numeric_real {
                 if remainder == 0.0 {
                     <$float>::copysign(0.0, *other)
                 } else if (remainder < 0.0) != (*other < 0.0) {
-                    let shifted = remainder + *other;
-                    if shifted.to_bits() == other.to_bits() {
-                        <$float>::copysign(0.0, *other)
-                    } else {
-                        shifted
-                    }
+                    remainder + *other
                 } else {
                     remainder
                 }

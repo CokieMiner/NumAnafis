@@ -1,5 +1,5 @@
 //! The tables of the gamma function kernels (`eulerian/gamma.rs`), generated
-//! and certified by `eulerian/gamma.py`.
+//! and certified by `eulerian/gamma/gamma.py`.
 
 use super::Tables;
 

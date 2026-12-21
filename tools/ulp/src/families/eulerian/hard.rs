@@ -248,7 +248,7 @@ impl EulerianHard {
 
     /// Operands `(z, order)` of general-order complex `polygamma`.
     pub fn complex_higher_polygamma(rng: &mut Rng, draw: Draw) -> Operands<f64> {
-        if rng.next() % 48 == 0 {
+        if rng.next().is_multiple_of(48) {
             let order = f64::from(rng.between(16_384, 40_000));
             let (height, minimum_left) = if rng.next() & 1 == 0 {
                 let height = rng.unit().mul_add(0.10, 0.02) * order;
@@ -266,7 +266,7 @@ impl EulerianHard {
             let y = if rng.next() & 1 == 0 { height } else { -height };
             return [x, y, order, 0.0, 0.0, 0.0];
         }
-        if rng.next() % 16 == 0 {
+        if rng.next().is_multiple_of(16) {
             let (integer_order, height) = if rng.next() & 1 == 0 {
                 (rng.between(16_384, 19_000), rng.unit().mul_add(0.19, 0.126))
             } else {
@@ -282,7 +282,7 @@ impl EulerianHard {
             let sign = if rng.next() & 1 == 0 { 1.0 } else { -1.0 };
             return [x, sign * y, order, 0.0, 0.0, 0.0];
         }
-        if rng.next() % 64 == 0 {
+        if rng.next().is_multiple_of(64) {
             let order = f64::from(rng.between(16_384, 80_000));
             let height = rng.unit().mul_add(0.115, 0.01) * order;
             let left = rng.unit().mul_add(0.85, 0.005) * height;

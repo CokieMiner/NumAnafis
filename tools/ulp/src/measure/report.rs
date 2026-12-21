@@ -63,22 +63,38 @@ impl Summary {
             println!("    at {}", site_text::<T>(name, case, site));
         }
         if self.unresolved_overflows != 0 {
+            let pct = 100.0 * ratio(self.unresolved_overflows, self.components);
             println!(
-                "  unresolved overflow signs: {} components outside the bounds",
+                "  unresolved overflow signs: {} components ({pct:.2}%) outside the bounds",
                 self.unresolved_overflows
             );
         }
         if self.gated_nans != 0 {
+            let pct = 100.0 * ratio(self.gated_nans, self.components);
             println!(
-                "  gate-rejected NaNs: {} components outside the bounds",
+                "  gate-rejected NaNs: {} components ({pct:.2}%) outside the bounds",
                 self.gated_nans
             );
+        }
+        if bound.is_some()
+            && self.components > 0
+            && self.gated_nans + self.unresolved_overflows == self.components
+        {
+            holds = false;
+            println!("  all components were gate-rejected or unresolved overflows (nothing checked)");
         }
         if self.regional_components != 0 {
             println!(
                 "  regional final-result bounds checked on {} components",
                 self.regional_components
             );
+            if let Some((limit, ulp, site)) = &self.regional_max {
+                println!(
+                    "    max regional error {} ULP (bound {limit})",
+                    ulp_text(ulp)
+                );
+                println!("      at {}", site_text::<T>(name, case, site));
+            }
         }
         if let Some((limit, ulp, site)) = &self.regional_violation {
             holds = false;

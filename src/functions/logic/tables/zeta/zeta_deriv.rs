@@ -1,6 +1,6 @@
 //! The tables of the Riemann zeta derivative kernels (`zeta/zeta_deriv*.rs`
 //! and `zeta/complex_zeta_deriv*.rs`), generated and certified by
-//! `zeta/zeta_deriv.py`.
+//! `zeta/zeta_deriv/zeta_deriv.py`.
 
 use super::Tables;
 

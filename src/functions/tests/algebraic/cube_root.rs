@@ -212,45 +212,39 @@ fn special_values_follow_the_real_root_and_the_limits() {
     assert_eq!(CubeRoot::cbrt(-27.0_f32), -3.0);
 
     let root = |re: f64, im: f64| CubeRoot::cbrt(Complex { re, im });
-    let bits = |value: Complex<f64>| (value.re.to_bits(), value.im.to_bits());
-    let pair = |re: f64, im: f64| (re.to_bits(), im.to_bits());
-    // The real root on the real axis, keeping the zero.
-    assert_eq!(bits(root(8.0, 0.0)), pair(2.0, 0.0));
-    assert_eq!(bits(root(-8.0, 0.0)), pair(-2.0, 0.0));
-    assert_eq!(bits(root(-8.0, -0.0)), pair(-2.0, -0.0));
-    assert_eq!(bits(root(-0.0, 0.0)), pair(-0.0, 0.0));
-    assert_eq!(bits(root(0.0, -0.0)), pair(0.0, -0.0));
-    assert_eq!(
-        bits(root(f64::NEG_INFINITY, 0.0)),
-        pair(f64::NEG_INFINITY, 0.0)
-    );
+    let root3 = 3.0_f64.sqrt();
+    let exact_cases = [
+        // Real root on the real axis, keeping the zero.
+        (8.0, 0.0, 2.0, 0.0),
+        (-8.0, 0.0, -2.0, 0.0),
+        (-8.0, -0.0, -2.0, -0.0),
+        (-0.0, 0.0, -0.0, 0.0),
+        (0.0, -0.0, 0.0, -0.0),
+        (f64::NEG_INFINITY, 0.0, f64::NEG_INFINITY, 0.0),
+        // Principal root off the axis.
+        (-2.0, 2.0, 1.0, 1.0),
+        (-2.0, -2.0, 1.0, -1.0),
+        (0.0, 8.0, root3, 1.0),
+        (-0.0, -8.0, root3, -1.0),
+        (-8.0, f64::from_bits(1), 1.0, root3),
+        (2.0, 11.0, 2.0, 1.0),
+        (2.0, -11.0, 2.0, -1.0),
+        // Infinities.
+        (f64::NAN, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY),
+        (-3.0, f64::INFINITY, f64::INFINITY, f64::INFINITY),
+        (f64::INFINITY, -1.0, f64::INFINITY, -0.0),
+        (f64::NEG_INFINITY, -1.0, f64::INFINITY, f64::NEG_INFINITY),
+    ];
+    for (re, im, exp_re, exp_im) in exact_cases {
+        let got = root(re, im);
+        assert_eq!(
+            (got.re.to_bits(), got.im.to_bits()),
+            (exp_re.to_bits(), exp_im.to_bits()),
+            "cbrt({re}, {im})"
+        );
+    }
     let axis = root(f64::NAN, -0.0);
     assert!(axis.re.is_nan() && axis.im.to_bits() == (-0.0_f64).to_bits());
-    // The principal root off the axis.
-    assert_eq!(bits(root(-2.0, 2.0)), pair(1.0, 1.0));
-    assert_eq!(bits(root(-2.0, -2.0)), pair(1.0, -1.0));
-    assert_eq!(bits(root(0.0, 8.0)), pair(3.0_f64.sqrt(), 1.0));
-    assert_eq!(bits(root(-0.0, -8.0)), pair(3.0_f64.sqrt(), -1.0));
-    assert_eq!(
-        bits(root(-8.0, f64::from_bits(1))),
-        pair(1.0, 3.0_f64.sqrt())
-    );
-    assert_eq!(bits(root(2.0, 11.0)), pair(2.0, 1.0));
-    assert_eq!(bits(root(2.0, -11.0)), pair(2.0, -1.0));
-    // Infinities and NaN.
-    assert_eq!(
-        bits(root(f64::NAN, f64::NEG_INFINITY)),
-        pair(f64::INFINITY, f64::NEG_INFINITY)
-    );
-    assert_eq!(
-        bits(root(-3.0, f64::INFINITY)),
-        pair(f64::INFINITY, f64::INFINITY)
-    );
-    assert_eq!(bits(root(f64::INFINITY, -1.0)), pair(f64::INFINITY, -0.0));
-    assert_eq!(
-        bits(root(f64::NEG_INFINITY, -1.0)),
-        pair(f64::INFINITY, f64::NEG_INFINITY)
-    );
     let open = root(f64::NEG_INFINITY, f64::NAN);
     assert!(open.re == f64::INFINITY && open.im.is_nan());
     for (re, im) in [(1.0, f64::NAN), (f64::NAN, 1.0), (f64::NAN, f64::NAN)] {

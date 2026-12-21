@@ -1,11 +1,13 @@
 //! Circular kernels: the shared reduction, symmetries, exact values, and the
 //! binary32 kernels against the binary64 ones.
 
+use core::f64::consts::PI;
+
 use proptest::prelude::*;
 
 use super::{
     Circular,
-    support::{CASES, binade32, binade64, same32, same64},
+    support::{CASES, binade32, binade64, same32, same64, within},
 };
 
 /// The nine one-value functions, in the order of `Circular`.
@@ -63,6 +65,37 @@ proptest! {
         prop_assert!(same64(sine, Circular::sin(x)) && same64(cosine, Circular::cos(x)));
         let (narrow_sine, narrow_cosine) = Circular::sin_cos(narrow);
         prop_assert!(same32(narrow_sine, Circular::sin(narrow)) && same32(narrow_cosine, Circular::cos(narrow)));
+    }
+
+    /// Binary64 circular kernels match `std` on both Cody-Waite and Payne-Hanek
+    /// ranges; reciprocals and `sinc` match their definitions, and `sin_pi` /
+    /// `cos_pi` preserve the Pythagorean identity and agree with `std` on small
+    /// arguments.
+    #[test]
+    fn binary64_kernels_match_std(x in binade64(-40..40), small in binade64(-40..-2)) {
+        let [sine, cosine, tangent, cotangent, secant, cosecant, sin_pi, cos_pi, cardinal] =
+            all64(x);
+        let (std_sin, std_cos) = x.sin_cos();
+        let std_tan = x.tan();
+        prop_assert!(within(sine, std_sin, 2.0), "sin({x}): {sine} vs {std_sin}");
+        prop_assert!(within(cosine, std_cos, 2.0), "cos({x}): {cosine} vs {std_cos}");
+        prop_assert!(within(tangent, std_tan, 2.0), "tan({x}): {tangent} vs {std_tan}");
+        for (value, reference, label) in [
+            (cotangent, 1.0 / std_tan, "cot"),
+            (secant, 1.0 / std_cos, "sec"),
+            (cosecant, 1.0 / std_sin, "csc"),
+            (cardinal, std_sin / x, "sinc"),
+        ] {
+            if reference.is_normal() {
+                prop_assert!(within(value, reference, 4.0), "{label}({x}): {value} vs {reference}");
+            }
+        }
+        prop_assert!(
+            within(sin_pi.mul_add(sin_pi, cos_pi * cos_pi), 1.0, 4.0),
+            "sin_pi^2 + cos_pi^2 at {x}"
+        );
+        prop_assert!(within(Circular::sin_pi(small), (PI * small).sin(), 4.0));
+        prop_assert!(within(Circular::cos_pi(small), (PI * small).cos(), 4.0));
     }
 
     /// The binary64 kernels err by at most $0.5 + 2^{-6}$ binary64 ULP

@@ -56,9 +56,14 @@ and $U_{\max} = d_{1} + R + 24$), delegating to `ComplexZetaDeriv::cauchy` on
 any gate failure.
 
 Roots of unity are refreshed every $16$ steps, and $\zeta(w) - 1$ is evaluated
-by prime-factorized double-word Euler–Maclaurin
+by prime-factorized double-word sums: for $\sigma = \operatorname{Re} w \ge 24$
+(or reflected $1 - \operatorname{Re} w \ge 24$), the pure Dirichlet prefix
+$\sum_{k = 2}^{K - 1} k^{-w}$ with $K \in \lbrace 5, 9, 17, 27 \rbrace$ on
+$\sigma \ge 60, 40, 30, 24$ respectively leaves tail
+$\sum_{k = K}^{\infty} k^{-\sigma} \le K^{1 - \sigma}/(\sigma - 1) < 2^{-113} \ll 2^{-84}$;
+for $\sigma < 24$, double-word Euler–Maclaurin
 ($(N, M) \in \lbrace (28, 16), (40, 18), (60, 20), (80, 20) \rbrace$, each
-$|R| \le 2^{-84}$ in `complex_zeta_deriv.py`) together with double-word
+$|R| \le 2^{-84}$ in `complex_zeta_deriv.py`) runs together with double-word
 reflection $\chi(w) = H_{-}(w)(1 - e^{i\pi w})$ (shifted to $|u| \ge 24$ with
 $12$ Stirling terms, DLMF 5.11.10 remainder $\le 2^{-90.53}$, shift-back via
 the reciprocal of $\prod_{j < s}(1 - w + j)$, and Newton-refined

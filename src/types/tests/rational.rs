@@ -127,4 +127,34 @@ fn capacity_failures_project_to_floats_instead_of_panicking() {
     assert!(sum.is_float());
     let product = Real::from_rational(wide.clone()) * Real::from_rational(wide);
     assert!(product.is_float() && product.is_positive());
+
+    // An unnormalized Real::Rational(1/1) still reports !is_rational() and
+    // follows exact integer branch-cut semantics.
+    let unnormalized = Real::Rational(RationalType::from_integer(1));
+    assert!(!unnormalized.is_rational() && unnormalized.is_int());
+    let at_one = crate::Complex {
+        re: unnormalized,
+        im: Real::zero(),
+    }
+    .atanh();
+    assert!(at_one.re.is_infinite() && at_one.re.is_positive());
+    assert!(at_one.im.is_zero());
+}
+
+#[test]
+#[should_panic(expected = "rational needs a nonzero denominator")]
+fn rational_new_rejects_zero_denominator() {
+    drop(RationalType::new(1, 0));
+}
+
+#[test]
+#[should_panic(expected = "rational needs a nonzero denominator")]
+fn rational_from_parts_rejects_zero_denominator() {
+    drop(RationalType::from_parts(1, 0));
+}
+
+#[test]
+#[should_panic(expected = "rational needs a nonzero denominator")]
+fn rational_new_rejects_overflowing_min_negation() {
+    drop(RationalType::new(i64::MIN, -1));
 }

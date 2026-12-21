@@ -2,6 +2,7 @@
 name = "num_anafis"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.97.0"
 authors = ["CokieMiner"]
 description = "Rust numeric library with exact multi-tier types and proved-bound elementary and special math kernels"
 license = "Apache-2.0"

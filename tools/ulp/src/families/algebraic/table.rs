@@ -54,7 +54,7 @@ impl Function {
                 complex: Some(
                     complex!([z, w] => z / w, |precision| AlgebraicReference::quotient(z, w, precision))
                         .bounded(Bound::half_plus(27), Bound::half_plus(47))
-                        .subnormal(Bound::plus(0.75, 48))
+                        .subnormal(Bound::plus(0.75, 48.0))
                         .hard(AlgebraicHard::cancelling_quotient),
                 ),
             },
@@ -86,7 +86,7 @@ impl Function {
                 complex: Some(
                     complex!([z] => Numeric::recip(&z), |precision| AlgebraicReference::reciprocal(z, precision))
                         .bounded(Bound::half_plus(27), Bound::half_plus(47))
-                        .subnormal(Bound::plus(0.75, 48)),
+                        .subnormal(Bound::plus(0.75, 48.0)),
                 ),
             },
             Self {
@@ -98,7 +98,7 @@ impl Function {
                 complex: Some(
                     complex!([z] => Numeric::sqrt(&z), |precision| Mpc::with_val(precision, z.sqrt_ref()))
                         .bounded(Bound::half_plus(27), Bound::half_plus(47))
-                        .subnormal(Bound::plus(0.75, 48))
+                        .subnormal(Bound::plus(0.75, 48.0))
                         .hard(AlgebraicHard::root_limits),
                 ),
             },
@@ -114,7 +114,7 @@ impl Function {
                         AlgebraicReference::reciprocal(&Mpc::with_val(precision, z.sqrt_ref()), precision)
                     })
                     .bounded(Bound::half_plus(26), Bound::half_plus(46))
-                    .subnormal(Bound::plus(0.75, 47))
+                    .subnormal(Bound::plus(0.75, 47.0))
                     .hard(AlgebraicHard::root_limits),
                 ),
             },
@@ -131,7 +131,7 @@ impl Function {
                 complex: Some(
                     complex!([z] => Numeric::cbrt(&z), |precision| AlgebraicReference::cube_root(z, precision))
                         .bounded(Bound::half_plus(22), Bound::half_plus(38))
-                        .subnormal(Bound::plus(0.75, 46))
+                        .subnormal(Bound::plus(0.75, 46.0))
                         .hard(AlgebraicHard::complex_cube_roots),
                 ),
             },
@@ -146,7 +146,7 @@ impl Function {
                 complex: Some(
                     complex!([z, w] => Numeric::hypot(&z, &w), |precision| AlgebraicReference::hypotenuse(z, w, precision))
                         .bounded(Bound::half_plus(25), Bound::half_plus(37))
-                        .subnormal(Bound::plus(0.75, 47))
+                        .subnormal(Bound::plus(0.75, 47.0))
                         .hard(AlgebraicHard::complex_hypotenuse),
                 ),
             },
@@ -179,7 +179,7 @@ impl Function {
                 complex: Some(
                     complex!([z] => Numeric::signum(&z), |precision| AlgebraicReference::direction(z, precision))
                         .bounded(Bound::half_plus(27), Bound::half_plus(47))
-                        .subnormal(Bound::plus(0.75, 48)),
+                        .subnormal(Bound::plus(0.75, 48.0)),
                 ),
             },
             exact!(floor, |x, precision| Float::with_val(precision, x.floor_ref())),

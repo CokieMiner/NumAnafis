@@ -10,6 +10,10 @@ use super::Fused;
 /// rounds that value to an integer, held in the low bits of the sum's word.
 pub const SHIFT: f64 = f64::from_bits(0x4338_0000_0000_0000);
 
+/// Base selectors shared between circular argument reduction and exponentials.
+pub const NATURAL_BASE: u8 = 0;
+pub const BINARY_BASE: u8 = 1;
+
 /// A native binary floating-point format.
 pub trait Binary:
     Fused

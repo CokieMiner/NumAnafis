@@ -426,33 +426,45 @@ fn euler_maclaurin<M: Multiplier, const CAP: usize>(
         reason = "n <= 84 converts exactly to f64"
     )]
     let nf = n as f64;
-    let inv_n = 1.0 / nf;
-    let inv_n2 = inv_n * inv_n;
+    let inv_n = M::double_reciprocal((nf, 0.0));
+    let inv_n2 = M::double_product_norm(inv_n, inv_n);
 
-    let [c1_hi, _] = Tables::ZETA_EM_C1;
-    let c1_n = c1_hi * inv_n;
-    let [mut t_re, mut t_im] =
-        M::complex_product([c1_n * x, c1_n * y], [np_re.0 + np_re.1, np_im.0 + np_im.1]);
+    let c1_n = M::double_product_norm(Tables::ZETA_EM_C1.into(), inv_n);
+    let [mut t_re, mut t_im] = M::double_complex_product(
+        [
+            M::double_product_norm(c1_n, (x, x_low)),
+            M::scale_double(y, c1_n),
+        ],
+        [np_re, np_im],
+    );
     let (mut em_re, mut em_im) = (t_re, t_im);
-    let y2 = y * y;
-    for (idx, &[rho, _]) in Tables::ZETA_EM_RATIOS.iter().take(m_terms - 1).enumerate() {
+    let y2 = M::two_product(y, y);
+    for (idx, &rho) in Tables::ZETA_EM_RATIOS.iter().take(m_terms - 1).enumerate() {
         #[expect(
             clippy::as_conversions,
             clippy::cast_precision_loss,
             reason = "2*idx + 1 <= 71 converts exactly to f64"
         )]
         let k0 = (2 * idx + 1) as f64;
-        let x0 = x + k0;
-        let x1 = x0 + 1.0;
-        let f_re = M::mul_add(x0, x1, -y2);
-        let f_im = y * (x0 + x1);
-        let scale = rho * inv_n2;
-        [t_re, t_im] = M::complex_product([t_re, t_im], [f_re * scale, f_im * scale]);
-        em_re += t_re;
-        em_im += t_im;
+        let x0_raw = x.two_sum(k0);
+        let x0 = (x0_raw.0, x0_raw.1 + x_low);
+        let x1_raw = x0.0.two_sum(1.0);
+        let x1 = (x1_raw.0, x1_raw.1 + x0.1);
+        let f_re = f64::double_difference(M::double_product_norm(x0, x1), y2);
+        let f_im = M::scale_double(y, f64::double_sum(x0, x1));
+        let scale = M::double_product_norm(rho.into(), inv_n2);
+        [t_re, t_im] = M::double_complex_product(
+            [t_re, t_im],
+            [
+                M::double_product_norm(f_re, scale),
+                M::double_product_norm(f_im, scale),
+            ],
+        );
+        em_re = f64::double_sum(em_re, t_re);
+        em_im = f64::double_sum(em_im, t_im);
     }
-    sum_re = f64::double_sum(sum_re, (em_re, 0.0));
-    sum_im = f64::double_sum(sum_im, (em_im, 0.0));
+    sum_re = f64::double_sum(sum_re, em_re);
+    sum_im = f64::double_sum(sum_im, em_im);
 
     let (gap_hi, gap_err) = x.two_sum(-1.0);
     let gap = gap_hi.two_sum(gap_err + x_low);

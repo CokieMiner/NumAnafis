@@ -72,9 +72,10 @@ as $z \to 0$.
 
 For $1 - z \in (2^{-5}, 2^{-1}]$, shifting `(1 - z).to_bits() - 1` by 47 bits
 and subtracting `UPPER_BASE` ($0\text{x}7\text{f}40$) selects one of 128 rows
-(32 per binade of $1 - z$) with center $c = 1 - 2^{b - 5}(1 + (2j + 1)/64)$ and
-exact step $h = (1 - c) - (1 - z)$, $|h| \le 2^{b - 11}$. Each row holds a
-degree-8 Chebyshev polynomial ($d = 8$).
+(32 per binade of $1 - z$): binade index $b \in \lbrace 0, 1, 2, 3\rbrace$ and
+subinterval $j \in \lbrace 0, \dots, 31\rbrace$, with center
+$c = 1 - 2^{b - 5}(1 + (2j + 1)/64)$ and exact step $h = (1 - c) - (1 - z)$,
+$|h| \le 2^{b - 11}$. Each row holds a degree-8 Chebyshev polynomial ($d = 8$).
 
 Using `arb_poly` Taylor shifts over 4 subintervals per row against 45-term
 exact Taylor expansions plus geometric tails, `arcsine.py` certifies:

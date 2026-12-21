@@ -34,7 +34,7 @@ $$
 
 ### Degree $n = 2$
 
-$H_{2}(x) = 4x^{2} - 2$. For $|x| \ge 2^{512}$, $4x^{2} \ge 2^{1026} > 2^{1024}$
+$H_{2}(x) = 4x^{2} - 2$. For $|x| \ge 2^{511}$, $4x^{2} \ge 2^{1024}$
 overflows to $+\infty$; for $|x| < 2^{-512}$, $4x^{2} < 2^{-1022} \ll 2$, so
 $\operatorname{RN_{53}}(4x^{2} - 2) = -2$. Otherwise `two_product(2|x|, 2|x|)`
 gives the exact double word $s + s_{l} = 4x^{2}$, and `two_sum(s, -2)` produces
@@ -52,7 +52,7 @@ $H_{3}(x)$ rounds identically to $-12x$ (including subnormals). Otherwise
 `two_product(|x|, |x|)` gives $x^{2}$ exactly, `two_sum(2 x_h, -3)` and
 `fast_two_sum` form $2x^{2} - 3$ as a double word accurate to $\le 3u^{2}$
 even near $x = \pm\sqrt{3/2}$ (where $2x_{h} - 3$ is exact by Sterbenz), and
-multiplying by $4x$ (in double-word on $[2^{-300}, 2^{300})$ or `Wide` outside)
+multiplying by $4x$ (in double-word on $[2^{-298}, 2^{300})$ or `Wide` outside)
 yields a relative error below $2^{-100}$ before final rounding.
 
 ### Degrees $n = 4, 5$
@@ -62,19 +62,19 @@ Early bounds $|x| \ge 2^{256}$ ($n = 4$) and $|x| \ge 2^{206}$ ($n = 5$) certify
 signed overflow; $|x| < 2^{-100}$ certifies $12$ and $120x$ respectively. On
 $[2^{-200}, 2^{200})$, double-word evaluation of the quadratic in $u = x^{2}$
 has residual error $\le 24u^{2}\max(|4u^{2}|, |c_{1}u|, |c_{0}|)$. The
-acceptance test $|q| > 2^{-36}\text{scale}$ keeps the relative error before
-final rounding below $24 \cdot 2^{36} u^{2} < 2^{-65}$; any point closer to an
+acceptance test $|q| > 2^{-30}\text{scale}$ keeps the relative error before
+final rounding below $24 \cdot 2^{30} u^{2} < 2^{-71}$; any point closer to an
 irrational root (or outside $[2^{-200}, 2^{200})$) delegates to 256-bit `Quad`
 (`hermite_cold.md`).
 
 ## Integer degrees $n \in [6, 512]$
 
 Parity $H_{n}(-x) = (-1)^{n}H_{n}(x)$ reduces to $y = |x| > 0$. For
-$y \ge 10^{60}$, $H_{6}(y) > (2y)^{6}(1 - 15/(4y^{2})) > 10^{361}$ overflows
-strictly for all $n \ge 6$. For $y < 2^{-300}$, `HermiteCold::integer_quad`
+$y \ge 10^{60}$, $H_{6}(y) > (2y)^{6}(1 - 15/(2y^{2})) > 10^{361}$ overflows
+strictly for all $n \ge 6$. For $y < 2^{-298}$, `HermiteCold::integer_quad`
 avoids subnormal loss in $2y$.
 
-On $[2^{-300}, 10^{60})$, the recurrence
+On $[2^{-298}, 10^{60})$, the recurrence
 $$
 H_{k + 1}(y) = 2y H_{k}(y) - 2k H_{k - 1}(y), \qquad H_{0} = 1,\quad H_{1} = 2y,
 $$

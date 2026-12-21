@@ -117,8 +117,9 @@ fn real_hermite(x: f64, nu: f64, precision: u32) -> Float {
             );
         }
         if nu > 2000.0 {
-            // Oscillatory envelope exceeds 10^3000; sign is unresolved.
-            return Float::with_val(precision, Special::Infinity);
+            // Inside the unresolved oscillatory overflow strip (envelope > 10^3000):
+            // contract requires NaN, not an arbitrary infinity sign.
+            return Float::with_val(precision, Special::Nan);
         }
     } else if nu > 0.0 && nu.trunc() != nu && x < -40.0 && (-x) >= 2.0 * nu.sqrt() {
         let pos = ((nu.floor() as u64) & 1) == 1;

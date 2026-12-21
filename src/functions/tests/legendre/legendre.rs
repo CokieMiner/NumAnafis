@@ -246,6 +246,9 @@ fn special_values_follow_the_legendre_contract() {
         (f64::from_bits(1), -1.0, 5.443_217_394_190_558e14, f64::NEG_INFINITY),
         (0.5, 100.5, -180.0, 0.0),
         (0.5, 1e200, -500.0, 0.0),
+        (-1.0, -(f64::from_bits(0x4340_0000_0000_0000) + 2.0), -f64::from_bits(0x4340_0000_0000_0000), 0.0),
+        (-1.0, -(f64::from_bits(0x4340_0000_0000_0000) + 2.0), -(f64::from_bits(0x4340_0000_0000_0000) + 2.0), f64::INFINITY),
+        (-1.0, -(f64::from_bits(0x4340_0000_0000_0000) + 4.0), -(f64::from_bits(0x4340_0000_0000_0000) + 4.0), f64::INFINITY),
     ] {
         let got = x.assoc_legendre(nu, mu);
         assert!(

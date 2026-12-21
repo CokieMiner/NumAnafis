@@ -162,10 +162,11 @@ factor component leaves no product component with a finite value. The kernel
 then returns the complex product (`product.md`, with C11 Annex G recovery)
 plus the addend, componentwise in IEEE arithmetic.
 
-With finite factors the products are finite. A component whose addend is
-infinite or NaN has that addend as its value, and the kernel returns it. The
-other component has finite operands; the window test fails, so it takes the
-exact path and keeps its bound.
+With finite factors the exact mathematical products $ac$, $bd$, $ad$, and $bc$
+are finite real numbers (as in IEEE 754-2019 `fusedMultiplyAdd`). A component
+whose addend is infinite or NaN has that addend as its exact value, and the
+kernel returns it. The other component has finite operands; the window test
+fails, so it takes the exact path and keeps its bound.
 
 ## Binary32
 

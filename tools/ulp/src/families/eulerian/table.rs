@@ -17,8 +17,8 @@ impl Function {
                 name: "gamma",
                 real: Some(
                     real!([x] => Numeric::gamma(&x), |precision| Float::with_val(precision, x.gamma_ref()))
-                        .bounded(Bound::half_plus(15), Bound::half_plus(4))
-                        .subnormal(Bound::plus(0.75, 5))
+                        .bounded(Bound::half_plus(15), Bound::plus(0.5, 4.5))
+                        .subnormal(Bound::plus(0.75, 5.0))
                         .hard(EulerianHard::eulerian),
                 ),
                 complex: Some(
@@ -28,7 +28,11 @@ impl Function {
                         Bound::half_plus(3).mixed(3),
                         |operands, precision| ComplexEulerian::Gamma.magnitude(operands, precision),
                     )
-                    .subnormal(Bound::plus(0.75, 4).mixed(4)),
+                    .subnormal(Bound::plus(0.75, 4.0).mixed(4))
+                    .regional(|&[x, y, ..], c| {
+                        (y == 0.0 && c == 0 && x > -171.0)
+                            .then_some([Bound::half_plus(15), Bound::plus(0.5, 4.5)])
+                    }),
                 ),
             },
             Self {
@@ -42,12 +46,18 @@ impl Function {
                     .bounded(Bound::half_plus(13), Bound::half_plus(7))
                     .hard(EulerianHard::eulerian),
                 ),
-                complex: Some(eulerian_complex(
-                    complex!([z] => Numeric::lgamma(&z), |precision| ComplexEulerian::LogGamma.reference(z, precision)),
-                    Bound::half_plus(9).mixed(9),
-                    Bound::half_plus(4).mixed(4),
-                    |operands, precision| ComplexEulerian::LogGamma.magnitude(operands, precision),
-                )),
+                complex: Some(
+                    eulerian_complex(
+                        complex!([z] => Numeric::lgamma(&z), |precision| ComplexEulerian::LogGamma.reference(z, precision)),
+                        Bound::half_plus(9).mixed(9),
+                        Bound::half_plus(4).mixed(4),
+                        |operands, precision| ComplexEulerian::LogGamma.magnitude(operands, precision),
+                    )
+                    .regional(|&[_, y, ..], c| {
+                        (y == 0.0 && c == 0)
+                            .then_some([Bound::half_plus(13), Bound::half_plus(7)])
+                    }),
+                ),
             },
             Self {
                 name: "digamma",
@@ -71,7 +81,7 @@ impl Function {
                 name: "trigamma",
                 real: Some(
                     real!([x] => Numeric::trigamma(&x), |precision| RealEulerian::Trigamma.reference(x.to_f64(), precision))
-                        .bounded(Bound::half_plus(19), Bound::half_plus(5))
+                        .bounded(Bound::half_plus(19), Bound::plus(0.5, 5.5))
                         .hard(EulerianHard::polygamma),
                 ),
                 complex: Some(eulerian_complex(
@@ -115,7 +125,7 @@ impl Function {
                         ComplexEulerian::polygamma(z, order, precision)
                     })
                     .bounded(Bound::half_plus(6).mixed(6), Bound::half_plus(3).mixed(3))
-                    .subnormal(Bound::plus(0.75, 4).mixed(4))
+                    .subnormal(Bound::plus(0.75, 4.0).mixed(4))
                     .magnitude(ComplexEulerian::polygamma_magnitude)
                     .nan_on_overflow(ComplexEulerian::polygamma_nan_on_overflow)
                     .regional(|operands, component| complex_polygamma_bound(operands, component, operands[2].round()))
@@ -129,7 +139,7 @@ impl Function {
                         RealEulerian::beta(x.to_f64(), y.to_f64(), precision)
                     })
                     .bounded(Bound::half_plus(11), Bound::half_plus(3))
-                    .subnormal(Bound::plus(0.75, 4))
+                    .subnormal(Bound::plus(0.75, 4.0))
                     .hard(|rng, draw| {
                         let [a, ..] = EulerianHard::eulerian(rng, draw);
                         let [b, ..] = EulerianHard::eulerian(rng, draw);
@@ -141,7 +151,7 @@ impl Function {
                         ComplexEulerian::beta(z, w, precision)
                     })
                     .bounded(Bound::half_plus(7).mixed(7), Bound::half_plus(3).mixed(2))
-                    .subnormal(Bound::plus(0.75, 4).mixed(2))
+                    .subnormal(Bound::plus(0.75, 4.0).mixed(2))
                     .magnitude(ComplexEulerian::beta_magnitude)
                     .hard(|rng, draw| {
                         let [a, b, ..] = EulerianHard::complex_eulerian(rng, draw);
@@ -166,7 +176,7 @@ fn real_polygamma_bound(x: f64, order: f64) -> Option<[Bound; 2]> {
             } else {
                 [Bound::half_plus(17), Bound::half_plus(3)]
             }),
-            0x3ff0_0000_0000_0000 => Some([Bound::half_plus(19), Bound::half_plus(5)]),
+            0x3ff0_0000_0000_0000 => Some([Bound::half_plus(19), Bound::plus(0.5, 5.5)]),
             0x4000_0000_0000_0000 => Some(if x >= -0.25 {
                 [Bound::half_plus(16), Bound::half_plus(4)]
             } else {

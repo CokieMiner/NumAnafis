@@ -35,8 +35,8 @@ pub use eulerian::{
     ComplexPolygammaFunction, DIGAMMA, Gamma, GammaFunction, Polygamma, PolygammaFunction,
 };
 pub use exponential::{
-    BINARY_BASE, ComplexExponential, ComplexExponentialMinusOne, ComplexPower, Exponential,
-    Exponentiation, FixedPower, NATURAL_BASE, Power,
+    ComplexExponential, ComplexExponentialMinusOne, ComplexPower, Exponential, Exponentiation,
+    FixedPower, Power,
 };
 pub use hermite::HermiteFunction;
 pub use hyperbolic::{
@@ -49,8 +49,8 @@ pub use logarithm::{
     ComplexBaseLogarithm, ComplexBearing, ComplexLogarithm, Logarithm, NATURAL_LOGARITHM, Reduction,
 };
 pub use shared::{
-    Accumulator, Binary, ComplexFused, ComplexProduct, ComplexQuotient, Dekker, Fused, Kernel,
-    Multiplier, Quad, Root, Rounding, SHIFT, Scaled, Wide,
+    Accumulator, BINARY_BASE, Binary, ComplexFused, ComplexProduct, ComplexQuotient, Dekker, Fused,
+    Kernel, Multiplier, NATURAL_BASE, Quad, Root, Rounding, SHIFT, Scaled, Wide,
 };
 pub use tables::Tables;
 pub use zeta::{ComplexZetaDerivFunction, ComplexZetaFunction, ZetaDerivFunction, ZetaFunction};

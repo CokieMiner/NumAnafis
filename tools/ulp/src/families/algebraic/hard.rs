@@ -67,7 +67,7 @@ impl AlgebraicHard {
             }
             2 => {
                 let mut component = || {
-                    if rng.next() % 8 == 0 {
+                    if rng.next().is_multiple_of(8) {
                         f64::from_bits(rng.next() >> 12)
                     } else {
                         rng.power_in(-1022, 1024)

@@ -161,7 +161,7 @@ impl CircularHard {
                 (rng.power_in(edge - 2, edge + 2), rng.power_in(-300, 300))
             }
             3 => {
-                let distance = if rng.next() % 4 == 0 {
+                let distance = if rng.next().is_multiple_of(4) {
                     0.0
                 } else {
                     rng.power_in(-60, -1)

@@ -19,8 +19,9 @@ float), `Complex` (`Complex<Real>`), and `Number` (a real or complex value).
 | `tools/` | `python3 -m tools audit` (organization, proofs, Markdown mathematics, API surfaces) and `python3 -m tools certify` (kernel certificates) |
 | `docs/` | `API.md` (public API), `BOUNDS.md` (proved bounds), and `PERF.md` (time per call) |
 
-The three crates are members of the AnaFisLibs workspace; only `num_anafis` is
-a default member (the other two build GMP, MPFR, and MPC on first use).
+The three crates are members of the AnaFisLibs workspace; of the three, only
+`num_anafis` is a default member (the other two build GMP, MPFR, and MPC on
+first use).
 
 ## Values
 

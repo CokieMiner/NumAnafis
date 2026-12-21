@@ -3,12 +3,71 @@
 //! near $z = 1$, Riemann-Siegel high-$|t|$, far-RHP/far-LHP extreme inputs,
 //! and binary32 against binary64.
 
+use proptest::prelude::*;
+
 use crate::types::Complex;
 
 use super::{
     ComplexZetaFunction, ZetaFunction,
-    support::{same32, same64, within},
+    support::{CASES, any32, any64, same32, same64, ulp32, within},
 };
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(CASES))]
+
+    /// Conjugation symmetry $\zeta(\bar z) = \overline{\zeta(z)}$ and exact
+    /// real-axis agreement with real `zeta` hold bit for bit in both formats.
+    #[test]
+    fn conjugation_and_real_axis_match(
+        re in -40.0_f64..60.0,
+        im in -100.0_f64..100.0,
+        axis in any64(),
+        axis32 in any32(),
+    ) {
+        let upper = Complex { re, im }.zeta();
+        let lower = Complex { re, im: -im }.zeta();
+        prop_assert!(same64(upper.re, lower.re) && same64(upper.im, -lower.im));
+
+        let real_val = axis.zeta();
+        let on_pos = Complex { re: axis, im: 0.0 }.zeta();
+        let on_neg = Complex { re: axis, im: -0.0 }.zeta();
+        if real_val.is_nan() {
+            prop_assert!(on_pos.re.is_nan() && on_pos.im.is_nan());
+            prop_assert!(on_neg.re.is_nan() && on_neg.im.is_nan());
+        } else {
+            prop_assert!(same64(on_pos.re, real_val) && same64(on_pos.im, 0.0));
+            prop_assert!(same64(on_neg.re, real_val) && same64(on_neg.im, -0.0));
+        }
+
+        let real32 = axis32.zeta();
+        let pos32 = Complex { re: axis32, im: 0.0_f32 }.zeta();
+        let neg32 = Complex { re: axis32, im: -0.0_f32 }.zeta();
+        if real32.is_nan() {
+            prop_assert!(pos32.re.is_nan() && pos32.im.is_nan());
+            prop_assert!(neg32.re.is_nan() && neg32.im.is_nan());
+        } else {
+            prop_assert!(same32(pos32.re, real32) && same32(pos32.im, 0.0));
+            prop_assert!(same32(neg32.re, real32) && same32(neg32.im, -0.0));
+        }
+    }
+
+    /// Binary32 complex `zeta` stays within its proved mixed bound of binary64
+    /// across the right half-plane.
+    #[test]
+    fn binary32_matches_binary64(re in 2.0_f32..24.0, im in -64.0_f32..64.0) {
+        let narrow = Complex { re, im }.zeta();
+        let wide = Complex { re: f64::from(re), im: f64::from(im) }.zeta();
+        let scale = wide.re.hypot(wide.im) + 2.0;
+        let allowance = ulp32(scale) / 256.0;
+        for (actual, reference) in [(narrow.re, wide.re), (narrow.im, wide.im)] {
+            prop_assert!(
+                (f64::from(actual) - reference).abs()
+                    <= 0.6_f64.mul_add(ulp32(reference), allowance),
+                "zeta({re} + {im}i): {narrow:?} vs {wide:?}"
+            );
+        }
+    }
+}
 
 /// Selected complex values $\zeta(x + iy)$ certified in Arb.
 const KNOWN: [(f64, f64, f64, f64); 6] = [

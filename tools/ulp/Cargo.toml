@@ -2,6 +2,7 @@
 name = "num_anafis_ulp"
 version = "0.0.0"
 edition = "2024"
+rust-version = "1.97.0"
 description = "ULP errors of num_anafis kernels against MPFR, MPC, and Arb references"
 license = "Apache-2.0"
 publish = false

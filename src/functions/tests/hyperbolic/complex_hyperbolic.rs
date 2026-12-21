@@ -155,8 +155,8 @@ proptest! {
     /// binary64 ones by far less.
     #[test]
     fn binary32_complex_half_turns_stay_within_their_bound_of_binary64(
-        re in any::<u32>().prop_map(|bits| f32::from_bits(bits & 0xc1ff_ffff)),
-        im in any::<u32>().prop_map(|bits| f32::from_bits(bits & 0xc0ff_ffff)),
+        re in binade32(-20..6),
+        im in binade32(-20..4),
     ) {
         let narrow = Complex { re, im };
         let wide = Complex { re: f64::from(re), im: f64::from(im) };

@@ -1,6 +1,6 @@
 //! The tables of the complex Riemann zeta kernels (`zeta/complex_zeta.rs`
 //! and `zeta/complex_zeta_rs.rs`), generated and certified by
-//! `zeta/complex_zeta.py`.
+//! `zeta/zeta/complex_zeta.py`.
 
 use super::Tables;
 

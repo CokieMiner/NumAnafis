@@ -1,6 +1,6 @@
 //! Double-word low corrections and contour constants for the complex
 //! Riemann zeta derivative kernels (`zeta/complex_zeta_deriv*.rs`),
-//! generated and certified by `zeta/complex_zeta_deriv.py`.
+//! generated and certified by `zeta/zeta_deriv/complex_zeta_deriv.py`.
 
 use super::Tables;
 

@@ -36,9 +36,9 @@ integer $k$, so $b^x = 2^m T e^{c r^\ast}$, $m = \lfloor k/128\rfloor$,
 $T = 2^{j/128}$, $j = k \bmod 128$.
 
 - **Nearest multiple.** For $b = e, 10$, `SHIFT` $= 1.5 \cdot 2^{52}$ turns
-  $\operatorname{RN}(x G + \text{SHIFT})$, $G = \operatorname{RN}(128 \ln 2/c)$ (`Dekker`
+  $\operatorname{RN}(x G + \text{SHIFT})$, $G = \operatorname{RN}(128 c / \ln 2)$ (`Dekker`
   rounds $xG$ first), into the integer $k$ nearest $xG$ (or its rounding),
-  read from the low bits of the word. With $|G - 128\ln 2/c| \le 2^{-45.4}$ and
+  read from the low bits of the word. With $|G - 128 c / \ln 2| \le 2^{-45.4}$ and
   the operand ranges below, $|128 x c/\ln 2 - k| \le 1/2 + 2^{-34}$. For $b = 2$,
   $\operatorname{RN}(x + 1.5 \cdot 2^{45})$ rounds $x$ to the nearest multiple $k/128$.
   In both cases $|k| < 2^{18}$ for every operand that reaches the

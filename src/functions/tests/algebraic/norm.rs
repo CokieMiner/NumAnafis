@@ -199,49 +199,83 @@ proptest! {
 
 #[test]
 fn special_values_follow_ieee_and_annex_g() {
-    for (left, right) in [
-        (f64::INFINITY, f64::NAN),
-        (f64::NAN, f64::NEG_INFINITY),
-        (-f64::INFINITY, 1.0),
-    ] {
-        assert_eq!(Hypotenuse::hypot(left, right), f64::INFINITY);
+    let hypot64 = [
+        (f64::INFINITY, f64::NAN, f64::INFINITY),
+        (f64::NAN, f64::NEG_INFINITY, f64::INFINITY),
+        (-f64::INFINITY, 1.0, f64::INFINITY),
+        (-0.0, -0.0, 0.0),
+        (-3.0, 0.0, 3.0),
+        (3.0, 4.0, 5.0),
+        (f64::MAX, f64::MAX, f64::INFINITY),
+        (f64::MAX, 1.0, f64::MAX),
+    ];
+    for (left, right, expected) in hypot64 {
+        assert_eq!(Hypotenuse::hypot(left, right).to_bits(), expected.to_bits());
     }
     assert!(Hypotenuse::hypot(f64::NAN, 1.0).is_nan());
-    assert_eq!(Hypotenuse::hypot(-0.0_f64, -0.0).to_bits(), 0);
-    assert_eq!(Hypotenuse::hypot(-3.0_f64, 0.0), 3.0);
-    assert_eq!(Hypotenuse::hypot(3.0_f64, 4.0), 5.0);
-    assert_eq!(Hypotenuse::hypot(f64::MAX, f64::MAX), f64::INFINITY);
-    assert_eq!(Hypotenuse::hypot(f64::MAX, 1.0), f64::MAX);
-    assert_eq!(Hypotenuse::hypot(f32::INFINITY, f32::NAN), f32::INFINITY);
+    let hypot32 = [
+        (f32::INFINITY, f32::NAN, f32::INFINITY),
+        (-0.0, -0.0, 0.0),
+        (f32::MAX, f32::MAX, f32::INFINITY),
+        (3.0, 4.0, 5.0),
+    ];
+    for (left, right, expected) in hypot32 {
+        assert_eq!(Hypotenuse::hypot(left, right).to_bits(), expected.to_bits());
+    }
     assert!(Hypotenuse::hypot(f32::NAN, 1.0).is_nan());
-    assert_eq!(Hypotenuse::hypot(-0.0_f32, -0.0).to_bits(), 0);
-    assert_eq!(Hypotenuse::hypot(f32::MAX, f32::MAX), f32::INFINITY);
-    assert_eq!(Hypotenuse::hypot(3.0_f32, 4.0), 5.0);
 
-    let root = |re: f64, im: f64| ComplexNorm::sqrt(Complex { re, im });
     let bits = |value: Complex<f64>| (value.re.to_bits(), value.im.to_bits());
-    let pair = |re: f64, im: f64| (re.to_bits(), im.to_bits());
-    assert_eq!(bits(root(-4.0, 0.0)), pair(0.0, 2.0));
-    assert_eq!(bits(root(-4.0, -0.0)), pair(0.0, -2.0));
-    assert_eq!(bits(root(3.0, 4.0)), pair(2.0, 1.0));
-    assert_eq!(bits(root(0.0, -0.0)), pair(0.0, -0.0));
-    assert_eq!(bits(root(-0.0, 0.0)), pair(0.0, 0.0));
-    assert_eq!(
-        bits(root(f64::NAN, f64::INFINITY)),
-        pair(f64::INFINITY, f64::INFINITY)
+    let sqrt_cases = [
+        (-4.0, 0.0, 0.0, 2.0),
+        (-4.0, -0.0, 0.0, -2.0),
+        (3.0, 4.0, 2.0, 1.0),
+        (0.0, -0.0, 0.0, -0.0),
+        (-0.0, 0.0, 0.0, 0.0),
+        (f64::NAN, f64::INFINITY, f64::INFINITY, f64::INFINITY),
+        (f64::NEG_INFINITY, 1.0, 0.0, f64::INFINITY),
+        (f64::INFINITY, -1.0, f64::INFINITY, -0.0),
+    ];
+    for (re, im, exp_re, exp_im) in sqrt_cases {
+        assert_eq!(
+            bits(ComplexNorm::sqrt(Complex { re, im })),
+            (exp_re.to_bits(), exp_im.to_bits())
+        );
+    }
+    let root = ComplexNorm::sqrt(Complex { re: 1.0, im: f64::NAN });
+    assert!(root.re.is_nan() && root.im.is_nan());
+    let root_nan_re = ComplexNorm::sqrt(Complex { re: f64::NAN, im: 1.0 });
+    assert!(root_nan_re.re.is_nan() && root_nan_re.im.is_nan());
+
+    let recip_cases: [(f64, f64, f64, f64); 2] =
+        [(4.0, 0.0, 0.5, -0.0), (-4.0, 0.0, 0.0, -0.5)];
+    for (re, im, exp_re, exp_im) in recip_cases {
+        assert_eq!(
+            bits(ComplexNorm::rsqrt(Complex { re, im })),
+            (exp_re.to_bits(), exp_im.to_bits())
+        );
+    }
+    assert!(
+        ComplexNorm::rsqrt(Complex {
+            re: 0.0_f64,
+            im: 0.0_f64,
+        })
+        .re
+        .is_infinite()
     );
-    assert_eq!(bits(root(f64::NEG_INFINITY, 1.0)), pair(0.0, f64::INFINITY));
-    assert_eq!(bits(root(f64::INFINITY, -1.0)), pair(f64::INFINITY, -0.0));
-    assert!(root(1.0, f64::NAN).re.is_nan() && root(f64::NAN, 1.0).im.is_nan());
-    let reciprocal = |re: f64, im: f64| ComplexNorm::rsqrt(Complex { re, im });
-    assert_eq!(bits(reciprocal(4.0, 0.0)), pair(0.5, -0.0));
-    assert_eq!(bits(reciprocal(-4.0, 0.0)), pair(0.0, -0.5));
-    assert!(reciprocal(0.0, 0.0).re.is_infinite());
-    let direction = |re: f64, im: f64| ComplexNorm::signum(Complex { re, im });
-    assert_eq!(bits(direction(-0.0, 0.0)), pair(-0.0, 0.0));
-    assert_eq!(bits(direction(-3.0, 4.0)), pair(-0.6, 0.8));
-    assert_eq!(bits(direction(f64::INFINITY, -2.0)), pair(1.0, -0.0));
-    assert!(direction(f64::NAN, 1.0).re.is_nan());
+
+    let signum_cases: [(f64, f64, f64, f64); 3] = [
+        (-0.0, 0.0, -0.0, 0.0),
+        (-3.0, 4.0, -0.6, 0.8),
+        (f64::INFINITY, -2.0, 1.0, -0.0),
+    ];
+    for (re, im, exp_re, exp_im) in signum_cases {
+        assert_eq!(
+            bits(ComplexNorm::signum(Complex { re, im })),
+            (exp_re.to_bits(), exp_im.to_bits())
+        );
+    }
+    assert!(ComplexNorm::signum(Complex { re: f64::NAN, im: 1.0 }).re.is_nan());
+
     let narrow = ComplexNorm::sqrt(Complex {
         re: -4.0_f32,
         im: -0.0,

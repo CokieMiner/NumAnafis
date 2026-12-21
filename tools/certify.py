@@ -72,8 +72,14 @@ def main(argv: list[str] | None = None) -> int:
 
     failed = 0
     if args.write:
-        # In order: a later generator reads the constants of an earlier one.
-        for key in GENERATORS:
+        # Preserve dependency order while restricting rewrites to the selection.
+        selected_set = set(selected)
+        to_write = [key for key in GENERATORS if key in selected_set]
+        if args.names and not to_write:
+            raise ValueError(
+                "no generator matches selection; generators: " + ", ".join(GENERATORS)
+            )
+        for key in to_write:
             _, passed, _, output = run(key, "--write")
             print(output.rstrip())
             if not passed:

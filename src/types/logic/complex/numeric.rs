@@ -175,6 +175,13 @@ impl Numeric for Complex {
                 }
             };
         }
+        if self.re.is_float() || self.im.is_float() {
+            return native(
+                self,
+                Numeric::sqrt(&self.float_components()),
+                Parity::General,
+            );
+        }
         half_angle_sqrt(self).unwrap_or_else(|| {
             native(
                 self,
@@ -339,7 +346,7 @@ impl Numeric for Complex {
 
     /// A rational neighbour of -1 keeps its exact distance to the pole.
     fn ln_1p(&self) -> Self {
-        if matches!(self.re, Real::Rational(_)) && Real::Float(self.re.float_value()).is_neg_one() {
+        if self.re.is_rational() && Real::Float(self.re.float_value()).is_neg_one() {
             return (self + &Self::one()).ln();
         }
         real_axis(self, Numeric::ln_1p).unwrap_or_else(|| {
@@ -355,9 +362,55 @@ impl Numeric for Complex {
         hypot, log, atan2, beta, bessel_j, bessel_y, bessel_i, bessel_k, hermite
     );
 
-    analytic!(Odd: sin, tan, cot, csc, sin_pi, atan, acot, acsc, sinh, tanh, coth, csch);
-    analytic!(Odd: asinh, atanh, acoth, acsch, erf, erfi, dawson);
+    analytic!(Odd: sin, tan, cot, csc, sin_pi, atan, acot, sinh, tanh, coth, csch);
+    analytic!(Odd: asinh, acsch, erf, erfi, dawson);
     analytic!(Even: cos, sec, cos_pi, sinc, cosh, sech);
+
+    fn atanh(&self) -> Self {
+        real_axis(self, Numeric::atanh)
+            .or_else(|| hyperbolic_pole_neighbour::<false>(self))
+            .unwrap_or_else(|| {
+                native(self, Numeric::atanh(&self.float_components()), Parity::Odd)
+            })
+    }
+
+    fn acoth(&self) -> Self {
+        real_axis(self, Numeric::acoth)
+            .or_else(|| hyperbolic_pole_neighbour::<true>(self))
+            .unwrap_or_else(|| {
+                native(self, Numeric::acoth(&self.float_components()), Parity::Odd)
+            })
+    }
+
+    fn acsc(&self) -> Self {
+        real_axis(self, Numeric::acsc)
+            .or_else(|| branch_neighbour(self, BranchKind::Acsc))
+            .unwrap_or_else(|| native(self, Numeric::acsc(&self.float_components()), Parity::Odd))
+    }
+
+    fn asec(&self) -> Self {
+        real_axis(self, Numeric::asec)
+            .or_else(|| branch_neighbour(self, BranchKind::Asec))
+            .unwrap_or_else(|| {
+                native(
+                    self,
+                    Numeric::asec(&self.float_components()),
+                    Parity::General,
+                )
+            })
+    }
+
+    fn asech(&self) -> Self {
+        real_axis(self, Numeric::asech)
+            .or_else(|| branch_neighbour(self, BranchKind::Asech))
+            .unwrap_or_else(|| {
+                native(
+                    self,
+                    Numeric::asech(&self.float_components()),
+                    Parity::General,
+                )
+            })
+    }
 
     fn sin_cos(&self) -> (Self, Self) {
         if matches!(self.im, Real::Int(0)) {
@@ -403,13 +456,13 @@ impl Numeric for Complex {
 
     fn asin(&self) -> Self {
         real_axis(self, Numeric::asin)
-            .or_else(|| branch_neighbour::<false>(self))
+            .or_else(|| branch_neighbour(self, BranchKind::Asin))
             .unwrap_or_else(|| native(self, Numeric::asin(&self.float_components()), Parity::Odd))
     }
 
     fn acos(&self) -> Self {
         real_axis(self, Numeric::acos)
-            .or_else(|| branch_neighbour::<true>(self))
+            .or_else(|| branch_neighbour(self, BranchKind::Acos))
             .unwrap_or_else(|| {
                 native(
                     self,
@@ -419,14 +472,16 @@ impl Numeric for Complex {
             })
     }
 
-    analytic!(General: asec, asech, erfc, erfcx, faddeeva);
+    analytic!(General: erfc, erfcx, faddeeva);
     analytic!(General: gamma, lgamma, digamma, trigamma, tetragamma, zeta);
     analytic!(General: elliptic_k, elliptic_e);
 
     /// On `[-1, 1]` of the real axis `acosh(x) = i acos(x)`, and below `-1`
     /// `acosh(x) = acosh(-x) + i pi`; both keep the exact real argument.
     fn acosh(&self) -> Self {
-        if let Some(value) = real_axis(self, Numeric::acosh) {
+        if let Some(value) = real_axis(self, Numeric::acosh)
+            .or_else(|| branch_neighbour(self, BranchKind::Acosh))
+        {
             return value;
         }
         if matches!(self.im, Real::Int(0)) && !self.re.is_nan() {
@@ -563,8 +618,11 @@ fn native(value: &Complex, result: Complex<FloatType>, parity: Parity) -> Comple
 /// Returns `None` when an exact step exceeds the backend capacity.
 fn half_angle_sqrt(value: &Complex) -> Option<Complex> {
     let radius = value.modulus();
+    if !radius.is_exact() {
+        return None;
+    }
     let two = Real::from_int(2);
-    if value.re.is_negative() {
+    let (real, imaginary) = if value.re.is_negative() {
         let magnitude = radius.checked_sub(&value.re)?.checked_div(&two)?.sqrt();
         let imaginary = if value.im.is_negative() {
             magnitude.checked_neg()?
@@ -572,60 +630,139 @@ fn half_angle_sqrt(value: &Complex) -> Option<Complex> {
             magnitude
         };
         let real = value.im.checked_div(&two.checked_mul(&imaginary)?)?;
-        Some(Complex {
-            re: real,
-            im: imaginary,
-        })
+        (real, imaginary)
     } else {
         let real = radius.checked_add(&value.re)?.checked_div(&two)?.sqrt();
         let imaginary = value.im.checked_div(&two.checked_mul(&real)?)?;
-        Some(Complex {
-            re: real,
-            im: imaginary,
-        })
-    }
+        (real, imaginary)
+    };
+    (real.is_exact() && imaginary.is_exact()).then_some(Complex {
+        re: real,
+        im: imaginary,
+    })
 }
 
-/// `asin` (or `acos` when `COSINE`) at a rational real part whose binary64
-/// projection is `±1` and a zero imaginary part: the exact distance to the
-/// branch point sets the result, which the projection would lose.
-fn branch_neighbour<const COSINE: bool>(value: &Complex) -> Option<Complex> {
+/// Inverse circular/hyperbolic function with branch points at `±1`.
+#[derive(Clone, Copy)]
+enum BranchKind {
+    Asin,
+    Acos,
+    Acsc,
+    Asec,
+    Acosh,
+    Asech,
+}
+
+/// `atanh` (or `acoth` when `COTANGENT`) at a rational real part projecting to
+/// `±1` and `|im| <= 1`: evaluates the exact algebraic identity
+/// `0.5 * (ln num - ln den)` using the exact shifts `1 ± re`.
+fn hyperbolic_pole_neighbour<const COTANGENT: bool>(value: &Complex) -> Option<Complex> {
     let native_real = value.re.float_value();
-    if !matches!(value.re, Real::Rational(_))
+    if !value.re.is_rational() || !Real::Float(native_real).abs().is_one() {
+        return None;
+    }
+    let im = value.im.float_value();
+    if !im.is_finite() || Numeric::abs(&im) > FloatMath::from_int(&1) {
+        return None;
+    }
+    let one = Real::one();
+    let (num, den) = if COTANGENT {
+        (
+            Complex {
+                re: (&value.re + &one).float_value(),
+                im,
+            },
+            Complex {
+                re: (&value.re - &one).float_value(),
+                im,
+            },
+        )
+    } else {
+        (
+            Complex {
+                re: (&one + &value.re).float_value(),
+                im,
+            },
+            Complex {
+                re: (&one - &value.re).float_value(),
+                im: FloatMath::neg(&im),
+            },
+        )
+    };
+    let ln_num = Numeric::ln(&num);
+    let ln_den = Numeric::ln(&den);
+    let half = FloatMath::div(&FloatMath::from_int(&1), &FloatMath::from_int(&2));
+    let re = FloatMath::mul(&half, &FloatMath::sub(&ln_num.re, &ln_den.re));
+    let im_mag = Numeric::abs(&FloatMath::mul(
+        &half,
+        &FloatMath::sub(&ln_num.im, &ln_den.im),
+    ));
+    let im_negative = FloatMath::is_sign_negative(&im) != COTANGENT;
+    let im_out = if im_negative {
+        FloatMath::neg(&im_mag)
+    } else {
+        im_mag
+    };
+    Some(Complex::from_native_components(
+        Complex { re, im: im_out },
+        [false, !value.im.is_float()],
+    ))
+}
+
+/// Inverse circular and hyperbolic branch-point neighbours at a rational real
+/// part projecting to `±1` and a zero imaginary part: evaluates the exact
+/// identity through `unit_root`, matching the signed-zero conventions of the
+/// native kernels.
+fn branch_neighbour(value: &Complex, kind: BranchKind) -> Option<Complex> {
+    let native_real = value.re.float_value();
+    if !value.re.is_rational()
         || !Real::Float(native_real).abs().is_one()
         || !value.im.is_zero()
     {
         return None;
     }
+    let reciprocal = matches!(
+        kind,
+        BranchKind::Acsc | BranchKind::Asec | BranchKind::Asech
+    );
+    let sine = matches!(kind, BranchKind::Asin | BranchKind::Acsc);
+    let area = matches!(kind, BranchKind::Acosh | BranchKind::Asech);
+    let negate_im = matches!(
+        kind,
+        BranchKind::Acos | BranchKind::Acsc | BranchKind::Asech
+    );
     let native_imaginary = value.im.float_value();
-    let outside = value.re > Real::one() || value.re < Real::neg_one();
+    let on_cut = (value.re > Real::one() || value.re < Real::neg_one()) != reciprocal;
     let root = value.re.unit_root();
     let below = FloatMath::is_sign_negative(&native_real);
     let quarter_turn = FloatMath::div(&FloatMath::pi(), &FloatMath::from_int(&2));
-    let angle = match (outside, COSINE) {
-        (true, true) if below => FloatMath::pi(),
-        (true, true) => FloatMath::from_int(&0),
-        (true, false) if below => FloatMath::neg(&quarter_turn),
-        (true, false) => quarter_turn,
-        (false, true) => Numeric::atan2(&root, &native_real),
-        (false, false) => Numeric::atan2(&native_real, &root),
+    let angle = match (on_cut, sine) {
+        (true, false) if below => FloatMath::pi(),
+        (true, false) => FloatMath::from_int(&0),
+        (true, true) if below => FloatMath::neg(&quarter_turn),
+        (true, true) => quarter_turn,
+        (false, false) => Numeric::atan2(&root, &native_real),
+        (false, true) => Numeric::atan2(&native_real, &root),
     };
-    // The height has the sign of the imaginary zero, and acos negates it.
-    let height = if outside {
+    let logarithm = if on_cut {
         Numeric::asinh(&root)
     } else {
-        Numeric::abs(&native_imaginary)
+        FloatMath::from_int(&0)
     };
-    let negative = FloatMath::is_sign_negative(&native_imaginary) != COSINE;
+    let negative = FloatMath::is_sign_negative(&native_imaginary) != negate_im;
+    let (re, im_mag) = if area {
+        (logarithm, angle)
+    } else {
+        (angle, logarithm)
+    };
+    let im = if negative {
+        FloatMath::neg(&im_mag)
+    } else {
+        im_mag
+    };
+    let exact_zero = !value.im.is_float();
     Some(Complex::from_native_components(
-        Complex {
-            re: angle,
-            im: if negative {
-                FloatMath::neg(&height)
-            } else {
-                height
-            },
-        },
-        [false, !value.im.is_float()],
+        Complex { re, im },
+        [area && exact_zero, exact_zero],
     ))
 }

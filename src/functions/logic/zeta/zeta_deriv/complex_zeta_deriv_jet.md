@@ -127,9 +127,10 @@ into $z_{k}$) across two regimes:
   the mixed allowance), delegating strongly cancelling operands to
   `ComplexZetaDeriv::cauchy`.
 - **`lhp_jet` ($x < -1/2$, $y > 0$, $1 \le n \le 600$):** Accepting only when
-  $\operatorname{exponent}(G_{\text{comb}}^{\text{aug}}) \le \operatorname{exponent}(|h_{\text{comb}}|) + 6$
-  ($6 = 68 - 62$, limited by $\delta_{1} \le 2^{-68}$) guarantees $\ge 62$
-  accurate bits before multiplying by $H_{-}(z) \cdot n! \cdot 2^{\text{shift} \cdot n}$.
+  $\operatorname{exponent}(G_{\text{comb}}^{\text{aug}}) \le \operatorname{exponent}(|h_{\text{comb}}|) + 26$
+  ($26 = 88 - 62$, with $\delta_{1} \le 2^{-92}$ and $\delta_{k}^{z} \le 2^{-88}$)
+  guarantees $\ge 62$ accurate bits before multiplying by
+  $H_{-}(z) \cdot n! \cdot 2^{\text{shift} \cdot n}$.
 - **Overflow classification:** When either component overflows, any component
   more than
   $45 + \max(0, \operatorname{exponent}(G_{\text{comb}}) - \operatorname{exponent}(|h_{\text{comb}}|))$

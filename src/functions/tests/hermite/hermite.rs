@@ -168,6 +168,8 @@ fn special_values_follow_the_hermite_contract() {
         (-0.0, 5.0, -0.0),
         (f64::INFINITY, 2.5, f64::INFINITY),
         (f64::INFINITY, -2.5, 0.0),
+        (f64::from_bits(0x5fe0_0000_0000_0000), 2.0, f64::INFINITY),
+        (-f64::from_bits(0x5fe0_0000_0000_0000), 2.0, f64::INFINITY),
         (f64::NEG_INFINITY, 2.0, f64::INFINITY),
         (f64::NEG_INFINITY, 3.0, f64::NEG_INFINITY),
         (f64::NEG_INFINITY, -0.5, f64::INFINITY),

@@ -9,6 +9,29 @@ use super::{
     support::{CASES, any32, same32, same64, within, within32},
 };
 
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(CASES))]
+
+    #[test]
+    fn binary32_matches_binary64(x in any32()) {
+        let actual = x.zeta();
+        let wide = f64::from(x).zeta();
+        if wide.is_nan() {
+            prop_assert!(actual.is_nan());
+        } else if wide.is_infinite() || wide == 0.0 || wide.abs() >= f64::from(f32::MAX) {
+            #[expect(
+                clippy::as_conversions,
+                clippy::cast_possible_truncation,
+                reason = "Checking exact sign of zero or overflow in binary32"
+            )]
+            let reference = wide as f32;
+            prop_assert!(same32(actual, reference), "x={x}, actual={actual}, ref={reference}");
+        } else {
+            prop_assert!(within32(actual, wide, 1.0), "x={x}, actual={actual}, wide={wide}");
+        }
+    }
+}
+
 /// Known values $\zeta(x)$ for selected points (Arb): `(x, expected)`.
 const KNOWN: [(f64, f64); 14] = [
     (-13.0, -1.0 / 12.0),
@@ -97,28 +120,5 @@ fn known_values() {
             within(actual, expected, 1.0),
             "zeta({x}): actual={actual:e}, expected={expected:e}"
         );
-    }
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(CASES))]
-
-    #[test]
-    fn binary32_matches_binary64(x in any32()) {
-        let actual = x.zeta();
-        let wide = f64::from(x).zeta();
-        if wide.is_nan() {
-            prop_assert!(actual.is_nan());
-        } else if wide.is_infinite() || wide == 0.0 || wide.abs() >= f64::from(f32::MAX) {
-            #[expect(
-                clippy::as_conversions,
-                clippy::cast_possible_truncation,
-                reason = "Checking exact sign of zero or overflow in binary32"
-            )]
-            let reference = wide as f32;
-            prop_assert!(same32(actual, reference), "x={x}, actual={actual}, ref={reference}");
-        } else {
-            prop_assert!(within32(actual, wide, 1.0), "x={x}, actual={actual}, wide={wide}");
-        }
     }
 }

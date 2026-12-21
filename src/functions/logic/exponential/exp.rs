@@ -12,16 +12,14 @@
 //! proofs are in `exp.md`, and `exp.py` certifies the table, the constants,
 //! and the polynomials.
 
-use super::{Binary, Dekker, Kernel, Multiplier, Rounding, SHIFT, Tables, Wide};
+use super::{BINARY_BASE, Binary, Dekker, Kernel, Multiplier, NATURAL_BASE, Rounding, SHIFT, Tables, Wide};
 
 /// $1.5 \cdot 2^{45}$ and $1.5 \cdot 2^{47}$: rounding to multiples of $2^{-7}$
 /// and $2^{-5}$.
 const SHIFT128: f64 = f64::from_bits(0x42c8_0000_0000_0000);
 const SHIFT32: f64 = f64::from_bits(0x42e8_0000_0000_0000);
 
-/// The function an exponential kernel evaluates.
-pub const NATURAL_BASE: u8 = 0;
-pub const BINARY_BASE: u8 = 1;
+/// Exponential bases local to `exp.rs` (`NATURAL_BASE` and `BINARY_BASE` live in `shared`).
 pub const DECIMAL_BASE: u8 = 2;
 pub const MINUS_ONE_BASE: u8 = 3;
 

@@ -281,98 +281,121 @@ fn exact_powers_project_to_floats_when_capacity_is_exceeded() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "One table covers the scalar Numeric contracts"
+)]
 fn component_step_selection_and_remainder_methods_cover_all_scalar_types() {
     use crate::{Complex as ComplexType, Numeric};
 
-    // Primitive f64 / f32 contracts.
-    assert_eq!(Numeric::re(&-3.5_f64), -3.5);
-    assert_eq!(Numeric::im(&-3.5_f64), 0.0);
-    assert_eq!(Numeric::conj(&-3.5_f64), -3.5);
-    assert_eq!(Numeric::heaviside(&-2.0_f64), 0.0);
-    assert_eq!(Numeric::heaviside(&0.0_f64), 0.5);
-    assert_eq!(Numeric::heaviside(&-0.0_f64), 0.5);
-    assert_eq!(Numeric::heaviside(&2.0_f64), 1.0);
+    let f64_unary = [
+        (Numeric::re(&-3.5_f64), -3.5),
+        (Numeric::im(&-3.5_f64), 0.0),
+        (Numeric::conj(&-3.5_f64), -3.5),
+        (Numeric::heaviside(&-2.0_f64), 0.0),
+        (Numeric::heaviside(&0.0_f64), 0.5),
+        (Numeric::heaviside(&-0.0_f64), 0.5),
+        (Numeric::heaviside(&2.0_f64), 1.0),
+    ];
+    for (got, expected) in f64_unary {
+        assert_eq!(got, expected);
+    }
     assert!(Numeric::heaviside(&f64::NAN).is_nan());
     assert_eq!(Numeric::heaviside(&0.0_f32), 0.5_f32);
 
-    assert_eq!(Numeric::max(&-2.0_f64, &3.0_f64), 3.0);
-    assert_eq!(Numeric::min(&-2.0_f64, &3.0_f64), -2.0);
-    assert!(Numeric::max(&f64::NAN, &1.0_f64).is_nan());
-    assert!(Numeric::min(&1.0_f64, &f64::NAN).is_nan());
-    assert_eq!(
-        Numeric::max(&-0.0_f64, &0.0_f64).to_bits(),
-        0.0_f64.to_bits()
-    );
-    assert_eq!(
-        Numeric::min(&0.0_f64, &-0.0_f64).to_bits(),
-        (-0.0_f64).to_bits()
-    );
-    assert_eq!(Numeric::clamp(&5.0_f64, &0.0_f64, &2.0_f64), 2.0);
-    assert_eq!(Numeric::clamp(&-3.0_f64, &0.0_f64, &2.0_f64), 0.0);
-    assert_eq!(Numeric::clamp(&1.5_f64, &0.0_f64, &2.0_f64), 1.5);
-    assert!(Numeric::clamp(&f64::NAN, &0.0_f64, &1.0_f64).is_nan());
-
-    assert_eq!(Numeric::modulo(&7.0_f64, &3.0_f64), 1.0);
-    assert_eq!(Numeric::modulo(&-7.0_f64, &3.0_f64), 2.0);
-    assert_eq!(Numeric::modulo(&7.0_f64, &-3.0_f64), -2.0);
-    assert_eq!(Numeric::modulo(&-7.0_f64, &-3.0_f64), -1.0);
-    assert_eq!(Numeric::modulo(&6.0_f64, &3.0_f64), 0.0);
-    assert!(Numeric::modulo(&7.0_f64, &0.0_f64).is_nan());
-
-    assert_eq!(Numeric::rem(&7.0_f64, &3.0_f64), 1.0);
-    assert_eq!(Numeric::rem(&-7.0_f64, &3.0_f64), -1.0);
-    assert_eq!(Numeric::rem(&7.0_f64, &-3.0_f64), 1.0);
-    assert_eq!(Numeric::rem(&-7.0_f64, &-3.0_f64), -1.0);
-    assert!(Numeric::rem(&7.0_f64, &0.0_f64).is_nan());
+    let f64_binary: [(f64, f64); 16] = [
+        (Numeric::max(&-2.0_f64, &3.0_f64), 3.0),
+        (Numeric::min(&-2.0_f64, &3.0_f64), -2.0),
+        (Numeric::max(&-0.0_f64, &0.0_f64), 0.0),
+        (Numeric::min(&0.0_f64, &-0.0_f64), -0.0),
+        (Numeric::clamp(&5.0_f64, &0.0_f64, &2.0_f64), 2.0),
+        (Numeric::clamp(&-3.0_f64, &0.0_f64, &2.0_f64), 0.0),
+        (Numeric::clamp(&1.5_f64, &0.0_f64, &2.0_f64), 1.5),
+        (Numeric::modulo(&7.0_f64, &3.0_f64), 1.0),
+        (Numeric::modulo(&-7.0_f64, &3.0_f64), 2.0),
+        (Numeric::modulo(&7.0_f64, &-3.0_f64), -2.0),
+        (Numeric::modulo(&-7.0_f64, &-3.0_f64), -1.0),
+        (Numeric::modulo(&6.0_f64, &3.0_f64), 0.0),
+        (Numeric::rem(&7.0_f64, &3.0_f64), 1.0),
+        (Numeric::rem(&-7.0_f64, &3.0_f64), -1.0),
+        (Numeric::rem(&7.0_f64, &-3.0_f64), 1.0),
+        (Numeric::rem(&-7.0_f64, &-3.0_f64), -1.0),
+    ];
+    for (got, expected) in f64_binary {
+        assert_eq!(got.to_bits(), expected.to_bits());
+    }
+    let f64_nans = [
+        Numeric::max(&f64::NAN, &1.0_f64),
+        Numeric::min(&1.0_f64, &f64::NAN),
+        Numeric::clamp(&f64::NAN, &0.0_f64, &1.0_f64),
+        Numeric::modulo(&7.0_f64, &0.0_f64),
+        Numeric::rem(&7.0_f64, &0.0_f64),
+    ];
+    for value in f64_nans {
+        assert!(value.is_nan());
+    }
 
     // Complex<f64> contracts.
     let z = ComplexType::new(3.0_f64, -4.0_f64);
-    assert_eq!(Numeric::re(&z), ComplexType::new(3.0, 0.0));
-    assert_eq!(Numeric::im(&z), ComplexType::new(-4.0, 0.0));
-    assert_eq!(Numeric::conj(&z), ComplexType::new(3.0, 4.0));
-    assert!(Numeric::heaviside(&z).re.is_nan());
-    assert!(Numeric::max(&z, &ComplexType::new(1.0, 0.0)).re.is_nan());
-    assert!(Numeric::min(&z, &ComplexType::new(1.0, 0.0)).re.is_nan());
-    assert!(
-        Numeric::clamp(&z, &ComplexType::new(0.0, 0.0), &ComplexType::new(1.0, 0.0))
-            .re
-            .is_nan()
-    );
-    assert!(Numeric::modulo(&z, &ComplexType::new(2.0, 0.0)).re.is_nan());
-    assert!(Numeric::rem(&z, &ComplexType::new(2.0, 0.0)).re.is_nan());
-    let real_axis = ComplexType::new(-7.0_f64, 0.0_f64);
-    assert_eq!(
-        Numeric::modulo(&real_axis, &ComplexType::new(3.0, 0.0)),
-        ComplexType::new(2.0, 0.0)
-    );
-    assert_eq!(
-        Numeric::heaviside(&ComplexType::new(0.0_f64, 0.0_f64)),
-        ComplexType::new(0.5, 0.0)
-    );
+    let complex_values = [
+        (Numeric::re(&z), ComplexType::new(3.0, 0.0)),
+        (Numeric::im(&z), ComplexType::new(-4.0, 0.0)),
+        (Numeric::conj(&z), ComplexType::new(3.0, 4.0)),
+        (
+            Numeric::modulo(&ComplexType::new(-7.0_f64, 0.0), &ComplexType::new(3.0, 0.0)),
+            ComplexType::new(2.0, 0.0),
+        ),
+        (
+            Numeric::heaviside(&ComplexType::new(0.0_f64, 0.0)),
+            ComplexType::new(0.5, 0.0),
+        ),
+    ];
+    for (got, expected) in complex_values {
+        assert_eq!(got, expected);
+    }
+    let complex_nans = [
+        Numeric::heaviside(&z),
+        Numeric::max(&z, &ComplexType::new(1.0, 0.0)),
+        Numeric::min(&z, &ComplexType::new(1.0, 0.0)),
+        Numeric::clamp(&z, &ComplexType::new(0.0, 0.0), &ComplexType::new(1.0, 0.0)),
+        Numeric::modulo(&z, &ComplexType::new(2.0, 0.0)),
+        Numeric::rem(&z, &ComplexType::new(2.0, 0.0)),
+    ];
+    for value in complex_nans {
+        assert!(value.re.is_nan());
+    }
 
     // Exact Real and Number contracts.
-    assert_eq!(n(0).heaviside(), r(1, 2));
+    let number_values = [
+        (n(0).heaviside(), r(1, 2)),
+        (n(-5).heaviside(), n(0)),
+        (r(2, 5).heaviside(), n(1)),
+        (c(3, -4).re(), n(3)),
+        (c(3, -4).im(), n(-4)),
+        (c(3, -4).conj(), c(3, 4)),
+        (r(1, 2).max(&r(2, 3)), r(2, 3)),
+        (r(1, 2).min(&r(2, 3)), r(1, 2)),
+        (r(3, 2).clamp(&n(0), &n(1)), n(1)),
+        (n(-7).modulo(&n(3)), n(2)),
+        (r(5, 2).modulo(&n(1)), r(1, 2)),
+        (n(-7).rem(&n(3)), n(-1)),
+        (r(-5, 2).rem(&n(1)), r(-1, 2)),
+    ];
+    for (got, expected) in number_values {
+        assert_eq!(got, expected);
+    }
     assert!(n(0).heaviside().is_exact());
-    assert_eq!(n(-5).heaviside(), n(0));
-    assert_eq!(r(2, 5).heaviside(), n(1));
-    assert!(c(1, 2).heaviside().is_nan());
-
-    assert_eq!(c(3, -4).re(), n(3));
-    assert_eq!(c(3, -4).im(), n(-4));
-    assert_eq!(c(3, -4).conj(), c(3, 4));
     assert!(c(3, -4).re().is_real() && c(3, -4).im().is_real());
-
-    assert_eq!(r(1, 2).max(&r(2, 3)), r(2, 3));
-    assert_eq!(r(1, 2).min(&r(2, 3)), r(1, 2));
-    assert_eq!(r(3, 2).clamp(&n(0), &n(1)), n(1));
-    assert_eq!(n(-7).modulo(&n(3)), n(2));
-    assert_eq!(r(5, 2).modulo(&n(1)), r(1, 2));
-    assert_eq!(n(-7).rem(&n(3)), n(-1));
-    assert_eq!(r(-5, 2).rem(&n(1)), r(-1, 2));
-    assert!(n(7).modulo(&n(0)).is_nan());
-    assert!(n(7).rem(&n(0)).is_nan());
-    assert!(c(1, 1).max(&n(0)).is_nan());
-    assert!(c(1, 1).modulo(&n(2)).is_nan());
+    let number_nans = [
+        c(1, 2).heaviside(),
+        n(7).modulo(&n(0)),
+        n(7).rem(&n(0)),
+        c(1, 1).max(&n(0)),
+        c(1, 1).modulo(&n(2)),
+    ];
+    for value in number_nans {
+        assert!(value.is_nan());
+    }
     assert_eq!(
         Real::from_int(0).heaviside(),
         Real::from_rational(crate::RationalType::new(1, 2))
@@ -446,4 +469,86 @@ fn real_only_and_remainder_methods_preserve_tiers_signs_and_nan_contracts() {
     assert_eq!(c(-7, -0.0).modulo(&n(3)), n(2.0));
     assert!(c(-7, -0.0).rem(&n(3)).is_float());
     assert_eq!(c(-7, -0.0).rem(&n(3)), n(-1.0));
+}
+
+#[test]
+fn rational_pole_neighbours_mixed_sqrt_and_tiny_modulo_keep_accuracy() {
+    use crate::{Complex as ComplexType, Numeric};
+
+    // Tiny negative dividend rounds to divisor rather than snapping to zero.
+    assert_eq!(Numeric::modulo(&-1e-17_f64, &1.0), 1.0);
+    assert_eq!(Numeric::modulo(&1e-17_f64, &-1.0), -1.0);
+
+    // Mixed-tier complex sqrt delegates to the scaled native kernel without overflow.
+    let huge_mixed = Complex {
+        re: Real::from_float(1e308),
+        im: Real::from_int(1),
+    };
+    let got_sqrt = huge_mixed.sqrt();
+    let expected_sqrt = Numeric::sqrt(&ComplexType {
+        re: 1e308_f64,
+        im: 1.0_f64,
+    });
+    assert_eq!(got_sqrt.re.to_f64().to_bits(), expected_sqrt.re.to_bits());
+    assert_eq!(got_sqrt.im.to_f64().to_bits(), expected_sqrt.im.to_bits());
+
+    // Rational neighbours of ±1 keep their exact distance to the singularity/branch.
+    let near_below = Real::from_rational(crate::RationalType::from_parts(
+        (1_i64 << 62) - 1,
+        1_u64 << 62,
+    ));
+    let near_above = Real::from_rational(crate::RationalType::from_parts(
+        (1_i64 << 62) + 1,
+        1_u64 << 62,
+    ));
+    let expected_atanh = 0.5 * Numeric::ln(&f64::from_bits(0x43e0_0000_0000_0000));
+    let expected_root = Numeric::sqrt(&f64::from_bits(0x3c20_0000_0000_0000));
+    assert!((near_below.atanh().to_f64() - expected_atanh).abs() < 1e-13);
+    assert!(near_above.atanh().is_nan());
+    assert!((near_above.acoth().to_f64() - expected_atanh).abs() < 1e-13);
+    assert!(near_below.acoth().is_nan());
+    assert!((near_above.asec().to_f64() - expected_root).abs() < 1e-22);
+    assert!(near_below.asec().is_nan());
+    assert!((near_below.asech().to_f64() - expected_root).abs() < 1e-22);
+    assert!(near_above.asech().is_nan());
+
+    let cut_atanh = Complex {
+        re: near_above.clone(),
+        im: Real::zero(),
+    }
+    .atanh();
+    assert!((cut_atanh.re.to_f64() - expected_atanh).abs() < 1e-13);
+    assert!((cut_atanh.im.to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
+
+    let cut_acoth = Complex {
+        re: near_below.clone(),
+        im: Real::zero(),
+    }
+    .acoth();
+    assert!((cut_acoth.re.to_f64() - expected_atanh).abs() < 1e-13);
+    assert!((cut_acoth.im.to_f64() + core::f64::consts::FRAC_PI_2).abs() < 1e-15);
+
+    let float_acoth = Complex {
+        re: near_above.clone(),
+        im: Real::from_float(0.0),
+    }
+    .acoth();
+    assert!((float_acoth.re.to_f64() - expected_atanh).abs() < 1e-13);
+    assert_eq!(float_acoth.im.to_f64().to_bits(), (-0.0_f64).to_bits());
+
+    let cut_asech = Complex {
+        re: near_above,
+        im: Real::zero(),
+    }
+    .asech();
+    assert!(cut_asech.re.is_zero() && !cut_asech.re.is_float());
+    assert!((cut_asech.im.to_f64() + expected_root).abs() < 1e-22);
+
+    let float_asech = Complex {
+        re: near_below,
+        im: Real::from_float(0.0),
+    }
+    .asech();
+    assert!((float_asech.re.to_f64() - expected_root).abs() < 1e-22);
+    assert_eq!(float_asech.im.to_f64().to_bits(), (-0.0_f64).to_bits());
 }

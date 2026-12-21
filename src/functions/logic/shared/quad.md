@@ -86,8 +86,9 @@ strictly less than $2^{-255}$ of the normalized magnitude.
   the least subnormal).
 - $e > 1023$ gives signed infinity ($|v| \ge 2^{1024}$ exceeds the overflow
   threshold).
-- Otherwise `shift = 11 + max(0, -1022 - e)` lies in $[11, 63]$, so `head >> shift`
-  extracts the 53-bit normal (or subnormal) significand from `w0`, with the
+- Otherwise `shift = 11 + max(0, -1022 - e)` lies in $[11, 64]$, so
+  `u128::from(head) >> shift` extracts the 53-bit normal (or subnormal, or
+  $0$ at `shift = 64`) significand from `w0`, with the
   exact midpoint bit at `shift - 1`, low bits in `w0`, and sticky OR of
   `a | b | c`. Rounding up iff remainder exceeds midpoint or ties with nonzero
   sticky / odd significand yields round-to-nearest-even across every binade

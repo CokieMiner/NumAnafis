@@ -113,7 +113,7 @@ impl ExponentialHard {
     /// The regimes of the complex hyperbolic kernels.
     pub fn extreme_hyperbolics(rng: &mut Rng, draw: Draw) -> Operands<f64> {
         let [_, exponential, ..] = Self::extreme_exponentials(rng, draw);
-        let im = if rng.next() % 4 == 0 {
+        let im = if rng.next().is_multiple_of(4) {
             rng.power_in(-500, -199)
         } else {
             exponential

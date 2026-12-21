@@ -4,8 +4,8 @@
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
 use super::{
-    Angle, Bearing, Binary, ComplexLogarithm, Dekker, Kernel, Multiplier, NATURAL_LOGARITHM,
-    Reduction, Rounding, SHIFT, Scaled, Tables, Wide,
+    Angle, BINARY_BASE, Bearing, Binary, ComplexLogarithm, Dekker, Kernel, Multiplier, NATURAL_BASE,
+    NATURAL_LOGARITHM, Reduction, Rounding, SHIFT, Scaled, Tables, Wide,
 };
 
 mod complex;
@@ -21,7 +21,7 @@ pub use complex::ComplexExponential;
 pub use complex_power::ComplexPower;
 pub use complex_power_fixed::FixedPower;
 pub use complex_power_wide::WidePower;
-pub use exp::{BINARY_BASE, DECIMAL_BASE, Exponential, MINUS_ONE_BASE, NATURAL_BASE, Power};
+pub use exp::{DECIMAL_BASE, Exponential, MINUS_ONE_BASE, Power};
 pub use fixed_arithmetic::FixedWord;
 pub use minus_one::ComplexExponentialMinusOne;
 pub use pow::Exponentiation;

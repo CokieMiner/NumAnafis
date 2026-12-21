@@ -118,6 +118,11 @@ def mathematical_api_findings(sources: dict[str, str]) -> list[Finding]:
             if name in forwarded:
                 add("duplicate_math_method", FORWARDERS, name)
             forwarded[name] = group
+    cleaned_forwarders = clean_rust_code(sources.get(FORWARDERS, ""))
+    for target in ("Real", "Number", "Complex"):
+        if not re.search(rf"numeric_methods!\([^)]*\b{target}\b", cleaned_forwarders):
+            add("missing_numeric_methods_invocation", FORWARDERS,
+                f"numeric_methods! is not invoked for {target}")
     for method in sorted(set(numeric) - set(forwarded)):
         add("inherent_numeric_coverage", FORWARDERS, f"missing forwarder for Numeric::{method}")
     for method in sorted(set(forwarded) - set(numeric)):

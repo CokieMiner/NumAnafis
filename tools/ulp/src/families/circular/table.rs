@@ -28,7 +28,7 @@ macro_rules! circular {
                     Mpc::with_val(precision, ($rotation)(reference(&rotated, precision)))
                 })
                 .bounded(Bound::half_plus(19), Bound::half_plus(5))
-                .subnormal(Bound::plus(0.75, 6))
+                .subnormal(Bound::plus(0.75, 6.0))
                 .hard(|rng, draw| {
                     let [re, im, ..] = ExponentialHard::extreme_hyperbolics(rng, draw);
                     [im, -re, 0.0, 0.0, 0.0, 0.0]
@@ -56,7 +56,7 @@ impl Function {
                 complex: Some(
                     complex!([z] => Numeric::sin(&z), |precision| Mpc::with_val(precision, z.sin_ref()))
                         .bounded(Bound::half_plus(20), Bound::half_plus(5))
-                        .subnormal(Bound::plus(0.75, 6))
+                        .subnormal(Bound::plus(0.75, 6.0))
                         .hard(extreme_circulars),
                 ),
             },
@@ -70,7 +70,7 @@ impl Function {
                 complex: Some(
                     complex!([z] => Numeric::cos(&z), |precision| CircularReference::cosine(z, precision))
                         .bounded(Bound::half_plus(20), Bound::half_plus(5))
-                        .subnormal(Bound::plus(0.75, 6))
+                        .subnormal(Bound::plus(0.75, 6.0))
                         .hard(extreme_circulars),
                 ),
             },
@@ -91,13 +91,13 @@ impl Function {
                 real: Some(
                     real!([x] => Numeric::sin_pi(&x), |precision| Float::with_val(precision, x.sin_pi_ref()))
                         .bounded(Bound::half_plus(21), Bound::half_plus(7))
-                        .subnormal(Bound::plus(0.75, 52))
+                        .subnormal(Bound::plus(0.75, 52.0))
                         .hard(CircularHard::near_quadrants),
                 ),
                 complex: Some(
                     complex!([z] => Numeric::sin_pi(&z), |precision| CircularReference::half_turns(z, false, precision))
                         .bounded(Bound::half_plus(19), Bound::half_plus(4))
-                        .subnormal(Bound::plus(0.75, 6))
+                        .subnormal(Bound::plus(0.75, 6.0))
                         .hard(CircularHard::extreme_half_turns),
                 ),
             },
@@ -106,12 +106,13 @@ impl Function {
                 real: Some(
                     real!([x] => Numeric::cos_pi(&x), |precision| Float::with_val(precision, x.cos_pi_ref()))
                         .bounded(Bound::half_plus(21), Bound::half_plus(7))
+                        .subnormal(Bound::plus(0.75, 52.0))
                         .hard(CircularHard::near_quadrants),
                 ),
                 complex: Some(
                     complex!([z] => Numeric::cos_pi(&z), |precision| CircularReference::half_turns(z, true, precision))
                         .bounded(Bound::half_plus(19), Bound::half_plus(4))
-                        .subnormal(Bound::plus(0.75, 6))
+                        .subnormal(Bound::plus(0.75, 6.0))
                         .hard(CircularHard::extreme_half_turns),
                 ),
             },
@@ -128,13 +129,13 @@ impl Function {
                         }
                     })
                     .bounded(Bound::half_plus(21), Bound::half_plus(7))
-                    .subnormal(Bound::plus(0.75, 8))
+                    .subnormal(Bound::plus(0.75, 8.0))
                     .hard(CircularHard::near_quadrants),
                 ),
                 complex: Some(
                     complex!([z] => Numeric::sinc(&z), |precision| CircularReference::cardinal_sine(z, precision))
                         .bounded(Bound::half_plus(21).mixed(19), Bound::half_plus(7).mixed(6))
-                        .subnormal(Bound::plus(0.75, 8).mixed(6))
+                        .subnormal(Bound::plus(0.75, 8.0).mixed_at(0.5, 6))
                         .magnitude(CircularReference::cardinal_sine_magnitude)
                         .hard(CircularHard::complex_cardinal_sines),
                 ),

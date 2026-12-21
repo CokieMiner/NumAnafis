@@ -1,5 +1,5 @@
 //! The tables of the real Riemann zeta kernel (`zeta/zeta.rs`), generated
-//! and certified by `zeta/zeta.py`.
+//! and certified by `zeta/zeta/zeta.py`.
 
 use super::Tables;
 

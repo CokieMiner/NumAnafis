@@ -105,7 +105,7 @@ impl ZetaHard {
             0.0, 1.0, 2.0, 3.0, 10.0, 20.0, 26.0, 27.0, 35.0, 36.0, 64.0, 100.0, 300.0, 600.0,
             601.0, 1500.0, 50_000.0, 500_000.0,
         ];
-        if rng.next() % 64 == 0 {
+        if rng.next().is_multiple_of(64) {
             // Directed gate regressions: the intermediate-window cap point
             // (69, 601) (finite in the kernel) and the measured exact real
             // zeros of the first three derivatives (NaN by the `Quad`
@@ -189,7 +189,7 @@ impl ZetaHard {
                 };
                 let nf = f64::from(order_i);
                 let radius = rng.neighbour(0.199 * nf / nf.ln(), reach);
-                let angle = if rng.next() % 4 == 0 {
+                let angle = if rng.next().is_multiple_of(4) {
                     rng.pick(&[0.0, FRAC_PI_2, PI, 3.0 * FRAC_PI_2])
                 } else {
                     TAU * rng.unit()

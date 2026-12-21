@@ -7,7 +7,7 @@
 | `evaluate`, `evaluate_sum` | Reduced operand, base $b \in \lbrace e, 2, 10\rbrace$ | Unevaluated $(H, T)$ with $\vert T\vert \le \vert H\vert$ for $\log_{b} x$ and $\ln(1 + x)$ (`log.md`) |
 | `ln_1p_pair` | Nonnegative double word $t + t_{l}$ | Unevaluated sum for $\ln(1 + t + t_{l})$; for $t \le 2^{-20}$, omits $\le t^4/4 \le 2^{-62}t$ |
 | `extended`, `extended_sum` | Reduced operand (base $e$) | Renormalized $(H, T)$ with $H = \operatorname{RN}(H + T)$ via degree-9 polynomial (`pow.md`) |
-| `evaluate32`, `ln_1p32` | Reduced operand (`new32`) | Single binary64 approximation narrowed by binary32 kernels (`log.md`) |
+| `evaluate32`, `ln_1p32` | Reduced operand (`new32`); general binary64 $x > -1$ | Single binary64 approximation narrowed by binary32 kernels (`log.md`); on $\vert x\vert \ge 2^{-9}$, `new32`'s `Dekker` $r$-error adds at most $2^{-43.9}$ relative (negligible beside $2^{-35.10}$) |
 
 `Reduction` (`log_reduction.rs`) reduces positive binary64 operands into
 $x = 2^k z$, $zv = 1 + r$, and evaluates $\log_b x$ and $\ln(1 + x)$ in

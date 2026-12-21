@@ -124,7 +124,11 @@ def allows() -> list[AllowEntry]:
         relative = path.relative_to(ROOT).as_posix()
         text = path.read_text(encoding="utf-8")
         in_test = is_test_path(path)
-        for kind, line, lints, reason in lint_attributes(text):
+        try:
+            parsed = lint_attributes(text)
+        except ValueError:
+            continue
+        for kind, line, lints, reason in parsed:
             entries.append(AllowEntry(kind, relative, line, lints, reason, in_test))
     return sorted(entries, key=lambda entry: (entry.path, entry.line))
 
@@ -135,7 +139,12 @@ def structure_findings() -> list[Finding]:
     for path in rust_source_paths():
         relative = path.relative_to(ROOT).as_posix()
         text = path.read_text(encoding="utf-8")
-        for kind, line, lints, reason in lint_attributes(text):
+        try:
+            entries = lint_attributes(text)
+        except ValueError as error:
+            findings.append(Finding("unparsed_rust_attribute", relative, 1, str(error)))
+            continue
+        for kind, line, lints, reason in entries:
             if not reason:
                 findings.append(Finding(f"{kind}_without_reason", relative, line,
                                         "every allow and expect carries reason = \"...\""))
@@ -157,7 +166,11 @@ def structure_findings() -> list[Finding]:
 
 
 def sizes() -> list[SizeReview]:
-    """Production Rust files above the cohesion target, largest first."""
+    """Production Rust files above the cohesion target, largest first.
+
+    Generated constant tables under `tables/` contain only static data arrays
+    (no logic to split for cohesion) and are excluded alongside tests.
+    """
     reviews = []
     for path in rust_source_paths():
         if is_test_path(path) or "tables" in path.parts:

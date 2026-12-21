@@ -17,11 +17,16 @@ use crate::types::Number;
 ///
 /// **Domains.** Real types (`f32`, `f64`, `Real`) return NaN where the
 /// mathematical result is not real. Complex types (`Complex<f32>`,
-/// `Complex<f64>`, `Complex`) use principal branches; on a branch cut the sign
-/// of the zero component selects the side, following
+/// `Complex<f64>`, `Complex`) use principal branches (except [`Self::cbrt`],
+/// which keeps the real cube root on the negative real axis); on a branch cut
+/// the sign of the zero component selects the side, following
 /// [NIST DLMF 4.2](https://dlmf.nist.gov/4.2) for the logarithm and the
 /// functions defined from it. `Number` stays real where the result is real and
-/// becomes complex otherwise.
+/// becomes complex otherwise. Currently `elliptic_k`, `elliptic_e`,
+/// `lambert_w`, `hermite`, and `assoc_legendre` have proved real kernels only
+/// (returning NaN in `Complex<f32>`, `Complex<f64>`, and off-axis `Complex` /
+/// `Number`), and `bessel_j`/`bessel_y`/`bessel_i`/`bessel_k` return NaN in
+/// every format.
 ///
 /// **Discrete arguments.** Polygamma and zeta-derivative orders and the Lambert
 /// branch use $\operatorname{round}(\operatorname{Re} z)$, the nearest integer
@@ -35,8 +40,10 @@ use crate::types::Number;
 /// **Exactness.** `Real`, `Complex`, and `Number` keep exact integer and
 /// rational results where an implemented identity gives them (integer powers,
 /// perfect roots, integer factorials) and otherwise evaluate the native
-/// binary64 kernel on the projected value. Native types follow IEEE 754 rules
-/// for NaN, infinities, signed zeros, overflow, and subnormals.
+/// binary64 kernel on the projected value. Native real types follow IEEE 754
+/// rules for NaN, infinities, signed zeros, overflow, and subnormals; native
+/// complex types follow C11 Annex G where applicable and explicit special-value
+/// rules documented in `docs/BOUNDS.md`.
 pub trait Numeric:
     Sized
     + Clone
@@ -62,8 +69,9 @@ pub trait Numeric:
     /// $c =$ `addend`. Native real formats round once to nearest, ties to even.
     /// Native complex formats return each component of
     /// $(a_{\text{re}}b_{\text{re}} - a_{\text{im}}b_{\text{im}} + c_{\text{re}}) + (a_{\text{re}}b_{\text{im}} + a_{\text{im}}b_{\text{re}} + c_{\text{im}})i$
-    /// within $0.5 + 2^{-28}$ ULP of its exact value. Exact types stay exact
-    /// while intermediates fit.
+    /// within $0.5 + 2^{-33}$ ULP (`Complex<f64>`) or $0.5 + 2^{-28}$ ULP
+    /// (`Complex<f32>`) of its exact value. Exact types stay exact while
+    /// intermediates fit.
     #[must_use]
     fn mul_add(&self, multiplier: &Self, addend: &Self) -> Self;
 
@@ -80,8 +88,11 @@ pub trait Numeric:
     #[must_use]
     fn rsqrt(&self) -> Self;
 
-    /// Cube root $z^{1/3}$; real inputs, including negative ones, return the
-    /// real root, and complex inputs off the real axis return the principal root.
+    /// Cube root $z^{1/3}$; real inputs and complex inputs on the real axis
+    /// ($\operatorname{Im} z = \pm 0$), including negative ones, return the
+    /// real cube root (preserving signed imaginary zero), and complex inputs
+    /// off the real axis return the principal root with argument in
+    /// $(-\pi/3, \pi/3)$.
     #[must_use]
     fn cbrt(&self) -> Self;
 
@@ -92,8 +103,9 @@ pub trait Numeric:
     fn hypot(&self, other: &Self) -> Self;
 
     /// Power $z^w$ for $z =$ `self` and $w =$ `exponent`, principal branch
-    /// $\exp(w\ln z)$. A real negative base requires an integer exponent in real
-    /// types. Exact bases with integer exponents stay exact while every step fits.
+    /// $\exp(w\ln z)$. A real negative finite base requires an integer exponent
+    /// in real types. Exact bases with integer exponents stay exact while every
+    /// step fits.
     #[must_use]
     fn pow(&self, exponent: &Self) -> Self;
 
@@ -124,11 +136,13 @@ pub trait Numeric:
     #[must_use]
     fn heaviside(&self) -> Self;
 
-    /// Greater real scalar; nonreal or NaN operands return NaN.
+    /// Greater real scalar (propagating NaN and preferring $+0$ over $-0$);
+    /// nonreal or NaN operands return NaN.
     #[must_use]
     fn max(&self, other: &Self) -> Self;
 
-    /// Lesser real scalar; nonreal or NaN operands return NaN.
+    /// Lesser real scalar (propagating NaN and preferring $-0$ over $+0$);
+    /// nonreal or NaN operands return NaN.
     #[must_use]
     fn min(&self, other: &Self) -> Self;
 
@@ -138,8 +152,10 @@ pub trait Numeric:
     fn clamp(&self, min: &Self, max: &Self) -> Self;
 
     /// Floored (periodic) modulo $x - y\lfloor x/y\rfloor$ for real scalars
-    /// $x =$ `self` and $y =$ `other`. Zero divisor, nonreal, or NaN operands
-    /// return NaN.
+    /// $x =$ `self` and $y =$ `other`. For infinite $y$ and finite $x$: returns
+    /// $\pm 0$ (signed as $y$) at $x = 0$, $x$ when signs match, and $y$
+    /// otherwise. Infinite $x$, zero divisor, nonreal, or NaN operands return
+    /// NaN.
     #[must_use]
     fn modulo(&self, other: &Self) -> Self;
 
@@ -190,8 +206,8 @@ pub trait Numeric:
     #[must_use]
     fn exp_m1(&self) -> Self;
 
-    /// Natural logarithm $\ln z$; real domain $x > 0$, principal branch over
-    /// the complex plane with the cut on $(-\infty, 0]$.
+    /// Natural logarithm $\ln z$; real domain $x \ge 0$ ($\ln(\pm 0) = -\infty$),
+    /// principal branch over the complex plane with the cut on $(-\infty, 0]$.
     #[must_use]
     fn ln(&self) -> Self;
 
@@ -203,8 +219,8 @@ pub trait Numeric:
     #[must_use]
     fn log10(&self) -> Self;
 
-    /// $\ln(1 + z)$, accurate near zero; the complex cut is $(-\infty, -1)$ on
-    /// the real axis.
+    /// $\ln(1 + z)$, accurate near zero; real domain $x \ge -1$
+    /// ($\ln(1 + (-1)) = -\infty$), complex cut on $(-\infty, -1]$.
     #[must_use]
     fn ln_1p(&self) -> Self;
 
@@ -334,7 +350,8 @@ pub trait Numeric:
 
     /// Area hyperbolic tangent $\operatorname{artanh} z$
     /// ([NIST DLMF 4.37.24](https://dlmf.nist.gov/4.37.E24)); real domain
-    /// $[-1, 1]$ with signed infinite poles, complex cuts outside $[-1, 1]$.
+    /// $[-1, 1]$ with $\operatorname{artanh}(\pm 1) = \pm\infty$, complex cuts
+    /// on $(-\infty, -1]$ and $[1, \infty)$.
     #[must_use]
     fn atanh(&self) -> Self;
 
@@ -381,7 +398,8 @@ pub trait Numeric:
     fn faddeeva(&self) -> Self;
 
     /// Gamma function $\Gamma(z)$, with poles at the nonpositive integers
-    /// ([NIST DLMF 5.2.1](https://dlmf.nist.gov/5.2.E1)).
+    /// ([NIST DLMF 5.2.1](https://dlmf.nist.gov/5.2.E1)): $\pm\infty$ at
+    /// $\pm 0$ and NaN at negative integers.
     #[must_use]
     fn gamma(&self) -> Self;
 
@@ -411,7 +429,7 @@ pub trait Numeric:
     #[must_use]
     fn beta(&self, other: &Self) -> Self;
 
-    /// Riemann zeta function $\zeta(z)$, with pole at $z = 1$.
+    /// Riemann zeta function $\zeta(z)$, with pole at $z = 1$ (returning NaN).
     #[must_use]
     fn zeta(&self) -> Self;
 
@@ -421,46 +439,59 @@ pub trait Numeric:
 
     /// Complete elliptic integral of the first kind $K(m)$ with parameter
     /// $m =$ `self` $= k^2$ ([NIST DLMF 19.2.8](https://dlmf.nist.gov/19.2.E8)).
+    /// Complex kernels are unproved; `Complex<f32>`, `Complex<f64>`, and
+    /// off-axis `Complex` / `Number` currently return NaN.
     #[must_use]
     fn elliptic_k(&self) -> Self;
 
     /// Complete elliptic integral of the second kind $E(m)$ with parameter
     /// $m =$ `self` $= k^2$ ([NIST DLMF 19.2.8](https://dlmf.nist.gov/19.2.E8)).
+    /// Complex kernels are unproved; `Complex<f32>`, `Complex<f64>`, and
+    /// off-axis `Complex` / `Number` currently return NaN.
     #[must_use]
     fn elliptic_e(&self) -> Self;
 
     /// Lambert branch $W_{k}(z)$, the solution of $we^w = z$ on branch $k$
     /// ([Corless et al. 1996](https://doi.org/10.1007/BF02124750)); real types
-    /// support $k = 0$ on $[-1/e, \infty)$ and $k = -1$ on $[-1/e, 0)$.
+    /// support $k = 0$ on $[-1/e, \infty)$ and $k = -1$ on $[-1/e, 0)$. Complex
+    /// kernels are unproved; `Complex<f32>`, `Complex<f64>`, and off-axis
+    /// `Complex` / `Number` currently return NaN.
     #[must_use]
     fn lambert_w(&self, branch: &Self) -> Self;
 
     /// Bessel function of the first kind $J_{\nu}(z)$ for $\nu =$ `order`
-    /// ([NIST DLMF 10.2.2](https://dlmf.nist.gov/10.2.E2)).
+    /// ([NIST DLMF 10.2.2](https://dlmf.nist.gov/10.2.E2)). Unproved; currently
+    /// returns NaN.
     #[must_use]
     fn bessel_j(&self, order: &Self) -> Self;
 
     /// Bessel function of the second kind $Y_{\nu}(z)$ for $\nu =$ `order`.
+    /// Unproved; currently returns NaN.
     #[must_use]
     fn bessel_y(&self, order: &Self) -> Self;
 
-    /// Modified Bessel function of the first kind $I_{\nu}(z)$ for $\nu =$ `order`.
+    /// Modified Bessel function of the first kind $I_{\nu}(z)$ for $\nu =$
+    /// `order`. Unproved; currently returns NaN.
     #[must_use]
     fn bessel_i(&self, order: &Self) -> Self;
 
-    /// Modified Bessel function of the second kind $K_{\nu}(z)$ for $\nu =$ `order`.
+    /// Modified Bessel function of the second kind $K_{\nu}(z)$ for $\nu =$
+    /// `order`. Unproved; currently returns NaN.
     #[must_use]
     fn bessel_k(&self, order: &Self) -> Self;
 
     /// Hermite function $H_{\nu}(z)$ for $\nu =$ `degree`; nonnegative integer
-    /// degrees give the physicists' Hermite polynomials.
+    /// degrees give the physicists' Hermite polynomials. Complex kernels are
+    /// unproved; `Complex<f32>`, `Complex<f64>`, and off-axis `Complex` /
+    /// `Number` currently return NaN.
     #[must_use]
     fn hermite(&self, degree: &Self) -> Self;
 
     /// Associated Legendre function $P_{\nu}^{\mu}(z)$ for $\nu =$ `degree` and
     /// $\mu =$ `order` with the Condon-Shortley phase
     /// ([NIST DLMF 14.3.1](https://dlmf.nist.gov/14.3.E1)); real types use the
-    /// Ferrers branch on $[-1, 1]$.
+    /// Ferrers branch on $[-1, 1]$. Complex kernels are unproved; `Complex<f32>`,
+    /// `Complex<f64>`, and off-axis `Complex` / `Number` currently return NaN.
     #[must_use]
     fn assoc_legendre(&self, degree: &Self, order: &Self) -> Self;
 }

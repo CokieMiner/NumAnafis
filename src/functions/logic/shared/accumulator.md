@@ -7,7 +7,7 @@ over the full binary64 exponent range.
 |---|---|---|
 | `add(x, y, k)` | finite binary64 $x, y$, $0 \le k \le 2$, fewer than $2^{20}$ terms | exact sum $S = N\cdot 2^{-2148}$ |
 | `exponent()` | exact accumulated sum $S$ | $e$ with $2^e \le \vert S\vert < 2^{e + 1}$, or `None` for zero |
-| `pair(n)` | $2^n\vert S\vert$ below overflow threshold | $h = \operatorname{RN}(2^n S)$ exact; $\vert h + l - 2^n S\vert \le 2^{-120}\vert 2^n S\vert$ when $h$ is normal |
+| `pair(n)` | $2^n\vert S\vert$ below overflow threshold | $h = \operatorname{RN}(2^n S)$ correctly rounded; $\vert h + l - 2^n S\vert \le 2^{-120}\vert 2^n S\vert$ when $h$ is normal |
 
 ## Exact representation and accumulation
 

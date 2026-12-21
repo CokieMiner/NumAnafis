@@ -20,7 +20,7 @@ type OverflowCase = ((f64, f64), (f64, f64), (f64, f64));
 const INF: f64 = f64::INFINITY;
 
 /// Independent Arb references for the signs and finite components near poles.
-const POLE_OVERFLOW_CASES: [OverflowCase; 18] = [
+const POLE_OVERFLOW_CASES: [OverflowCase; 19] = [
     (
         (-1.020_377_191_045_831_3e8, 2.582_249_878_086_907_7e120),
         (-195.0, 4.055_004_537_348_359_4e-194),
@@ -110,6 +110,11 @@ const POLE_OVERFLOW_CASES: [OverflowCase; 18] = [
         (-4.726_402_596_889_58e192, 1.238_765_906_618_232_1e6),
         (-1.008_576_835_013_268_9e30, -3.636_446_198_848_918e18),
         (-INF, INF),
+    ),
+    (
+        (-f64::from_bits(0x4c70_0000_0000_0000), f64::from_bits(1)),
+        (5.0, 0.0),
+        (-2.239_832_684_407_725_3e-300, -0.0),
     ),
 ];
 
@@ -383,4 +388,12 @@ fn large_denominator_and_reflection_seam() {
         let value = beta(a, (b_re, f64::from_bits(b_im)));
         assert!(same64(value.re, re) && same64(value.im, -0.0), "{value:?}");
     }
+
+    // Finite sum whose unhalved TwoSum error overflows to NaN: must take the
+    // halved path and overflow positively rather than returning signed zero.
+    let overflow = beta((-5.0e-324, magnitude), (-magnitude, -2.470_635_910_516_694e307));
+    assert!(
+        same64(overflow.re, f64::INFINITY) && overflow.im.is_infinite(),
+        "{overflow:?}"
+    );
 }
