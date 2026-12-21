@@ -282,14 +282,16 @@ fn evaluator_special_functions_satisfy_scalar_and_complex_identities() {
             < 1e-14
     );
 
-    // Real elliptic and Hermite functions evaluate on real receivers; unproved
-    // families (real legendre/bessel and complex continuations) return NaN.
+    // Real elliptic, Hermite, and Legendre functions evaluate on real
+    // receivers; unproved families (real bessel and complex continuations)
+    // return NaN.
     assert!((n(0).elliptic_k().to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
     assert!((n(0).elliptic_e().to_f64() - core::f64::consts::FRAC_PI_2).abs() < 1e-15);
     assert_eq!(n(2).hermite(&n(3)), n(40));
+    assert_eq!(r(1, 2).assoc_legendre(&n(2), &n(0)), r(-1, 8));
     for unproved in [
         z.hermite(&n(3)),
-        n(0.5).assoc_legendre(&n(2), &n(1)),
+        z.assoc_legendre(&n(2), &n(1)),
         z.bessel_j(&n(1)),
         z.bessel_i(&n(1)),
     ] {
@@ -433,6 +435,21 @@ fn hermite_keeps_exact_polynomial_values_and_evaluates_continuous_degrees() {
     assert!(half.is_float());
     assert!((half.to_f64() - f64::from_bits(0x3fe6_1fae_65d5_de9c)).abs() < 1e-15);
     assert!(n(1).hermite(&n(f64::INFINITY)).is_nan());
+}
+
+#[test]
+fn legendre_keeps_exact_polynomial_values_and_evaluates_general_orders() {
+    assert_eq!(r(1, 2).assoc_legendre(&n(0), &n(0)), n(1));
+    assert_eq!(r(1, 2).assoc_legendre(&n(1), &n(0)), r(1, 2));
+    assert_eq!(r(1, 2).assoc_legendre(&n(3), &n(0)), r(-7, 16));
+    assert_eq!(r(1, 2).assoc_legendre(&n(-4), &n(0)), r(-7, 16));
+    assert_eq!(r(1, 2).assoc_legendre(&n(2), &n(3)), n(0));
+    assert_eq!(n(1).assoc_legendre(&n(5), &n(2)), n(0));
+    assert_eq!(n(-1).assoc_legendre(&n(3), &n(0)), n(-1));
+    let val = r(1, 2).assoc_legendre(&n(2), &n(1));
+    assert!(val.is_float());
+    assert!((val.to_f64() - f64::from_bits(0xbff4_c8dc_2e42_3980)).abs() < 1e-15);
+    assert!(n(2).assoc_legendre(&n(2), &n(0)).is_nan());
 }
 
 proptest! {

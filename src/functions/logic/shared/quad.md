@@ -6,13 +6,16 @@ independent `i64` exponent, used on cold root-cancellation paths
 
 | Operation | Hypotheses | Guarantee |
 |---|---|---|
-| `from_u64`, `from_f64`, `from_parts` | finite binary64 or normalized words | exact |
+| `from_u64`, `from_i64`, `from_f64`, `from_parts` | finite binary64, integer, or normalized words | exact |
 | `from_turn_row` | 20-word turn-table row | exact top 256 bits of $0.w_1w_2w_3w_4w_5$ |
 | `negated`, `scale`, `unit_fraction` | any `Quad` | exact |
 | `add` | any two `Quad` values | error $< 2^{-319}\max(\vert a\vert, \vert b\vert) + 2^{-255}\vert a + b\vert$ |
 | `mul` | any two `Quad` values | relative error $< 2^{-255}$ |
 | `recip` | nonzero `Quad` | relative error $< 2^{-250}$ |
 | `sqrt` | nonnegative `Quad` | relative error $< 2^{-249}$ |
+| `exp` | $\vert v\vert \le 10^{9}$ | relative error $< 2^{-250}$ |
+| `ln` | $v > 0$ | absolute error $< 2^{-250}$ |
+| `sin_cos_pi`, `sin_cos_rad` | $\vert v\vert < 2^{50}$ / $\vert v\vert < 2^{48}$ | component error $< 2^{-250}$ |
 | `to_wide` | any `Quad` | relative error $< 2^{-105}$ |
 | `round` | any `Quad` | correctly rounded binary64 (ties to even), including subnormals |
 
@@ -62,6 +65,16 @@ strictly less than $2^{-255}$ of the normalized magnitude.
   to at most $12 \cdot 2^{-255}$ from `mul`/`add` truncation, yielding
   $|r_3\sqrt{u} - 1| < 2^{-250}$). Multiplying by $u$ and scaling by $h$ gives
   $\sqrt{v}$ within $2^{-249}\sqrt{v}$.
+- **Elementary functions (`exp`, `ln`, `sin_cos_pi`, `sin_cos_rad`):**
+  - `exp` reduces $v = k\ln 2 + 16w$ ($|w| \le \frac{1}{32}\ln 2$) using
+    certified 256-bit `LN_2_QUAD`, evaluates $\sum_{j=0}^{30} w^{j}/j!$ (tail
+    $< 2^{-265}$), squares four times, and scales by $2^{k}$.
+  - `ln` writes $v = 2^{e}m$ with $m \in [1/2, 1)$ and sums
+    $\ln m = -2\sum_{k=0}^{86} u^{2k+1}/(2k+1)$ for
+    $u = (1 - m)/(1 + m) \le 1/3$ (tail $< 2^{-265}$).
+  - `sin_cos_pi` and `sin_cos_rad` reduce modulo $\pi/2$ using certified
+    256-bit `PI_QUAD` and sum 28 Taylor terms on $|r| \le \pi/4$ (tail
+    $< 2^{-265}$).
 - **Conversion to `Wide` (`to_wide`):** Extracts the top 53 bits of `w0` into
   $h \in [1, 2)$ and the next 53 bits across `w0` and `w1` into
   $l \in [0, 2^{-52})$, discarding strictly less than $2^{-105}$ of the

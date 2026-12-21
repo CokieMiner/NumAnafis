@@ -114,6 +114,6 @@ taskset -c 2 cargo bench -p num_anafis_bench --no-default-features --bench funct
 taskset -c 2 cargo bench -p num_anafis_bench --bench comparisons -- --sample-count 1000
 ```
 
-A new kernel adds its bounds to the file of its family in `tools/ulp/src/table/`
+A new kernel adds its bounds to its family under `tools/ulp/src/families/`
 and to `docs/BOUNDS.md`, its function to `bench/benches/functions.rs`, and its
 row to `docs/PERF.md`.

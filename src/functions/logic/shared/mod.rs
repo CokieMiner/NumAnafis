@@ -4,17 +4,6 @@
 //!
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
-#[cfg(all(
-    not(feature = "std"),
-    any(
-        test,
-        not(any(
-            target_feature = "sse2",
-            all(target_arch = "aarch64", target_feature = "neon"),
-            all(target_arch = "wasm32", target_feature = "simd128")
-        ))
-    )
-))]
 use super::Tables;
 
 mod accumulator;

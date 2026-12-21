@@ -88,7 +88,7 @@ mod textbook {
     fn mul_add(bencher: Bencher<'_, '_>) {
         Measure::ternary(
             bencher,
-            &Complex::<f64>::triples(Domain::Moderate),
+            &Complex::<f64>::triples(Domain::Moderate, Domain::Moderate, Domain::Moderate),
             |z, w, v| Complex {
                 re: z.re.mul_add(w.re, (-z.im).mul_add(w.im, v.re)),
                 im: z.re.mul_add(w.im, z.im.mul_add(w.re, v.im)),
@@ -191,7 +191,7 @@ mod exact_path {
         reason = "the addend is the rounded textbook product, which the kernel must cancel"
     )]
     fn mul_add_cancelling(bencher: Bencher<'_, '_>) {
-        let inputs: Vec<_> = Complex::<f64>::triples(Domain::Moderate)
+        let inputs: Vec<_> = Complex::<f64>::triples(Domain::Moderate, Domain::Moderate, Domain::Moderate)
             .into_iter()
             .map(|(z, w, _)| {
                 let addend = Complex {
@@ -212,7 +212,7 @@ mod exact_path {
             re: value.re * factor,
             im: value.im * factor,
         };
-        let inputs: Vec<_> = Complex::<f64>::triples(Domain::Moderate)
+        let inputs: Vec<_> = Complex::<f64>::triples(Domain::Moderate, Domain::Moderate, Domain::Moderate)
             .into_iter()
             .map(|(z, w, v)| (scale(z, 2.0_f64.powi(450)), scale(w, 2.0_f64.powi(-450)), v))
             .collect();

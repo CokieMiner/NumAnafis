@@ -5,7 +5,7 @@
 //! - `shared` — exact/double-word/wide/quad arithmetic, rounding, roots, FMA dispatch;
 //! - `circular`, `logarithm`, `exponential` — elementary kernels (`exponential` builds on `circular`/`logarithm`);
 //! - `algebraic`, `hyperbolic`, `area` — norm/cbrt, hyperbolic/complex circular, inverse hyperbolic/circular;
-//! - `error`, `eulerian`, `zeta`, `elliptic`, `lambert`, `hermite` — special functions building on the elementary layers above.
+//! - `error`, `eulerian`, `zeta`, `elliptic`, `lambert`, `hermite`, `legendre` — special functions building on the elementary layers above.
 
 mod algebraic;
 mod area;
@@ -17,6 +17,7 @@ mod exponential;
 mod hermite;
 mod hyperbolic;
 mod lambert;
+mod legendre;
 mod logarithm;
 mod shared;
 mod tables;
@@ -31,7 +32,7 @@ pub use elliptic::EllipticIntegral;
 pub use error::{ComplexErrorFunction, DawsonIntegral, ErrorFunction};
 pub use eulerian::{
     Beta, BetaFunction, ComplexBetaFunction, ComplexGamma, ComplexGammaFunction,
-    ComplexPolygammaFunction, Gamma, GammaFunction, PolygammaFunction,
+    ComplexPolygammaFunction, DIGAMMA, Gamma, GammaFunction, Polygamma, PolygammaFunction,
 };
 pub use exponential::{
     BINARY_BASE, ComplexExponential, ComplexExponentialMinusOne, ComplexPower, Exponential,
@@ -43,6 +44,7 @@ pub use hyperbolic::{
     HyperbolicPair,
 };
 pub use lambert::LambertFunction;
+pub use legendre::LegendreFunction;
 pub use logarithm::{
     ComplexBaseLogarithm, ComplexBearing, ComplexLogarithm, Logarithm, NATURAL_LOGARITHM, Reduction,
 };

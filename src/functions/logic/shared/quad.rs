@@ -4,7 +4,7 @@
 //!
 //! The proof is in `quad.md`.
 
-use super::{Binary, Root, Wide};
+use super::{Binary, Root, Rounding, Tables, Wide};
 
 /// 256-bit normalized floating-point value
 /// $(-1)^{\text{neg}}\cdot 2^{\text{exp} - 255}\cdot M$ with $M \in [2^{255}, 2^{256})$
@@ -31,6 +31,12 @@ impl Quad {
         words: [1 << 63, 0, 0, 0],
     };
 
+    /// Certified 256-bit $\pi$.
+    pub const PI: Self = Self::from_parts(false, 1, Tables::PI_QUAD);
+
+    /// Certified 256-bit $\ln 2$.
+    pub const LN_2: Self = Self::from_parts(false, -1, Tables::LN_2_QUAD);
+
     /// Normalize a five-word significand into four words with leading bit 1
     /// (or `ZERO` if all words vanish).
     fn norm(neg: bool, mut exp: i64, raw: [u64; 5]) -> Self {
@@ -55,6 +61,15 @@ impl Quad {
     /// Exact unsigned integer conversion.
     pub fn from_u64(v: u64) -> Self {
         Self::norm(false, 63, [v, 0, 0, 0, 0])
+    }
+
+    /// Exact signed integer conversion.
+    pub fn from_i64(v: i64) -> Self {
+        if v < 0 {
+            Self::from_u64(v.unsigned_abs()).negated()
+        } else {
+            Self::from_u64(v.cast_unsigned())
+        }
     }
 
     /// Exact finite binary64 conversion.
@@ -268,6 +283,111 @@ impl Quad {
             r = r.mul(three.add(unit.mul(r.mul(r)).negated())).scale(-1);
         }
         unit.mul(r).scale(half)
+    }
+
+    /// 256-bit $e^{v}$ via $v = k\ln 2 + 16w$ ($K = 30$, error $< 2^{-250}$).
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "Clamped exponent |v| <= 1e9 keeps k well inside i64"
+    )]
+    pub fn exp(self) -> Self {
+        if self.words[0] == 0 {
+            return Self::ONE;
+        }
+        let approx = self.round();
+        if approx > 1e9 {
+            return Self::ONE.scale(1_500_000_000);
+        }
+        if approx < -1e9 {
+            return Self::ZERO;
+        }
+        let k = Rounding::round(approx * (1.0 / Tables::LN_2[0])) as i64;
+        let w = self.add(Self::from_i64(k).mul(Self::LN_2).negated()).scale(-4);
+        let (mut acc, mut fact) = (Self::ONE, Self::ONE);
+        for j in (1_u64..=30).rev() {
+            fact = fact.mul(Self::from_u64(j));
+            acc = acc.mul(w).add(fact);
+        }
+        let mut res = acc.mul(fact.recip());
+        for _ in 0..4 {
+            res = res.mul(res);
+        }
+        res.scale(k)
+    }
+
+    /// 256-bit $\ln(v)$ for $v > 0$ via $2\operatorname{atanh}((m - 1)/(m + 1))$.
+    pub fn ln(self) -> Self {
+        let exp = self.exp + 1;
+        let m = self.unit_fraction();
+        let v = Self::ONE.add(m.negated()).mul(Self::ONE.add(m).recip());
+        let v2 = v.mul(v);
+        let (mut sum, mut pow) = (v, v);
+        for k in 1_u64..=86 {
+            pow = pow.mul(v2);
+            let term = pow.mul(Self::from_u64(2 * k + 1).recip());
+            sum = sum.add(term);
+            if !term.is_zero() && term.exponent() < sum.exponent() - 265 {
+                break;
+            }
+        }
+        Self::from_i64(exp)
+            .mul(Self::LN_2)
+            .add(sum.scale(1).negated())
+    }
+
+    /// 256-bit $(\sin(\pi v), \cos(\pi v))$ for $|v| < 2^{50}$.
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "Integer half-turn count |n| < 2^50 fits exactly in i64"
+    )]
+    pub fn sin_cos_pi(self) -> (Self, Self) {
+        let turns = Rounding::round(self.round()) as i64;
+        let frac = self.add(Self::from_i64(turns).negated());
+        let (sin_v, cos_v) = frac.mul(Self::PI).sin_cos_rad();
+        if (turns & 1) != 0 {
+            (sin_v.negated(), cos_v.negated())
+        } else {
+            (sin_v, cos_v)
+        }
+    }
+
+    /// 256-bit $(\sin v, \cos v)$ for $|v| < 2^{48}$.
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "Quadrant count |q| < 2^48 fits exactly in i64"
+    )]
+    pub fn sin_cos_rad(self) -> (Self, Self) {
+        let half_pi = Self::PI.scale(-1);
+        let quad = Rounding::round(self.mul(half_pi.recip()).round()) as i64;
+        let reduced = self.add(Self::from_i64(quad).mul(half_pi).negated());
+        let sq = reduced.mul(reduced);
+        let (mut s_acc, mut s_term, mut c_acc, mut c_term) =
+            (reduced, reduced, Self::ONE, Self::ONE);
+        for step in 1_u64..=28 {
+            let two_k = 2 * step;
+            c_term = c_term
+                .mul(sq)
+                .mul(Self::from_u64((two_k - 1) * two_k).recip())
+                .negated();
+            s_term = s_term
+                .mul(sq)
+                .mul(Self::from_u64(two_k * (two_k + 1)).recip())
+                .negated();
+            c_acc = c_acc.add(c_term);
+            s_acc = s_acc.add(s_term);
+            if !c_term.is_zero() && c_term.exponent() < -265 {
+                break;
+            }
+        }
+        match quad.rem_euclid(4) {
+            0 => (s_acc, c_acc),
+            1 => (c_acc, s_acc.negated()),
+            2 => (s_acc.negated(), c_acc.negated()),
+            _ => (c_acc.negated(), s_acc),
+        }
     }
 
     /// Top 106 significand bits normalized into `Wide` (relative error

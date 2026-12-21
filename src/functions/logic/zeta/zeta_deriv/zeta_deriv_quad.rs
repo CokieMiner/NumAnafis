@@ -52,9 +52,8 @@ impl ZetaDeriv {
     #[cold]
     #[inline(never)]
     pub fn quad_riemann(x: f64, order: u64) -> (Quad, i64) {
-        let pi_half = quad_const(0, 0);
-        let two_pi = quad_const(0, 2);
-        let ln2 = quad_const(1, -1);
+        let pi_half = Quad::PI.scale(-1);
+        let two_pi = Quad::PI.scale(1);
 
         let (h_shift, h_f64): (i32, f64) = if order <= 35 {
             (-4, 1.0 / 16.0)
@@ -72,8 +71,8 @@ impl ZetaDeriv {
         // Locate peak and support [k_lo, k_hi] where log|integrand| >= peak - 195.
         let (k_lo, k_hi, cutoff) = bracket_support(x, w_f64, n_f64, h_f64);
 
-        let step_exp = quad_exp(h_quad, ln2);
-        let step_weight_exp = quad_exp(w_quad.mul(h_quad), ln2);
+        let step_exp = h_quad.exp();
+        let step_weight_exp = w_quad.mul(h_quad).exp();
         let mut cur_exp = Quad::ZERO;
         let mut cur_weight = Quad::ZERO;
 
@@ -90,8 +89,8 @@ impl ZetaDeriv {
             }
             let t_quad = Quad::from_f64(t_f64);
             if since_anchor >= 64 {
-                cur_exp = quad_exp(t_quad, ln2);
-                cur_weight = quad_exp(w_quad.mul(t_quad), ln2);
+                cur_exp = t_quad.exp();
+                cur_weight = w_quad.mul(t_quad).exp();
                 since_anchor = 0;
             } else {
                 cur_exp = cur_exp.mul(step_exp);
@@ -99,7 +98,7 @@ impl ZetaDeriv {
                 since_anchor += 1;
             }
             let u = two_pi.mul(cur_exp);
-            let den = quad_expm1(u, ln2);
+            let den = quad_expm1(u);
             let weight = cur_weight.mul(den.recip());
             let (pr, pi) = quad_complex_pow((t_quad, pi_half.negated()), order);
             let tr = pr.mul(weight);
@@ -113,7 +112,7 @@ impl ZetaDeriv {
         let half = 0.5 * x;
         let m = Rounding::round(half);
         let f = half - m;
-        let (mut sin_q, mut cos_q) = quad_sin_cos_half_turn(f, pi_half);
+        let (mut sin_q, mut cos_q) = Quad::from_f64(f).sin_cos_pi();
         if Self::is_odd_int(m) {
             sin_q = sin_q.negated();
             cos_q = cos_q.negated();
@@ -140,8 +139,7 @@ impl ZetaDeriv {
     #[cold]
     #[inline(never)]
     pub fn quad_far_neg_first(x: f64) -> f64 {
-        let pi_half = quad_const(0, 0);
-        let ln2 = quad_const(1, -1);
+        let pi_half = Quad::PI.scale(-1);
         let ln_two_pi = quad_const(2, 0);
 
         let w_val = Quad::ONE.add(Quad::from_f64(-x));
@@ -151,7 +149,7 @@ impl ZetaDeriv {
         // psi(w) = ln(w) - 1/(2w) - sum_{m=1}^{12} (B_{2m}/(2m)) w^{-2m}
         // For w >= 271, 12 Bernoulli terms leave remainder < 2^-260;
         // |zeta'(w)/zeta(w)| < 2^-270.
-        let mut psi = quad_ln(w_val, ln2).add(inv_w.scale(-1).negated());
+        let mut psi = w_val.ln().add(inv_w.scale(-1).negated());
         let mut pw = inv_w2;
         for &[b_hi, b_lo] in &Tables::ZETA_DERIV_BERNOULLI_DIGAMMA {
             let coeff = Quad::from_f64(b_hi).add(Quad::from_f64(b_lo));
@@ -163,7 +161,7 @@ impl ZetaDeriv {
         let half = 0.5 * x;
         let whole = Rounding::round(half);
         let frac = half - whole;
-        let (mut sin_q, mut cos_q) = quad_sin_cos_half_turn(frac, pi_half);
+        let (mut sin_q, mut cos_q) = Quad::from_f64(frac).sin_cos_pi();
         if Self::is_odd_int(whole) {
             sin_q = sin_q.negated();
             cos_q = cos_q.negated();
@@ -189,10 +187,10 @@ impl ZetaDeriv {
         }
         // Rare finite cancellation right on a zero of zeta'(x) in (-305, -270]:
         // compute G(x) in Quad via Stirling and multiply by bracket!
-        let ln_pi = ln_two_pi.add(ln2.negated());
+        let ln_pi = ln_two_pi.add(Quad::LN_2.negated());
         let mut lg = w_val
             .add(Quad::ONE.scale(-1).negated())
-            .mul(quad_ln(w_val, ln2))
+            .mul(w_val.ln())
             .add(w_val.negated())
             .add(ln_two_pi.scale(-1));
         let mut p_st = inv_w;
@@ -207,7 +205,7 @@ impl ZetaDeriv {
         let ln_g = lg
             .add(Quad::from_f64(x).mul(ln_two_pi))
             .add(ln_pi.negated());
-        quad_exp(ln_g, ln2).mul(bracket).round()
+        ln_g.exp().mul(bracket).round()
     }
 }
 
@@ -320,34 +318,8 @@ fn approx_ln(v: f64) -> f64 {
     hi + lo
 }
 
-/// 256-bit `Quad` exponential $e^{x}$ via $x = k\ln 2 + 16r$ ($|r| < 0.022$, 28 Taylor terms).
-fn quad_exp(x: Quad, ln2: Quad) -> Quad {
-    let xf = x.round();
-    let k_f = Rounding::round(xf * Tables::ZETA_DERIV_INV_LN_2);
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        reason = "Exponents encountered in Quad Riemann/Stirling stay well inside i64"
-    )]
-    let k = k_f as i64;
-    let r = x.add(Quad::from_f64(k_f).mul(ln2).negated()).scale(-4);
-    let mut sum = Quad::ONE;
-    let mut term = Quad::ONE;
-    for j in 1_u64..=28 {
-        term = term.mul(r).mul(Quad::from_u64(j).recip());
-        sum = sum.add(term);
-        if !term.is_zero() && term.exponent() < -265 {
-            break;
-        }
-    }
-    for _ in 0..4 {
-        sum = sum.mul(sum);
-    }
-    sum.scale(k)
-}
-
 /// 256-bit `Quad` $e^{x} - 1$ without cancellation near zero.
-fn quad_expm1(x: Quad, ln2: Quad) -> Quad {
+fn quad_expm1(x: Quad) -> Quad {
     if !x.is_zero() && x.exponent() < -2 {
         let mut sum = x;
         let mut term = x;
@@ -360,66 +332,7 @@ fn quad_expm1(x: Quad, ln2: Quad) -> Quad {
         }
         return sum;
     }
-    quad_exp(x, ln2).add(Quad::ONE.negated())
-}
-
-/// 256-bit `Quad` natural logarithm of a positive `Quad` via $2\operatorname{atanh}((m - 1)/(m + 1))$.
-fn quad_ln(a: Quad, ln2: Quad) -> Quad {
-    let exp = a.exponent() + 1;
-    let m = a.unit_fraction();
-    // m in [1/2, 1), v = (1 - m)/(1 + m) in (0, 1/3], v^2 <= 1/9.
-    let num = Quad::ONE.add(m.negated());
-    let den = Quad::ONE.add(m);
-    let v = num.mul(den.recip());
-    let v2 = v.mul(v);
-    let mut sum = v;
-    let mut pow = v;
-    for k in 1_u64..=86 {
-        pow = pow.mul(v2);
-        let term = pow.mul(Quad::from_u64(2 * k + 1).recip());
-        sum = sum.add(term);
-        if !term.is_zero() && term.exponent() < sum.exponent() - 265 {
-            break;
-        }
-    }
-    let ln_m = sum.scale(1).negated();
-    let exp_q = if exp < 0 {
-        Quad::from_u64(exp.unsigned_abs()).negated()
-    } else {
-        Quad::from_u64(exp.cast_unsigned())
-    };
-    exp_q.mul(ln2).add(ln_m)
-}
-
-/// 256-bit `Quad` $(\sin(\pi f), \cos(\pi f))$ for $|f| \le 1/2$.
-fn quad_sin_cos_half_turn(f: f64, pi_half: Quad) -> (Quad, Quad) {
-    let pi = pi_half.scale(1);
-    let neg = f < 0.0;
-    let af = f.abs();
-    let (reduced, swap) = if af > 0.25 {
-        (0.5 - af, true)
-    } else {
-        (af, false)
-    };
-    let u = Quad::from_f64(reduced).mul(pi);
-    let u2 = u.mul(u);
-    let (mut s_acc, mut s_term) = (u, u);
-    let (mut c_acc, mut c_term) = (Quad::ONE, Quad::ONE);
-    for k in 1_u64..=28 {
-        let two_k = 2 * k;
-        c_term = c_term
-            .mul(u2)
-            .mul(Quad::from_u64((two_k - 1) * two_k).recip())
-            .negated();
-        s_term = s_term
-            .mul(u2)
-            .mul(Quad::from_u64(two_k * (two_k + 1)).recip())
-            .negated();
-        c_acc = c_acc.add(c_term);
-        s_acc = s_acc.add(s_term);
-    }
-    let (s_out, c_out) = if swap { (c_acc, s_acc) } else { (s_acc, c_acc) };
-    (if neg { s_out.negated() } else { s_out }, c_out)
+    x.exp().add(Quad::ONE.negated())
 }
 
 /// Complex integer power $(a + ib)^{p}$ in 256-bit `Quad` by binary exponentiation.

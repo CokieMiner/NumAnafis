@@ -102,7 +102,7 @@ $t\tilde{Q_{E}}(t)\ln(1/t) < 0.05 < 1 \le P_{E}(t)$). Binary32 uses degree-6
 single-word polynomials and `Reduction::evaluate32` (`log.md`,
 $\le 2^{-43.06}$).
 
-In Region E, the reciprocal-modulus transformation (DLMF 19.7.3) with
+In Region E, the imaginary-modulus transformation (DLMF 19.7.2) with
 $s = 1 - m$ and $t = 1/s \in (0, 1/17]$ gives
 
 $$

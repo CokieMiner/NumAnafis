@@ -38,6 +38,7 @@ GENERATORS = (
     "elliptic/elliptic",
     "lambert/lambert",
     "hermite/hermite",
+    "legendre/legendre",
 )
 
 

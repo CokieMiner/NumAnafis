@@ -4,8 +4,9 @@
 //! (`eulerian/polygamma_higher/polygamma_higher.py`), $\operatorname{RN}(1/3)$
 //! (`algebraic/cbrt.py`), $\ln 2$ (`exponential/exp.py`), $\ln\pi$
 //! (`eulerian/beta/beta.py`), $\ln\sqrt{2\pi}$ and $\ln(2\pi)$
-//! (`eulerian/gamma/gamma.py`), $2/\sqrt\pi$ (`error/erf.py`), and $\sqrt\pi$
-//! (`hermite/hermite.py`).
+//! (`eulerian/gamma/gamma.py`), $2/\sqrt\pi$ (`error/erf.py`), $\sqrt\pi$
+//! (`hermite/hermite.py`), $\gamma$, 256-bit $\pi$, and 256-bit $\ln 2$
+//! (`legendre/legendre.py`, `hermite/hermite.py`).
 
 /// The certified constants of the kernels. A constant of one kernel carries
 /// the name of the kernel as a prefix.
@@ -87,6 +88,28 @@ impl Tables {
     pub const SQRT_PI: [f64; 2] = [
         f64::from_bits(0x3ffc_5bf8_91b4_ef6b),
         f64::from_bits(0xbc96_18f1_3eb7_ca89),
+    ];
+
+    /// Euler–Mascheroni constant $\gamma$ as a double word.
+    pub const EULER_GAMMA: [f64; 2] = [
+        f64::from_bits(0x3fe2_788c_fc6f_b619),
+        f64::from_bits(0xbc56_cb90_701f_bfab),
+    ];
+
+    /// Normalized 256-bit significand words of $\pi$ (`exp = 1`).
+    pub const PI_QUAD: [u64; 4] = [
+        0xc90f_daa2_2168_c234,
+        0xc4c6_628b_80dc_1cd1,
+        0x2902_4e08_8a67_cc74,
+        0x020b_bea6_3b13_9b22,
+    ];
+
+    /// Normalized 256-bit significand words of $\ln 2$ (`exp = -1`).
+    pub const LN_2_QUAD: [u64; 4] = [
+        0xb172_17f7_d1cf_79ab,
+        0xc9e3_b398_03f2_f6af,
+        0x40f3_4326_7298_b62d,
+        0x8a0d_175b_8baa_fa2b,
     ];
 
     /// Reinterpret a 1D array of IEEE 754 bit patterns as `f64` at compile time.

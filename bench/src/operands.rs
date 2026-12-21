@@ -28,8 +28,13 @@ pub enum Domain {
     Outside,
     /// `Moderate` divided by 64: small operands of $\ln(1 + x)$.
     Shifted,
-    /// Integer orders $\lbrace 3, \dots, 34\rbrace$ for higher-order `polygamma`.
+    /// Integer orders $\lbrace 3, \dots, 34\rbrace$ for higher-order `polygamma`,
+    /// `zeta_deriv`, `hermite`, and `assoc_legendre`.
     Order,
+    /// Small nonnegative integer orders $\lbrace 0, 1, 2, 3\rbrace$.
+    SmallOrder,
+    /// Zero branch parameter $k = 0$.
+    Zero,
 }
 
 impl Domain {
@@ -58,6 +63,8 @@ impl Domain {
                     Self::Outside => (1.0 + moderate.abs()).copysign(moderate),
                     Self::Shifted => moderate / 64.0,
                     Self::Order => u8::try_from(3 + (word >> 59)).map_or(3.0, f64::from),
+                    Self::SmallOrder => u8::try_from(word >> 62).map_or(0.0, f64::from),
+                    Self::Zero => 0.0,
                 }
             })
             .collect()
@@ -80,15 +87,16 @@ pub trait Format: Numeric + Copy {
             .collect()
     }
 
-    /// Each operand of `domain` with the next two.
+    /// Each operand of `first` with the next of `second` and the one after of `third`.
     #[must_use]
-    fn triples(domain: Domain) -> Vec<(Self, Self, Self)> {
-        let values = Self::operands(domain);
-        values
-            .iter()
-            .zip(values.iter().cycle().skip(1))
-            .zip(values.iter().cycle().skip(2))
-            .map(|((&first, &second), &third)| (first, second, third))
+    fn triples(first: Domain, second: Domain, third: Domain) -> Vec<(Self, Self, Self)> {
+        let one = Self::operands(first);
+        let two = Self::operands(second);
+        let three = Self::operands(third);
+        one.iter()
+            .zip(two.iter().cycle().skip(1))
+            .zip(three.iter().cycle().skip(2))
+            .map(|((&a, &b), &c)| (a, b, c))
             .collect()
     }
 }
@@ -118,8 +126,8 @@ impl Format for f32 {
 /// `Order`; the imaginary part is the operand 509 places later.
 impl Format for Complex<f64> {
     fn operands(domain: Domain) -> Vec<Self> {
-        if matches!(domain, Domain::Order) {
-            return Domain::Order
+        if matches!(domain, Domain::Order | Domain::SmallOrder | Domain::Zero) {
+            return domain
                 .reals()
                 .into_iter()
                 .map(|re| Self { re, im: 0.0 })

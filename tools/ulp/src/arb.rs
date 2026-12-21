@@ -238,19 +238,54 @@ impl Ball {
         result
     }
 
+    pub fn legendre_p(&self, degree: &Self, order: &Self, precision: i64) -> Self {
+        let mut result = Self::new();
+        // SAFETY: all four balls are initialized; `type = 0` selects the Ferrers
+        // function on (-1, 1) with the Condon-Shortley phase (DLMF 14.3.1).
+        unsafe {
+            arb_hypgeom_legendre_p(
+                &raw mut result.0,
+                &raw const degree.0,
+                &raw const order.0,
+                &raw const self.0,
+                0,
+                precision,
+            );
+        }
+        result
+    }
+
+    pub fn sin_cos(&self, precision: i64) -> (Self, Self) {
+        let mut s = Self::new();
+        let mut c = Self::new();
+        // SAFETY: all three balls are initialized.
+        unsafe {
+            arb_sin_cos(&raw mut s.0, &raw mut c.0, &raw const self.0, precision);
+        }
+        (s, c)
+    }
+
+    pub fn is_accurate(&self, precision: u32) -> bool {
+        accurate(&self.0, precision)
+    }
+
     const_prec!(sqrt_pi => arb_const_sqrt_pi, pi => arb_const_pi);
-    unary_exact!(neg => arb_neg);
+    unary_exact!(neg => arb_neg, abs => arb_abs);
     unary_prec!(
         ln => arb_log,
+        acos => arb_acos,
+        sqrt => arb_sqrt,
         zeta => arb_zeta,
         lgamma => arb_lgamma,
+        rgamma => arb_rgamma,
+        sin_pi => arb_sin_pi,
         sqr => arb_sqr,
         inv => arb_inv,
         exp => arb_exp,
         erfc => arb_hypgeom_erfc,
         erfi => arb_hypgeom_erfi,
     );
-    binary_prec!(add => arb_add, min => arb_min, mul => arb_mul);
+    binary_prec!(add => arb_add, sub => arb_sub, min => arb_min, mul => arb_mul, div => arb_div, pow => arb_pow);
 }
 
 impl Drop for Ball {
@@ -703,10 +738,18 @@ unsafe extern "C" {
     fn arb_abs(result: *mut ArbStruct, x: *const ArbStruct);
     fn arb_neg(result: *mut ArbStruct, x: *const ArbStruct);
     fn arb_add(result: *mut ArbStruct, x: *const ArbStruct, y: *const ArbStruct, precision: i64);
+    fn arb_sub(result: *mut ArbStruct, x: *const ArbStruct, y: *const ArbStruct, precision: i64);
     fn arb_add_error(result: *mut ArbStruct, error: *const ArbStruct);
     fn arb_add_ui(result: *mut ArbStruct, x: *const ArbStruct, y: u64, precision: i64);
     fn arb_min(result: *mut ArbStruct, x: *const ArbStruct, y: *const ArbStruct, precision: i64);
     fn arb_mul(result: *mut ArbStruct, x: *const ArbStruct, y: *const ArbStruct, precision: i64);
+    fn arb_div(result: *mut ArbStruct, x: *const ArbStruct, y: *const ArbStruct, precision: i64);
+    fn arb_pow(result: *mut ArbStruct, x: *const ArbStruct, y: *const ArbStruct, precision: i64);
+    fn arb_sqrt(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
+    fn arb_acos(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
+    fn arb_sin_cos(s: *mut ArbStruct, c: *mut ArbStruct, x: *const ArbStruct, precision: i64);
+    fn arb_sin_pi(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
+    fn arb_rgamma(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_sqr(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_inv(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
     fn arb_exp(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);
@@ -716,6 +759,14 @@ unsafe extern "C" {
         result: *mut ArbStruct,
         n: *const ArbStruct,
         z: *const ArbStruct,
+        precision: i64,
+    );
+    fn arb_hypgeom_legendre_p(
+        result: *mut ArbStruct,
+        n: *const ArbStruct,
+        m: *const ArbStruct,
+        z: *const ArbStruct,
+        kind: i32,
         precision: i64,
     );
     fn arb_hypgeom_erfc(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);

@@ -622,6 +622,7 @@ have no proved kernel and return NaN.
 | Function | Scope | Narrow (`f32`) | Wide (`f64`) | Wide subnormal | Proof |
 |---|---|---|---|---|---|
 | `hermite` | real | `0.5 + 2^-18` | `0.5 + 2^-7` | same | `hermite.md`, `hermite_continuous.md`, `hermite_saddle.md`, `hermite_cold.md` |
+| `assoc_legendre` | real | `0.5 + 2^-18` | `0.5 + 2^-7` | same | `legendre.md`, `legendre_math.md`, `legendre_continuous.md`, `legendre_cold.md`, `legendre_quad.md` |
 
 - Real Hermite function $H_{\nu}(x)$ for continuous degree $\nu$ and real
   argument $x$, reducing to the physicists' Hermite polynomials at nonnegative
@@ -632,6 +633,16 @@ have no proved kernel and return NaN.
   $|x| < \sqrt{2\nu + 3}$, or non-integer $\nu > 280$ with
   $-2\sqrt{\nu} < x < 0$), where the envelope exceeds binary64 overflow,
   unresolved overflow signs return NaN.
+- Real associated Legendre (Ferrers) function $P_{\nu}^{\mu}(x)$ on $[-1, 1]$
+  with the Condon–Shortley phase (NIST DLMF 14.3.1), satisfying degree symmetry
+  $P_{-\nu - 1}^{\mu}(x) = P_{\nu}^{\mu}(x)$ (DLMF 14.9.5). Any NaN operand,
+  nonfinite $\nu$ or $\mu$, or $|x| > 1$ returns NaN; integer degrees and
+  orders with $m > n$ vanish identically; endpoints $x = \pm 1$ and $x = 0$
+  follow DLMF 14.8.1–14.8.2, 14.9.8/14.9.10, and 14.5.1 for all finite
+  $\nu, \mu$. Outside the proved interior gate ($|\nu'|, |\mu| \le 512$, or
+  $\nu' \in (512, 2^{36}]$ with $|\mu| \le 64$ on the Hobson or near-endpoint
+  hypergeometric regimes, plus $\nu' \in \lbrace 0, 1\rbrace$ and strict
+  underflow on $x > 0, \mu \le -180$), the kernel returns NaN.
 
 ---
 

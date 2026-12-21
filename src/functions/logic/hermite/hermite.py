@@ -5,8 +5,8 @@ The words are read from `tables/hermite/hermite.rs` and `tables/constants.rs`.
 
 1. Certified constants:
    - `SQRT_PI` (in `tables/constants.rs`): $\sqrt{\pi}$ as a double word, error $< 2^{-105}\sqrt{\pi}$.
+   - `LN_2_QUAD` (in `tables/constants.rs`): top 256 bits of $\ln 2$ (`exp = -1`), error $< 2^{-256}$.
    - `HERMITE_SQRT_PI_QUAD`: top 256 bits of $\sqrt{\pi}$ (`exp = 0`), error $< 2^{-255}$.
-   - `HERMITE_LN_2_QUAD`: top 256 bits of $\ln 2$ (`exp = -1`), error $< 2^{-256}$.
    - `HERMITE_EXPM1_SUB`: $\operatorname{RN}_{64}(1/k!)$ for $k = 3, \dots, 8$,
      evaluating $(e^s - 1 - s)/s^2 = 1/2 + s P(s)$ on $|s| \le 2^{-8}$ to $< 2^{-70}$.
 2. Certified domain thresholds:
@@ -105,11 +105,9 @@ def fmt_hex(w: int) -> str:
 
 def build_constants() -> dict[str, list[int]]:
     sp_q = quad_words(SQRT_PI, 0)
-    ln2_q = quad_words(LN2, -1)
     expm1_sub = [nearest(arb(1) / arb.fac_ui(k)) for k in range(3, 9)]
     return {
         "HERMITE_SQRT_PI_QUAD": sp_q,
-        "HERMITE_LN_2_QUAD": ln2_q,
         "HERMITE_EXPM1_SUB": expm1_sub,
     }
 
@@ -127,14 +125,6 @@ def write_tables(data: dict[str, list[int]]) -> None:
         "    pub const HERMITE_SQRT_PI_QUAD: [u64; 4] = [",
     ]
     for w in data["HERMITE_SQRT_PI_QUAD"]:
-        lines.append(f"        {fmt_hex(w)},")
-    lines.extend([
-        "    ];",
-        "",
-        r"    /// Normalized 256-bit significand words of $\ln 2$ (`exp = -1`).",
-        "    pub const HERMITE_LN_2_QUAD: [u64; 4] = [",
-    ])
-    for w in data["HERMITE_LN_2_QUAD"]:
         lines.append(f"        {fmt_hex(w)},")
     lines.extend([
         "    ];",
@@ -167,7 +157,6 @@ def read_tables() -> dict[str, list[int]]:
         name: read_const_words(TABLES, name)
         for name in (
             "HERMITE_SQRT_PI_QUAD",
-            "HERMITE_LN_2_QUAD",
             "HERMITE_EXPM1_SUB",
         )
     }
@@ -239,7 +228,9 @@ def certify() -> None:
     err_sp_q = upper((SQRT_PI - sp_q) / SQRT_PI)
     assert err_sp_q < arb(2) ** -255
 
-    ln2_int = sum(w << (64 * (3 - i)) for i, w in enumerate(actual["HERMITE_LN_2_QUAD"]))
+    ln2_words = read_const_words(CONSTANTS, "LN_2_QUAD")
+    assert ln2_words == quad_words(LN2, -1), "LN_2_QUAD mismatch in constants.rs"
+    ln2_int = sum(w << (64 * (3 - i)) for i, w in enumerate(ln2_words))
     ln2_q = arb(ln2_int) * (arb(2) ** -256)
     err_ln2 = upper(LN2 - ln2_q)
     assert err_ln2 < arb(2) ** -256

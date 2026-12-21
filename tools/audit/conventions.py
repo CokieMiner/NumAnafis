@@ -51,9 +51,9 @@ SIZE_EXEMPT = {
         "one `impl Numeric for Complex`; the trait contract is reviewed as one block",
     "src/types/logic/real/numeric.rs":
         "one `impl Numeric for Real`; the trait contract is reviewed as one block",
-    "tools/ulp/src/reference/arb.rs":
+    "tools/ulp/src/arb.rs":
         "`Ball` and `Disc` share the six-word Arb ABI structs and clear them on drop",
-    "tools/ulp/src/reference/zeta_deriv/gates.rs":
+    "tools/ulp/src/families/zeta/zeta_deriv/gates.rs":
         "the impl calls four predicates and all twelve share `log2_sum2`; a split must export helpers",
 }
 # ISA and CPU-feature selection lives with the multiplier and root kernels.

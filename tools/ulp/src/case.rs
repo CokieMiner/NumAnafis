@@ -15,7 +15,7 @@ use super::{Components, Hard, Operands};
 /// A real case: operands are the first components, the result is the first.
 macro_rules! real {
     ([$($x:ident),+] => $ours:expr, |$precision:ident| $reference:expr) => {
-        crate::table::Case {
+        crate::case::Case {
             arguments: [$(stringify!($x)),+].len(),
             binary32: |operands: &[f32; 6]| {
                 let [$($x,)+ ..] = *operands;
@@ -25,7 +25,7 @@ macro_rules! real {
                 let [$($x,)+ ..] = *operands;
                 [$ours, 0.0]
             },
-            reference: crate::table::Reference::Real(|operands: &[::rug::Float; 3], $precision: u32| {
+            reference: crate::case::Reference::Real(|operands: &[::rug::Float; 3], $precision: u32| {
                 let [$($x,)+ ..] = operands;
                 $reference
             }),
@@ -43,19 +43,19 @@ macro_rules! real {
 /// A complex case: operand $k$ has components $2k$ and $2k + 1$.
 macro_rules! complex {
     ([$($z:ident),+] => $ours:expr, |$precision:ident| $reference:expr) => {
-        crate::table::Case {
+        crate::case::Case {
             arguments: [$(stringify!($z)),+].len(),
             binary32: |operands: &[f32; 6]| {
-                let [$($z,)+ ..] = crate::table::Case::complex_operands(operands);
+                let [$($z,)+ ..] = crate::case::Case::complex_operands(operands);
                 let result = $ours;
                 [result.re, result.im]
             },
             binary64: |operands: &[f64; 6]| {
-                let [$($z,)+ ..] = crate::table::Case::complex_operands(operands);
+                let [$($z,)+ ..] = crate::case::Case::complex_operands(operands);
                 let result = $ours;
                 [result.re, result.im]
             },
-            reference: crate::table::Reference::Complex(|operands: &[::rug::Complex; 3], $precision: u32| {
+            reference: crate::case::Reference::Complex(|operands: &[::rug::Complex; 3], $precision: u32| {
                 let [$($z,)+ ..] = operands;
                 $reference
             }),
@@ -319,6 +319,7 @@ impl Function {
         table.extend(Self::elliptic());
         table.extend(Self::lambert());
         table.extend(Self::hermite());
+        table.extend(Self::legendre());
         table
     }
 

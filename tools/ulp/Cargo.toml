@@ -15,7 +15,7 @@ std = ["num_anafis/std"]
 
 [dependencies]
 # Links the system GMP, MPFR, and MPC, which the system FLINT 3 (Arb, linked
-# by `reference/arb.rs`) shares: one GMP in the process.
+# by `arb.rs`) shares: one GMP in the process.
 gmp-mpfr-sys = { version = "1.7.1", default-features = false, features = ["mpc", "mpfr", "use-system-libs"] }
 num_anafis = { path = "../..", default-features = false }
 rug = { version = "1.30", default-features = false, features = ["complex", "float", "std"] }

@@ -588,6 +588,55 @@ impl Numeric for Real {
     }
 
     fn assoc_legendre(&self, degree: &Self, order: &Self) -> Self {
+        if let (Self::Int(n), Self::Int(m)) = (degree, order)
+            && self.is_exact()
+            && *self >= Self::from_int(-1)
+            && *self <= Self::one()
+            && let Some(n_eff) = if *n >= 0 {
+                Some(*n)
+            } else {
+                (-1_i64).checked_sub(*n)
+            }
+        {
+            if *m > n_eff {
+                return Self::zero();
+            }
+            if *m == 0 {
+                if n_eff == 0 {
+                    return Self::one();
+                }
+                if n_eff == 1 {
+                    return self.clone();
+                }
+                if n_eff <= 24 {
+                    let mut p0 = Self::one();
+                    let mut p1 = self.clone();
+                    let mut exact = Some(p1.clone());
+                    for k in 1..n_eff {
+                        let next = Self::from_int(2 * k + 1)
+                            .checked_mul(self)
+                            .and_then(|v| v.checked_mul(&p1))
+                            .zip(Self::from_int(k).checked_mul(&p0))
+                            .and_then(|(l, r)| l.checked_sub(&r))
+                            .and_then(|num| num.checked_div(&Self::from_int(k + 1)));
+                        let Some(val) = next else {
+                            exact = None;
+                            break;
+                        };
+                        p0 = p1;
+                        p1 = val;
+                        exact = Some(p1.clone());
+                    }
+                    if let Some(val) = exact {
+                        return val;
+                    }
+                }
+            } else if (*self == Self::one() || (*self == Self::from_int(-1) && *m >= -n_eff))
+                && *m != 0
+            {
+                return Self::zero();
+            }
+        }
         Self::Float(Numeric::assoc_legendre(
             &self.float_value(),
             &degree.float_value(),

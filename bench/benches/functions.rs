@@ -144,6 +144,41 @@ macro_rules! binary {
     )+};
 }
 
+/// Functions of three operands: the domains of each operand, the formats with
+/// a native kernel, and `std` where `std` has the function.
+macro_rules! ternary {
+    ($($name:ident($first:ident, $second:ident, $third:ident) [$($format:ty),+] $($reference:ident)?;)+) => {$(
+        mod $name {
+            #[divan::bench(types = [$($format),+])]
+            fn num<T: crate::Format>(bencher: divan::Bencher<'_, '_>) {
+                crate::Measure::ternary(
+                    bencher,
+                    &T::triples(
+                        crate::Domain::$first,
+                        crate::Domain::$second,
+                        crate::Domain::$third,
+                    ),
+                    |a: T, b: T, c: T| num_anafis::Numeric::$name(&a, &b, &c),
+                );
+            }
+            $(
+                #[divan::bench(types = [f32, f64])]
+                fn $reference<T: crate::Reference>(bencher: divan::Bencher<'_, '_>) {
+                    crate::Measure::ternary(
+                        bencher,
+                        &T::triples(
+                            crate::Domain::$first,
+                            crate::Domain::$second,
+                            crate::Domain::$third,
+                        ),
+                        <T as crate::Reference>::$name,
+                    );
+                }
+            )?
+        }
+    )+};
+}
+
 unary! {
     sqrt(Positive) [f32, f64, crate::C32, crate::C64] std;
     rsqrt(Positive) [f32, f64, crate::C32, crate::C64];
@@ -217,28 +252,13 @@ binary! {
     polygamma(Moderate, Order) [f32, f64, crate::C32, crate::C64];
     zeta_deriv(Moderate, Order) [f32, f64, crate::C32, crate::C64];
     beta(Moderate, Moderate) [f32, f64, crate::C32, crate::C64];
+    lambert_w(Positive, Zero) [f32, f64];
     hermite(Moderate, Order) [f32, f64];
 }
 
-/// $xy + z$: one rounding for the real formats, componentwise bounds for the
-/// complex ones.
-mod mul_add {
-    #[divan::bench(types = [f32, f64, crate::C32, crate::C64])]
-    fn num<T: crate::Format>(bencher: divan::Bencher<'_, '_>) {
-        crate::Measure::ternary(
-            bencher,
-            &T::triples(crate::Domain::Moderate),
-            |x: T, y: T, z: T| num_anafis::Numeric::mul_add(&x, &y, &z),
-        );
-    }
-    #[divan::bench(types = [f32, f64])]
-    fn std<T: crate::Reference>(bencher: divan::Bencher<'_, '_>) {
-        crate::Measure::ternary(
-            bencher,
-            &T::triples(crate::Domain::Moderate),
-            <T as crate::Reference>::mul_add,
-        );
-    }
+ternary! {
+    mul_add(Moderate, Moderate, Moderate) [f32, f64, crate::C32, crate::C64] std;
+    assoc_legendre(Unit, Order, SmallOrder) [f32, f64];
 }
 
 /// Complex products.
@@ -262,20 +282,5 @@ mod div {
             &T::pairs(crate::Domain::Moderate, crate::Domain::Moderate),
             |z: T, w: T| z / w,
         );
-    }
-}
-
-/// Real Lambert $W$ ($W_{0}$ on $[2^{-10}, 2^{6})$).
-mod lambert_w {
-    #[divan::bench(types = [f32, f64])]
-    fn num<T: crate::Format + Default>(bencher: divan::Bencher<'_, '_>) {
-        let zero = T::default();
-        let pairs: Vec<(T, T)> = T::operands(crate::Domain::Positive)
-            .into_iter()
-            .map(|x| (x, zero))
-            .collect();
-        crate::Measure::binary(bencher, &pairs, |x: T, branch: T| {
-            num_anafis::Numeric::lambert_w(&x, &branch)
-        });
     }
 }

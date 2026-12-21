@@ -16,12 +16,13 @@
 //!
 //! | Module | Contents |
 //! |---|---|
+//! | `arb` | Safe FLINT 3 / Arb FFI wrapper (`Ball` and `Disc`) |
+//! | `case` | `Function`, `Case`, `Bound`, `Reference`, and the table registry |
 //! | `cli` | The options and the selection of functions |
-//! | `table` | The measured functions: kernels, references, bounds, hard operands |
-//! | `reference` | Special-value conventions, mixed-bound magnitudes, and Arb references |
-//! | `sample` | Operand generation: the generator, input modes, and hard operands |
-//! | `native` | The native formats and their exact MPFR values |
+//! | `families` | Measured families: bounds, references, and hard operands |
 //! | `measure` | The error of each component, the parallel run, and the report |
+//! | `native` | The native formats and their exact MPFR values |
+//! | `sample` | Counter-based RNG and input modes |
 
 #![expect(
     clippy::print_stdout,
@@ -29,28 +30,23 @@
     reason = "the tool reports on the standard streams"
 )]
 
+mod arb;
+#[macro_use]
+mod case;
 mod cli;
+mod families;
 mod measure;
 mod native;
-mod reference;
 mod sample;
-mod table;
 
 use std::{env::args, process::ExitCode};
 
+use arb::{Ball, Disc};
+use case::{Bound, Case, Function, Reference};
 use cli::{Options, USAGE};
 use measure::Summary;
 use native::{Components, Format, Native, Operands};
-use reference::{
-    AlgebraicReference, CircularReference, ComplexError, ComplexEulerian, EllipticReference,
-    ExponentialReference, HermiteReference, LambertReference, LogarithmReference, RealError,
-    RealEulerian, Reciprocal, ZetaReference,
-};
-use sample::{
-    AlgebraicHard, CircularHard, Draw, EllipticHard, ErrorHard, EulerianHard, ExponentialHard,
-    Hard, HermiteHard, Inputs, LambertHard, LogarithmHard, PowerBase, Rng, ZetaHard,
-};
-use table::{Bound, Case, Function, Reference};
+use sample::{Draw, Hard, Inputs, Rng};
 
 fn main() -> ExitCode {
     let options = match Options::parse(args().skip(1)) {

@@ -8,8 +8,8 @@ use crate::{traits::Numeric, types::Number};
 use super::{
     Arcsine, Arctangent, AreaSine, AreaTangent, BetaFunction, Circular, CubeRoot, DawsonIntegral,
     EllipticIntegral, ErrorFunction, Exponential, Exponentiation, Fused, GammaFunction,
-    HermiteFunction, Hyperbolic, Hypotenuse, LambertFunction, Logarithm, PolygammaFunction, Root,
-    Rounding, ZetaDerivFunction, ZetaFunction,
+    HermiteFunction, Hyperbolic, Hypotenuse, LambertFunction, LegendreFunction, Logarithm,
+    PolygammaFunction, Root, Rounding, ZetaDerivFunction, ZetaFunction,
 };
 
 /// Bind every function to its native real kernel.
@@ -173,9 +173,9 @@ macro_rules! impl_numeric_real {
             );
             impl_numeric_real!(@pair Circular: sin_cos; Hyperbolic: sinh_cosh;);
             impl_numeric_real!(@unary EllipticIntegral: elliptic_k elliptic_e;);
+            impl_numeric_real!(@ternary LegendreFunction: assoc_legendre;);
             impl_numeric_real!(@nan <$float>::NAN;
                 binary: bessel_j bessel_y bessel_i bessel_k;
-                ternary: assoc_legendre;
             );
         }
     };
@@ -197,9 +197,14 @@ macro_rules! impl_numeric_real {
             $family::$name(*self)
         }
     )+ };
-    (@nan $nan:expr; binary: $($b:ident)+; ternary: $($t:ident)+;) => {
+    (@ternary $($family:ident: $name:ident;)+) => { $(
+        #[inline]
+        fn $name(&self, first: &Self, second: &Self) -> Self {
+            $family::$name(*self, *first, *second)
+        }
+    )+ };
+    (@nan $nan:expr; binary: $($b:ident)+;) => {
         $( #[inline] fn $b(&self, _other: &Self) -> Self { $nan } )+
-        $( #[inline] fn $t(&self, _first: &Self, _second: &Self) -> Self { $nan } )+
     };
 }
 

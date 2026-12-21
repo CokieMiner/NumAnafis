@@ -13,14 +13,6 @@ impl Tables {
         0xe508_05e9_f50a_3a37,
     ];
 
-    /// Normalized 256-bit significand words of $\ln 2$ (`exp = -1`).
-    pub const HERMITE_LN_2_QUAD: [u64; 4] = [
-        0xb172_17f7_d1cf_79ab,
-        0xc9e3_b398_03f2_f6af,
-        0x40f3_4326_7298_b62d,
-        0x8a0d_175b_8baa_fa2b,
-    ];
-
     /// $\operatorname{RN_{64}}(1/k!)$ for $k = 3, \dots, 8$ in
     /// $(e^s - 1 - s)/s^2 = 1/2 + s P(s)$ on $|s| \le 2^{-8}$.
     pub const HERMITE_EXPM1_SUB: [f64; 6] = Self::f64_1d([

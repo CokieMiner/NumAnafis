@@ -9,9 +9,6 @@ use super::{
     Reduction, Rounding, Tables, Wide,
 };
 
-/// 256-bit $\ln 2$ (`exp = -1`, certified in `hermite.py`).
-const LN2_QUAD: Quad = Quad::from_parts(false, -1, Tables::HERMITE_LN_2_QUAD);
-
 /// 256-bit $\sqrt{\pi}$ (`exp = 0`, certified in `hermite.py`).
 const SQRT_PI_QUAD: Quad = Quad::from_parts(false, 0, Tables::HERMITE_SQRT_PI_QUAD);
 
@@ -231,7 +228,7 @@ fn quad_saddle_unnorm(x: Quad, q: Quad) -> (Quad, Quad, Wide) {
             if psi.round() < -180.0 {
                 break;
             }
-            let e0 = quad_exp(psi);
+            let e0 = psi.exp();
             j0 = j0.add(e0);
             j1 = j1.add(e0.mul(em1.add(Quad::ONE)));
         }
@@ -255,38 +252,6 @@ fn quad_saddle_unnorm(x: Quad, q: Quad) -> (Quad, Quad, Wide) {
     (u0, u1, c_wide)
 }
 
-/// 256-bit `Quad` $e^{z}$ via reduction modulo $\ln 2$, halving by 16, and
-/// exact 30-term Horner polynomial.
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    clippy::cast_precision_loss,
-    reason = "|shift| < 4000 fits exactly in i64 and f64"
-)]
-fn quad_exp(arg: Quad) -> Quad {
-    if arg.is_zero() {
-        return Quad::ONE;
-    }
-    let approx = arg.round();
-    if approx < -2000.0 {
-        return Quad::ZERO;
-    }
-    let shift = Rounding::round(approx * (Tables::EXP_NARROW[0] * 0.03125)) as i64;
-    let reduced = arg.add(LN2_QUAD.mul(Quad::from_f64(shift as f64)).negated());
-    let scaled = reduced.scale(-4);
-    let mut acc = Quad::ONE;
-    let mut fact = Quad::ONE;
-    for j in (1..=30_u64).rev() {
-        fact = fact.mul(Quad::from_u64(j));
-        acc = acc.mul(scaled).add(fact);
-    }
-    let mut val = acc.mul(fact.recip());
-    for _ in 0..4 {
-        val = val.mul(val);
-    }
-    val.scale(shift)
-}
-
 /// 256-bit `Quad` pair $(e^{s} - 1, e^{s} - 1 - s)$ without cancellation near 0.
 fn quad_expm1_sub(s: Quad) -> (Quad, Quad) {
     if s.is_zero() {
@@ -302,7 +267,7 @@ fn quad_expm1_sub(s: Quad) -> (Quad, Quad) {
         let em1_sub = s.mul(s).mul(acc).mul(fact.scale(1).recip());
         (s.add(em1_sub), em1_sub)
     } else {
-        let e_s = quad_exp(s);
+        let e_s = s.exp();
         let em1 = e_s.add(Quad::ONE.negated());
         let em1_sub = em1.add(s.negated());
         (em1, em1_sub)

@@ -11,6 +11,7 @@ mod exponential;
 mod hermite;
 mod hyperbolic;
 mod lambert;
+mod legendre;
 mod logarithm;
 mod shared;
 mod support;
