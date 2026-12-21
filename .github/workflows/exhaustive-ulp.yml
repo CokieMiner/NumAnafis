@@ -103,11 +103,11 @@ jobs:
                   {"shard": "elliptic-e", "functions": "elliptic_e", "range": ""},
               ]
               for fn, n in [
-                  ("gamma", 4),
-                  ("lgamma", 4),
-                  ("digamma", 2),
-                  ("trigamma", 2),
-                  ("tetragamma", 2),
+                  ("gamma", 6),
+                  ("lgamma", 6),
+                  ("digamma", 8),
+                  ("trigamma", 8),
+                  ("tetragamma", 6),
                   ("zeta", 4),
               ]:
                   for k in range(1, n + 1):

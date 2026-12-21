@@ -30,13 +30,13 @@ impl ZetaDerivArb {
             reason = "log2 of finite f64 lies in [-1074, 1024]"
         )]
         let extra = re.abs().max(y).log2().max(0.0).ceil() as i64;
-        let use_cauchy = y > 4096.0 && order >= 2 && re > -strip_edge;
         let track_lhp_gap = re < -0.5 && (y > ZetaDerivRef::RS_T_MAX || re <= -270.0);
-        let accuracy = if use_cauchy || y > ZetaDerivRef::RS_T_MAX || re <= -270.0 {
+        let accuracy = if y > 4096.0 || re <= -270.0 {
             if precision <= 128 { 56 } else { 80 }
         } else {
             precision
         };
+        let use_cauchy = y > 4096.0 && order >= 2 && re > -strip_edge;
         let start = if use_cauchy {
             i64::from(accuracy) + 96 + extra.min(64)
         } else {
@@ -45,7 +45,7 @@ impl ZetaDerivArb {
         let max_doublings = if y > 4096.0 || re <= -270.0 { 4 } else { 8 };
         let (first, second) =
             Disc::converge_with(precision, accuracy, start, max_doublings, |working| {
-                if re >= 0.0 || (re >= -0.5 && y < 0.25) {
+                if re >= 0.0 || (re >= -0.5 && (y < 0.25 || y > 4096.0 || order <= 1)) {
                     if y > 4096.0 && order >= 2 {
                         return Self::cauchy_zeta_deriv(re, y, order, accuracy, working);
                     }
@@ -397,7 +397,13 @@ fn reflected_zeta_jet(w: &Disc, w_re: f64, y: f64, nf: f64, len: usize, working:
         return out;
     }
     let mut raw = if y > 4096.0 {
-        w.zeta_jet_rs(len, working)
+        // `acb_dirichlet_zeta_jet_rs` requires Im(w) > 0; conjugate w = (1 - x) - iy
+        // to the upper half-plane and conjugate the resulting jet back.
+        let mut conj = Disc::from_balls(&w.real(), &w.imag().neg()).zeta_jet_rs(len, working);
+        for slot in &mut conj {
+            *slot = Disc::from_balls(&slot.real(), &slot.imag().neg());
+        }
+        conj
     } else {
         w.zeta_jet(len, working, false)
     };

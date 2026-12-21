@@ -78,4 +78,15 @@ fn negative_pole_disk_reference_converges() {
             && (v_tiny.imag().to_f64() - 6.980_122_858_889_486e-2).abs() < 1.0e-15,
         "zeta_deriv((-MIN_POSITIVE, 3), 3) = {v_tiny}"
     );
+
+    // Reflected zeta_jet_rs with y > 4096 and n = 1: w = 1 - z has Im(w) < 0
+    // and must be conjugated into the upper half-plane before calling zeta_jet_rs.
+    let z_rs = Mpc::with_val(256, (-7.470_458_555_671_022e-2, 4_096.000_000_000_004));
+    let ord1 = Mpc::with_val(256, (1.0, 0.0));
+    let v_rs = ZetaReference::complex_deriv(&z_rs, &ord1, 256);
+    assert!(
+        (v_rs.real().to_f64() - (-1.037_051_870_475_195_6e2)).abs() < 1.0e-12
+            && (v_rs.imag().to_f64() - 3.775_463_694_467_140_4e2).abs() < 1.0e-12,
+        "zeta_deriv((-0.0747..., 4096.000000000004), 1) = {v_rs}"
+    );
 }

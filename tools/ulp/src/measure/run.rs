@@ -8,6 +8,14 @@ use rug::{Complex as Mpc, Float};
 
 use super::{Bound, Case, Native, Operands, Options, Outcome, Reference, Rng, Site, Summary};
 
+/// Contiguous `f32` word block size for balanced exhaustive sharding.
+///
+/// Dividing `2^32` into `2^20` blocks of `4096` words and interleaving them
+/// round-robin across shards and worker threads gives every shard and core the
+/// same mix of subnormals, poles, and fast overflow regions while preserving
+/// cache and branch-predictor locality inside each block.
+const EXHAUSTIVE_BLOCK: u64 = 4096;
+
 impl Summary {
     /// Measure `case` in format `T` over the requested operands, in parallel.
     pub fn measure<T: Native>(case: &Case, options: &Options) -> Self {
@@ -16,6 +24,9 @@ impl Summary {
         } else {
             options.samples
         };
+        if options.exhaustive {
+            return Self::measure_exhaustive::<T>(case, options, total);
+        }
         let (range_start, range_end) = match options.shard {
             Some((index, count)) => (
                 (total * (index - 1)).div_euclid(count),
@@ -37,16 +48,59 @@ impl Summary {
                         for index in range_start + (span * worker).div_euclid(threads)
                             ..range_start + (span * (worker + 1)).div_euclid(threads)
                         {
-                            let components = if options.exhaustive {
-                                array::from_fn(|component| {
-                                    T::from_word(if component == 0 { index } else { 0 })
-                                })
-                            } else {
-                                options
-                                    .inputs
-                                    .operands::<T>(case, &mut Rng::new(options.seed, index))
-                            };
+                            let components = options
+                                .inputs
+                                .operands::<T>(case, &mut Rng::new(options.seed, index));
                             evaluate(case, &components, &mut summary);
+                        }
+                        summary
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .fold(Self::default(), |mut all, worker| {
+                    all.merge(worker.join().expect("a measuring thread panicked"));
+                    all
+                })
+        })
+    }
+
+    /// Measure `case` exhaustively over `0..total` using block-strided sharding.
+    fn measure_exhaustive<T: Native>(case: &Case, options: &Options, total: u64) -> Self {
+        debug_assert_eq!(
+            total % EXHAUSTIVE_BLOCK,
+            0,
+            "exhaustive range must be a multiple of EXHAUSTIVE_BLOCK"
+        );
+        let num_blocks = total.div_euclid(EXHAUSTIVE_BLOCK);
+        let (shard_idx, shard_count) = options.shard.map_or((0, 1), |(k, n)| (k - 1, n));
+        let shard_blocks = if shard_idx < num_blocks {
+            (num_blocks - 1 - shard_idx).div_euclid(shard_count) + 1
+        } else {
+            0
+        };
+        let threads = options.threads.min(shard_blocks.max(1));
+        let stride = threads * shard_count;
+        scope(|pool| {
+            #[expect(
+                clippy::needless_collect,
+                reason = "every worker starts before the first join"
+            )]
+            let workers: Vec<_> = (0..threads)
+                .map(|worker| {
+                    pool.spawn(move || {
+                        let mut summary = Self::default();
+                        let mut block = shard_idx + worker * shard_count;
+                        while block < num_blocks {
+                            let start = block * EXHAUSTIVE_BLOCK;
+                            for index in start..start + EXHAUSTIVE_BLOCK {
+                                let components = array::from_fn(|component| {
+                                    T::from_word(if component == 0 { index } else { 0 })
+                                });
+                                evaluate(case, &components, &mut summary);
+                            }
+                            block += stride;
                         }
                         summary
                     })
