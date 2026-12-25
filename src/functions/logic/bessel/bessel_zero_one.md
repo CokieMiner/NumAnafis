@@ -55,6 +55,10 @@ $P_{\nu}, Q_{\nu}$ (degree 22, error $< 2^{-70}$), $K_{\nu e} = e^{x}\sqrt{x}K_{
 For $x \ge 64$, the 20-term ($I, K$) and 24-term ($P, Q$) exact Hankel
 asymptotic expansions have Olver remainder $< 2^{-81}$ and $< 2^{-93}$
 respectively (`bessel.py`), with $e^{-2x} \le e^{-128} < 2^{-184}$ for $I$.
+For $J_{\nu}$ and $Y_{\nu}$, $x \ge 2^{110}$ returns $(P_{\nu}, Q_{\nu}) = (1, 0)$
+($|P_{\nu} - 1| < 2^{-223}$, $|Q_{\nu}| < 2^{-111}$), keeping `M::double_reciprocal`
+below Dekker's $2^{996}$ split limit.
+
 Thresholds $x > 714$ ($I_{\nu} = +\infty$) and $x > 746$ ($K_{\nu} = +0$)
 certify exact overflow and underflow; intermediate scaling through
 `Power::wide_exp` and `Wide::round` preserves the bound across all binary64

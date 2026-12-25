@@ -397,6 +397,9 @@ impl BesselZeroOne {
                 BesselMath::eval_poly_dw::<M, 27, 4>(s, &q_row),
             ];
         }
+        if x >= f64::from_bits(0x46d0_0000_0000_0000) {
+            return [(1.0, 0.0), (0.0, 0.0)];
+        }
         let (rhi, rlo) = M::double_reciprocal((x, 0.0));
         let inv_8x = (rhi.scale(-3), rlo.scale(-3));
         let four_nu2 = if ONE { 4.0 } else { 0.0 };

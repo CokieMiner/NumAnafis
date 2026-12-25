@@ -158,6 +158,12 @@ impl BesselMath {
     )]
     #[inline(always)]
     pub fn hankel_pq_dw<M: Multiplier>(nu: f64, x: f64) -> Option<[(f64, f64); 2]> {
+        if x < 2.0 || nu.abs() >= 79.5 {
+            return None;
+        }
+        if x >= f64::from_bits(0x4810_0000_0000_0000) {
+            return Some([(1.0, 0.0), (0.0, 0.0)]);
+        }
         let four_nu2 = M::scale_double(4.0, M::two_product(nu, nu));
         let (hi, lo) = M::double_reciprocal((x, 0.0));
         let inv_8x = (hi.scale(-3), lo.scale(-3));
@@ -211,8 +217,11 @@ impl BesselMath {
     )]
     #[inline(always)]
     pub fn hankel_ik_dw<M: Multiplier>(nu: f64, x: f64, is_k: bool) -> Option<(f64, f64)> {
-        if !is_k && x < 38.0 {
+        if x < if is_k { 2.0 } else { 38.0 } || nu.abs() >= 79.5 {
             return None;
+        }
+        if x >= f64::from_bits(0x4810_0000_0000_0000) {
+            return Some((1.0, 0.0));
         }
         let four_nu2 = M::scale_double(4.0, M::two_product(nu, nu));
         let (hi, lo) = M::double_reciprocal((x, 0.0));
@@ -282,9 +291,11 @@ impl BesselMath {
                 Tables::LN_2.into(),
             );
             let phi_per_nu = f64::double_difference_norm(ln_ratio, (1.0, 0.0));
+            let nu_scaled = nu.scale(-nu_exp);
+            let phi_scaled = M::double_product_norm((nu_scaled, 0.0), phi_per_nu);
             return DebyeParts {
-                phi: M::double_product_norm((nu, 0.0), phi_per_nu),
-                r_scaled: (nu.scale(-nu_exp), 0.0),
+                phi: (phi_scaled.0.scale(nu_exp), phi_scaled.1.scale(nu_exp)),
+                r_scaled: (nu_scaled, 0.0),
                 scale_exp: nu_exp,
             };
         }

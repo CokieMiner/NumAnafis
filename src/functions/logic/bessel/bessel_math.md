@@ -52,7 +52,11 @@ the $\nu \in \lbrace 0, 1\rbrace$ panels) and delegate near-zero brackets to
   $\sinh(\alpha\mu)/\alpha$ without $0/0$ cancellation via 8-term double-word
   even series for $|\alpha\mu| < 2^{-6}$ (truncation $< 2^{-134}$) and
   `Power::wide_exp` otherwise.
-- **`hankel_pq_dw` and `hankel_ik_dw`:** Accumulate $a_{m}(\nu)/x^{m}$ via
+- **`hankel_pq_dw` and `hankel_ik_dw`:** Guarded to $|\nu| < 79.5$ and
+  $x \ge 2$ ($x \ge 38$ for $I_{\nu}$). For $x \ge 2^{130}$, every term ratio
+  is $< 2^{-118}$, so $(1, 0)$ for $(P, Q)$ and $1$ for $I, K$ hold to
+  $< 2^{-117}$ while keeping `M::double_reciprocal` inside Dekker's split
+  range. Otherwise, accumulate $a_{m}(\nu)/x^{m}$ via
 $$
 a_{m}(\nu) = a_{m - 1}(\nu)\frac{4\nu^{2} - (2m - 1)^{2}}{8m}
 $$
@@ -72,11 +76,10 @@ $$
 \phi_{K}(\nu, x) = \nu\operatorname{arsinh}(\nu/x) - \sqrt{x^{2} + \nu^{2}}, \qquad
 R = \sqrt{x^{2} + \nu^{2}} = r\cdot 2^{e}
 $$
-  across the full binary64 range without overflow or underflow: exact
-  asymptotics when $|e_{\nu} - e_{x}| > 60$
-  ($\phi_{K} = \nu(\ln(2\nu/x) - 1)$ or $\phi_{K} = -x + \nu^{2}/x$ to
-  $> 120$ bits), and $2^{-\max(e_{x}, e_{\nu})}$-rescaled double-word
-  `asinh_pos_dw` and `M::double_sqrt` otherwise.
+  across binary64 without overflow or underflow: for $|e_{\nu} - e_{x}| > 60$,
+  $\phi_{K} = 2^{e_{\nu}}\cdot (\nu 2^{-e_{\nu}})(\ln(2\nu/x) - 1)$ (keeping
+  `M::double_product_norm` in Dekker's range) or $\phi_{K} = -x + \nu^{2}/x$;
+  otherwise $2^{-\max(e_{x}, e_{\nu})}$-rescaled `asinh_pos_dw` and `M::double_sqrt`.
 - **`debye_jy_exponent_approx`:** Evaluates
   $\nu(\operatorname{arcosh}(\nu/x) - \sqrt{1 - (x/\nu)^{2}})$ for
   $0 < x < \nu$ (DLMF 10.41.3–10.41.4); with margin $> 760$, this strictly
