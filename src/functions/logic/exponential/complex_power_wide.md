@@ -2,9 +2,10 @@
 
 The notation, the special values, and the error measure are those of
 `complex_power.md`: errors are in ulps of the exact value per component
-(`multiplier.md` notation, $u = 2^{-53}$), $S = |z^w| = e^{A}$, and every
-computation uses `Dekker`. `complex_power.py` certifies the error sums below,
-with the models of `pow.py`, `arctangent.py`, and `complex.py`.
+(`multiplier.md` notation, $u = 2^{-53}$), $S = |z^w| = e^{A}$, and the cold
+path dispatches via `WidePower` (`Fma` or `Dekker`, bounded by `Dekker`).
+`complex_power.py` certifies the error sums below, with the models of `pow.py`,
+`arctangent.py`, and `complex.py`.
 
 | Operands | binary64 |
 |---|---|
@@ -94,7 +95,8 @@ $e^{A + e\ln 2}(h + l)$ by `Power::cold_product`, so that its clamp of the
 exponent to $[-760, 1460]$ acts on the component. With
 $|\alpha| + |\beta| \le 2 \cdot 2^{-62}$, the angle below $2^{-99}$,
 $A + e\ln 2$ within $5u^2(1500 + 3300\ln 2)$, and the evaluation of
-`complex.md` with `Dekker` and the shifted tail ($\delta \le 0.030807u$), the
+`complex.md` (`Fma` or `Dekker`, bounded by `Dekker`) and the shifted tail
+($\delta \le 0.030807u$), the
 result satisfies $0.5$ ULP $+ 2^{-4.26}$ ULP($S$), and
 $0.75$ ULP $+ 2^{-4}$ ULP($S$) for a subnormal component.
 

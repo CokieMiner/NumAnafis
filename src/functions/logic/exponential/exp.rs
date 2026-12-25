@@ -12,7 +12,7 @@
 //! proofs are in `exp.md`, and `exp.py` certifies the table, the constants,
 //! and the polynomials.
 
-use super::{BINARY_BASE, Binary, Dekker, Kernel, Multiplier, NATURAL_BASE, Rounding, SHIFT, Tables, Wide};
+use super::{BINARY_BASE, Binary, Kernel, Multiplier, NATURAL_BASE, Rounding, SHIFT, Tables, Wide};
 
 /// $1.5 \cdot 2^{45}$ and $1.5 \cdot 2^{47}$: rounding to multiples of $2^{-7}$
 /// and $2^{-5}$.
@@ -108,7 +108,7 @@ impl<const BASE: u8> Kernel for Binary64Exponential<BASE> {
         if x.to_bits() & 0x7fff_ffff_ffff_ffff < limit {
             Power::reduce::<M, BASE>(x).value::<M>()
         } else {
-            extreme::<BASE>(x)
+            ExtremeExponential::<BASE>::evaluate_cold(x, (), ())
         }
     }
 }
@@ -191,6 +191,82 @@ impl<const BASE: u8> Kernel for Binary32Exponential<BASE> {
     }
 }
 
+/// $e^x - 1$ for zeros, NaN, and $|x| \ge 690$: $-1$ below, $e^x$ above.
+#[cold]
+#[inline(never)]
+fn extreme_minus_one(x: f64) -> f64 {
+    if x.is_nan() || x == 0.0 {
+        x + x
+    } else if x < 0.0 {
+        -1.0
+    } else {
+        ExtremeExponential::<NATURAL_BASE>::evaluate_cold(x, (), ())
+    }
+}
+
+/// NaN, overflow, and underflow; a result beyond $2^{\pm 1010}$ is scaled
+/// in two steps so that the first result is normal.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeExponential<const BASE: u8>;
+
+impl<const BASE: u8> Kernel for ExtremeExponential<BASE> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        // Beyond these, the result rounds to +inf or +0.
+        let (low, high) = match BASE {
+            NATURAL_BASE => (-746.0, 710.0),
+            BINARY_BASE => (-1076.0, 1024.0),
+            _ => (-324.0, 308.5),
+        };
+        if x.is_nan() {
+            return x + x;
+        }
+        if x >= high {
+            return f64::INFINITY;
+        }
+        if x <= low {
+            return 0.0;
+        }
+        Power::reduce::<M, BASE>(x).limit::<M>()
+    }
+}
+
+/// $e^{y + y_{l}}$ for $|y| \ge 700$: $+\infty$ from 710, $+0$ up to $-746$,
+/// and between them the two-factor scale of `Power::limit`.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeSum;
+
+impl Kernel for ExtremeSum {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(high: f64, low: f64, (): ()) -> f64 {
+        if high >= 710.0 {
+            f64::INFINITY
+        } else if high <= -746.0 {
+            0.0
+        } else {
+            Power::reduce_sum::<M>(high, low).limit::<M>()
+        }
+    }
+}
+
 /// $b^x \approx 2^m T (1 + t)$, with $T$ the nearest binary64 value of
 /// $2^{j/128}$ (binary32: $2^{j/32}$) read from `EXP_TABLE`.
 #[derive(Clone, Copy, Debug)]
@@ -215,7 +291,7 @@ impl Power {
         if high.to_bits() & 0x7fff_ffff_ffff_ffff < 0x4085_e000_0000_0000 {
             Self::exponential_sum::<M>(high, low)
         } else {
-            extreme_sum(high, low)
+            ExtremeSum::evaluate_cold(high, low, ())
         }
     }
 
@@ -256,7 +332,13 @@ impl Power {
 
     /// $e^{h + l}$ as `Wide` (relative error $< 2^{-95}$) for $|h| \le 10^{5}$,
     /// saturating the exponent to $\pm 10^{5}$ beyond.
-    #[expect(clippy::as_conversions, clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::inline_always, reason = "|k| <= 150000 fits exactly in i64 and f64")]
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::inline_always,
+        reason = "|k| <= 150000 fits exactly in i64 and f64"
+    )]
     #[inline(always)]
     pub fn wide_exp<M: Multiplier>(high: f64, low: f64) -> Wide {
         if high.abs() >= 1e5 {
@@ -271,12 +353,12 @@ impl Power {
         let w = Wide::new((r_hi * 0.0625, r_lo * 0.0625), 0);
         let (mut acc, mut fact) = (Wide::new((1.0, 0.0), 0), Wide::new((1.0, 0.0), 0));
         for j in (1..=14_u32).rev() {
-            fact = fact.times(Wide::new((f64::from(j), 0.0), 0));
-            acc = acc.times(w).plus(fact);
+            fact = fact.times::<M>(Wide::new((f64::from(j), 0.0), 0));
+            acc = acc.times::<M>(w).plus(fact);
         }
-        let mut v = acc.over(fact);
+        let mut v = acc.over::<M>(fact);
         for _ in 0..4 {
-            v = v.times(v);
+            v = v.times::<M>(v);
         }
         v.scale(k)
     }
@@ -526,67 +608,21 @@ impl Power {
         )
     }
 
-    /// $2^m T(1 + t)$ near the limits of the format, with `Dekker`: the scale
-    /// is split in two exact factors so that the first product is normal, and
-    /// the second factor overflows or rounds into the subnormal range
-    /// (`exp.md`).
-    pub fn limit(self) -> f64 {
+    /// $2^m T(1 + t)$ near the limits of the format: the scale is split in
+    /// two exact factors so that the first product is normal, and the second
+    /// factor overflows or rounds into the subnormal range (`exp.md`).
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+    )]
+    #[inline(always)]
+    pub fn limit<M: Multiplier>(self) -> f64 {
         let (first, second) = if self.exponent > 0 {
             (self.exponent - 1, 2.0)
         } else {
             (self.exponent + 1022, f64::from_bits(0x0010_0000_0000_0000))
         };
         let scale = f64::from_bits(self.table.wrapping_add((first << 52).cast_unsigned()));
-        Dekker::mul_add(scale, self.tail, scale) * second
-    }
-}
-
-/// $e^x - 1$ for zeros, NaN, and $|x| \ge 690$: $-1$ below, $e^x$ above.
-#[cold]
-#[inline(never)]
-fn extreme_minus_one(x: f64) -> f64 {
-    if x.is_nan() || x == 0.0 {
-        x + x
-    } else if x < 0.0 {
-        -1.0
-    } else {
-        extreme::<NATURAL_BASE>(x)
-    }
-}
-
-/// NaN, overflow, and underflow; a result beyond $2^{\pm 1010}$ is scaled
-/// in two steps so that the first result is normal.
-#[cold]
-#[inline(never)]
-fn extreme<const BASE: u8>(x: f64) -> f64 {
-    // Beyond these, the result rounds to +inf or +0.
-    let (low, high) = match BASE {
-        NATURAL_BASE => (-746.0, 710.0),
-        BINARY_BASE => (-1076.0, 1024.0),
-        _ => (-324.0, 308.5),
-    };
-    if x.is_nan() {
-        return x + x;
-    }
-    if x >= high {
-        return f64::INFINITY;
-    }
-    if x <= low {
-        return 0.0;
-    }
-    Power::reduce::<Dekker, BASE>(x).limit()
-}
-
-/// $e^{y + y_{l}}$ for $|y| \ge 700$: $+\infty$ from 710, $+0$ up to $-746$,
-/// and between them the two-factor scale of `Power::limit`.
-#[cold]
-#[inline(never)]
-fn extreme_sum(high: f64, low: f64) -> f64 {
-    if high >= 710.0 {
-        f64::INFINITY
-    } else if high <= -746.0 {
-        0.0
-    } else {
-        Power::reduce_sum::<Dekker>(high, low).limit()
+        M::mul_add(scale, self.tail, scale) * second
     }
 }

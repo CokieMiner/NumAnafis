@@ -81,22 +81,22 @@ impl ComplexZetaSeries {
 
         // (R + i y B) / (a + i y) = [(R*a + y^2*B) + i y (B*a - R)] / (a^2 + y^2).
         let (inv_denom, y2_dw) = Self::inv_norm_dw::<M>(a, y);
-        let ra = dw_mul_raw::<M>(r_dw, a);
-        let y2b = dw_mul_raw::<M>(y2_dw, b_dw);
+        let ra = M::double_product(r_dw, a);
+        let y2b = M::double_product(y2_dw, b_dw);
         let (nrh, nre) = ra.0.two_sum(y2b.0);
         let num_re = (nrh, nre + (ra.1 + y2b.1));
-        let re = dw_mul_raw::<M>(num_re, inv_denom);
+        let re = M::double_product(num_re, inv_denom);
 
-        let ba = dw_mul_raw::<M>(b_dw, a);
+        let ba = M::double_product(b_dw, a);
         let (nih, nie) = ba.0.two_sum(-r_dw.0);
         let num_im_y = (nih, nie + (ba.1 - r_dw.1));
         let im = if y >= TINY_Y {
-            dw_mul_raw::<M>(num_im_y, M::scale_double(y, inv_denom))
+            M::double_product(num_im_y, M::scale_double(y, inv_denom))
         } else {
             let im_over_y = M::double_product_norm(num_im_y.0.two_sum(num_im_y.1), inv_denom);
             (
                 Wide::new(im_over_y, 0)
-                    .times(Wide::new((y, 0.0), 0))
+                    .times::<M>(Wide::new((y, 0.0), 0))
                     .round(),
                 0.0,
             )
@@ -273,7 +273,7 @@ impl ComplexZetaSeries {
     )]
     #[inline(always)]
     pub fn inv_norm_dw<M: Multiplier>(a: (f64, f64), y: f64) -> ((f64, f64), (f64, f64)) {
-        let a2 = dw_mul_raw::<M>(a, a);
+        let a2 = M::double_product(a, a);
         let y2 = M::two_product(y, y);
         let (dh, dl) = f64::double_sum(a2, y2);
         let (inv_h, inv_l) = M::double_reciprocal(dh.fast_two_sum(dl));
@@ -382,15 +382,4 @@ fn goertzel_step<M: Multiplier>(
     let (cb_h, cb_l) = M::scale_double(c, b1);
     let (sh, se) = ah.two_sum(cb_h);
     (sh, (ae + se) + ((a_lo - qb_l) + cb_l))
-}
-
-/// Unnormalized double-word product `(a.0 * b.0, err + a.0*b.1 + a.1*b.0)`.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn dw_mul_raw<M: Multiplier>((a, al): (f64, f64), (b, bl): (f64, f64)) -> (f64, f64) {
-    let (p, err) = M::two_product(a, b);
-    (p, M::mul_add(a, bl, M::mul_add(al, b, err)))
 }

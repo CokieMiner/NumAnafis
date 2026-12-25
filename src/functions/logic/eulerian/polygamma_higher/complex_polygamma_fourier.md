@@ -8,11 +8,11 @@ constants and error budgets are certified in `complex_polygamma_higher.py`.
 
 | Component | Scope | Accuracy |
 |---|---|---|
-| `half_line_fourier` | $x = 1/2$, $y \ge n/8 + 9$ ($y \ge 9$ for $n = 1, 2$), reflection coordinate | $\le 0.5 + 2^{-5}$ ULP (including subnormals); $\le 0.5 + 2^{-28}$ ULP (binary32) |
-| `fourier_lhp_high` | $x < 1/2$, $n \ge 321$, $y \ge n/8 + 9$, outside wedge | $\le 0.5$ ULP $+ 2^{-3}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
-| `bridged_fourier_lhp` | $x < 1/2$, $321 \le n < 16384$, $\sqrt{s}/2 < y < n/8 + 9$ | $\le 0.5$ ULP $+ 2^{-3}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
-| `lower_fourier_lhp`, `fourier_wedge` | $x < 1/2$, $n \ge 16384$, $y > \sqrt{s}/2$ | Exact signed overflow on certified coordinates (`complex_polygamma_overflow.md`) |
-| `pole_window_overflow` | $x < 1/2$, $n \ge 16384$, $0 < y \le \sqrt{s}/2$ | Exact signed overflow on certified coordinates |
+| `HalfLineFourier` | $x = 1/2$, $y \ge n/8 + 9$ ($y \ge 9$ for $n = 1, 2$), reflection coordinate | $\le 0.5 + 2^{-5}$ ULP (including subnormals); $\le 0.5 + 2^{-28}$ ULP (binary32) |
+| `FourierLhpHigh` | $x < 1/2$, $n \ge 321$, $y \ge n/8 + 9$, outside wedge | $\le 0.5$ ULP $+ 2^{-3}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
+| `BridgedFourierLhp` | $x < 1/2$, $321 \le n < 16384$, $\sqrt{s}/2 < y < n/8 + 9$ | $\le 0.5$ ULP $+ 2^{-3}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
+| `LowerFourierLhp`, `FourierWedge` | $x < 1/2$, $n \ge 16384$, $y > \sqrt{s}/2$ | Exact signed overflow on certified coordinates (`complex_polygamma_overflow.md`) |
+| `PoleWindowOverflow` | $x < 1/2$, $n \ge 16384$, $0 < y \le \sqrt{s}/2$ | Exact signed overflow on certified coordinates |
 
 ## Decomposition
 
@@ -29,7 +29,7 @@ q = e^{2\pi i(g + iy)}.
 $$
 
 - **Upper Fourier strip ($y \ge n/8 + 9$):** Every term $k \ge 2$ is below
-  $2^{-81.5}$ of $k = 1$, so `q_term_fixed` keeps only the leading harmonic
+  $2^{-81.5}$ of $k = 1$, so `QTermFixed` keeps only the leading harmonic
   (plus $k = 2$ on quarter lines $|g| = 1/4$). The term
   $s\ln(2\pi) = s\bigl(\ln(2(\pi_{h} + \pi_{l})) + \varepsilon_{\tau}\bigr)$
   passes the doubled `PI` pair as base into `FixedPower::exponential_wide`
@@ -39,20 +39,20 @@ $$
 - **Half-line ($x = 1/2$):** Reflection gives $\overline{z} = 1 - z$, so
   $2\operatorname{Re}\psi^{(n)}(z) = T_{n}(z)$ for odd $n$ and
   $2i\operatorname{Im}\psi^{(n)}(z) = T_{n}(z)$ for even $n$. Every harmonic
-  lies on that single axis ($q = -e^{-2\pi y}$), and `half_line_fourier`
-  scales `q_term_fixed` by $1/2$ in `Wide` before one final rounding.
+  lies on that single axis ($q = -e^{-2\pi y}$), and `HalfLineFourier`
+  scales `QTermFixed` by $1/2$ in `Wide` before one final rounding.
 - **Bridged window ($321 \le n < 16384$, $\sqrt{s}/2 < y < n/8 + 9$):**
-  `bridged_fourier_lhp` combines an uncapped `rhp_high` call with
+  `BridgedFourierLhp` combines an uncapped `RhpHigh` call with
   `q_window_wide` (`complex_polygamma_higher_wide.md`), avoiding multi-pole
   cancellation in the Hurwitz split.
 - **Super-overflow wedge ($n \ge 16384$):**
-  - On $y > \sqrt{s}/2$, `lower_fourier_lhp` tests the dominant side first:
-    `fourier_window_overflow` when $1 - x \ge 7y/16$, `complex_wedge_overflow`
+  - On $y > \sqrt{s}/2$, `LowerFourierLhp` tests the dominant side first:
+    `FourierWindowOverflow` when $1 - x \ge 7y/16$, `ComplexWedgeOverflow`
     when $-1/2 \le x < 1/2$, or `lower_wedge_overflow` when $x < -1/2$ and
     $1 - x < 7y/16$. Any unresolved coordinate with $|w| < R_{n} = 9 + 11s/32$
-    falls back to `fourier_wedge`, which puts the normalized Fourier window
+    falls back to `FourierWedge`, which puts the normalized Fourier window
     and Hurwitz sum into common units of $\Gamma(s)|w|^{-s}$.
-  - On $0 < y \le \sqrt{s}/2$, `pole_window_overflow` evaluates the 11-term
+  - On $0 < y \le \sqrt{s}/2$, `PoleWindowOverflow` evaluates the 11-term
     nearest-pole window $-5 \le k \le 5$ ($k \ge m = \operatorname{round}(x)$)
     in units of $\Gamma(s)|g + iy|^{-s}$.
 
@@ -80,20 +80,20 @@ least $e^{1000}2^{-60}$.
 
 - **Exact symmetry lines ($g = 0$ and $|g| = 1/2$):** Because
   $q = \pm e^{-2\pi y}$ is real, $T_{n}(g + iy)$ vanishes identically in one
-  coordinate (imaginary for odd $n$, real for even $n$). Both `q_term_fixed`
+  coordinate (imaginary for odd $n$, real for even $n$). Both `QTermFixed`
   (via the exact quarter-turn phase of $i$) and `dominant_reflection` route
   that pole-free coordinate directly to the regular right-half-plane kernel.
 - **Quarter lines ($|g| = 1/4$) and vanishing peak coordinates:** Odd harmonics
   are purely imaginary and even harmonics are purely real before rotation by
-  $i^{s}$. `q_term_fixed` evaluates $k = 2$ separately for the real slot; in
-  the lower wedge when $1 - x \ge 3y/4$, `fourier_window_overflow` normalizes
+  $i^{s}$. `QTermFixed` evaluates $k = 2$ separately for the real slot; in
+  the lower wedge when $1 - x \ge 3y/4$, `FourierWindowOverflow` normalizes
   odd and even harmonics at separate peaks. On any non-axis fraction where
   $4g k_{\ast}$ is an integer (making $\cos(2\pi g k_{\ast}) = 0$ or
   $\sin(2\pi g k_{\ast}) = 0$ at peak index $k_{\ast}$), that coordinate
   re-anchors at the larger adjacent harmonic $k_{\ast} \pm 1$ (still within
   $\alpha \in [1/2, 8/5]$ for $1 - x \ge 3y/4$) over radius 7 excluding
   $k_{\ast}$.
-- **Small-$y$ half-integer pole window (`pole_window_overflow`):** On
+- **Small-$y$ half-integer pole window (`PoleWindowOverflow`):** On
   $|g| = 1/2$ with $0 < sy \le 1/4$ and $n \ge 16384$, the two nearest poles
   $\pm 1/2 + iy$ combine with exact positive leading phase
   ($\cos(s\arctan 2y) > 0.87$ for odd $n$, $\sin(s\arctan 2y) \ge sy$ for even
@@ -102,7 +102,7 @@ least $e^{1000}2^{-60}$.
   `dominant_reflection` supplies the pole-free coordinate.
 - **Alternating window tie-break:** At $|g| = 1/2$ or in a quarter-line parity
   window, adjacent harmonics alternate in sign. If the 13-term window sum falls
-  below `FOURIER_MARGIN` $= 2^{-49}$, `fourier_window_overflow` compares the
+  below `FOURIER_MARGIN` $= 2^{-49}$, `FourierPairSign` compares the
   log-ratio $d$ of the peak and its larger neighbor before exponentiation
   (where $|1 - e^{d}| \ge \min(1, |d|)/2$ and $d$ is accurate within
   $2u|d| + 2^{-116}$), certifying overflow whenever $|d|$ clears $8$ times the
@@ -110,11 +110,11 @@ least $e^{1000}2^{-60}$.
 
 ## Overflow and underflow thresholds
 
-- **Underflow guard (`q_term_fixed`):** With no normalization,
+- **Underflow guard (`QTermFixed`):** With no normalization,
   if $y \ge 2^{65}$ or $2\pi y - 1.8378771s > 1200$, then
   $|T_{n}| < e^{-1200} \ll 2^{-1075}$ and the function returns $(+0, +0)$
-  (and `half_line_fourier` restores the exact sign of the first harmonic).
-- **Dropping Fourier terms (`fourier_wedge`):** For $y \ge 73s/256$ (rounded),
+  (and `HalfLineFourier` restores the exact sign of the first harmonic).
+- **Dropping Fourier terms (`FourierWedge`):** For $y \ge 73s/256$ (rounded),
   $2(2\pi)^{s}e^{-2\pi y} / (\Gamma(s)|w|^{-s}) < 2^{-200}$, so the Fourier
   correction is omitted in `reflected_wedge_overflow`.
 - **Fourier dominance ($1 - x \ge 7y/16$, or $1 - x \ge 3y/4$ on $|g| = 1/4$):**
@@ -140,7 +140,7 @@ All bounds are certified in `complex_polygamma_higher.py`:
   the omitted geometric tails stay below $2^{-175}$. At most 13 ratios with
   coordinate error $< 2^{-54}$ fit inside $2^{-50}$, safely clearing
   `FOURIER_MARGIN` $= 2^{-49}$.
-- **Normalized window (`fourier_wedge`):** Including the anchor magnitude error,
+- **Normalized window (`FourierWedge`):** Including the anchor magnitude error,
   total error in Hurwitz units is below $2^{-40}$ times the anchor scale.
 - **Nearest-pole window ($y \le \sqrt{s}/2$):** For $|k| \ge 6$,
   $|g + k + iy|^{2} \ge \rho^{2} + |k|(|k| - 1)$ bounds the omitted tail by

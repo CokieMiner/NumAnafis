@@ -11,15 +11,19 @@
 | `double_product`, `double_product_norm` | Range (R); normalized double words | Relative error $\le 4u^2$ (`Fma`), $\le 6u^2$ (`Dekker`) for `double_product_norm` |
 | `double_reciprocal` | Range (R); $\vert d_{l}\vert \le u\vert d\vert$ | $\vert q + q_{l} - 1/(d + d_{l})\vert \le 9.1u^2/\vert d\vert$ (`Fma`), $18.2u^2/\vert d\vert$ (`Dekker`) |
 | `double_sqrt` | Range (R) ($h \ge 2^{-969}$); $\vert h_{l}\vert \le u h$ | Unnormalized pair within $5.2u^2$ relative of $\sqrt{h + h_{l}}$ (`Fma` and `Dekker`) |
-| `double_divide` | Range (R); normalized inputs, `inv` $= \operatorname{RN}(1/d)$ | Relative error $\le 20u^2$ |
+| `double_divide`, `double_divide_norm` | Range (R); normalized inputs, `inv` $= \operatorname{RN}(1/d)$ | Relative error $\le 20u^2$ (`double_divide_norm` normalized by `two_sum`) |
 | `scale_double` | Range (R) | $p + e = cx$ exact; low-word error $\le u(\vert cx_{l}\vert + \vert e\vert)$ (`+ u\vert cx_{l}\vert` under `Dekker`) |
-| `double_complex_square`, `double_complex_product` | Range (R); normalized double-word components | Component error $O(u^2)$ of product modulus |
-| `complex_square`, `complex_product`, `complex_mul_add` | Range (R) | Single-word `[re, im]` operations via `mul_add` |
+| `double_power` | Range (R); normalized double word, $p \ge 0$ | Binary exponentiation via `double_product_norm` ($O(p u^2)$ relative) |
+| `double_complex_square`, `double_complex_product`, `double_complex_reciprocal` | Range (R); normalized double-word components | Component error $O(u^2)$ of product / reciprocal modulus |
+| `complex_square`, `complex_product`, `complex_power`, `complex_mul_add` | Range (R) | Single-word `[re, im]` operations via `mul_add` |
 
 Formats as in `binary.md`; $u = 2^{-p}$. For $x \in [2^e, 2^{e+1})$,
-$\operatorname{ulp}(x) = 2^{e - p + 1}$. A kernel is instantiated with `Fma`
-where the CPU executes fused multiply-adds and with `Dekker` elsewhere
-(`dispatch.rs`); its proof states the bound of each.
+$\operatorname{ulp}(x) = 2^{e - p + 1}$. A kernel is instantiated with `Fma` where the CPU executes fused multiply-adds
+(`std` and non-test `no_std` on x86/x86-64 `+fma`, `AArch64`, RISC-V `+d`,
+LoongArch `+d`, ARM `+vfp4 +fp64`, PowerPC64, and s390x hard-float, plus
+baseline x86/x86-64 `std` via `is_x86_feature_detected!("fma")`) and with
+`Dekker` elsewhere (`dispatch.rs`); its proof states the bound of each. On
+targets with compile-time FMA, `Dekker` is not compiled.
 
 Range hypothesis **(R)**, established by every caller: no operation overflows,
 and every nonzero intermediate value is a normal number. Under (R) floating-point
@@ -136,18 +140,21 @@ value of the textbook sum.
   $r = n - qd$ (`exact_mul_add`), and
   $q_{l} = \operatorname{RN}(\operatorname{RN}(-qd_{l} + \operatorname{RN}(r + n_{l}))\cdot\text{inv})$,
   returning $(n + n_{l})/(d + d_{l})$ as an unevaluated sum (within $20u^{2}$
-  relative for normalized inputs).
+  relative for normalized inputs). `double_divide_norm` computes
+  `inv` $= \operatorname{RN}(1/d)$ and normalizes with an exact `two_sum`.
 - `double_sqrt((h, h_l))`: for $h \ge 2^{-969}$ with $|h_{l}| \le u h$, scales
   by $2^{-1000}$ when $h > 2^{1000}$ (exact, keeping
   $r = \operatorname{RN}(\sqrt{w}) \le 2^{500}$ inside `Dekker`'s splitter
   range $r C < 2^{528}$ and $r^{2} \le 2^{1000}$ under (R), then scaling both
   output words back by $2^{500}$; for $h \ge 2^{-969}$, $r^{2}$ satisfies (R)
   for `two_product`). With $r = \operatorname{RN}(\sqrt{w})$ (`root.md`,
-  $|r - \sqrt{w}| \le u\sqrt{w}$) and the exact product $r^{2} = s + e$
-  (`two_product`), $|w - s| \le 4uw$, so $w - s$ is exact by Sterbenz's lemma.
-  Letting $d = w - r^{2}$ ($|d| \le (2 + u)uw$) and $\Delta = d + w_{l}$
-  ($|\Delta| \le (3 + u)uw$), the computed remainder
-  $R = \operatorname{RN}(\operatorname{RN}((w - s) - e) + w_{l})$ satisfies
+  $|r - \sqrt{w}| \le u\sqrt{w}$), $|\operatorname{RN}(r^{2}) - w| \le 4uw$,
+  so $w - \operatorname{RN}(r^{2})$ is exact by Sterbenz's lemma and
+  `exact_mul_add(-r, r, w)` computes $\operatorname{RN}(w - r^{2})$ directly
+  (one fused instruction under `Fma`, or exact `two_product` subtraction under
+  `Dekker`). Letting $d = w - r^{2}$ ($|d| \le (2 + u)uw$) and
+  $\Delta = d + w_{l}$ ($|\Delta| \le (3 + u)uw$), the computed remainder
+  $R = \operatorname{RN}(\operatorname{RN}(d) + w_{l})$ satisfies
   $|R - \Delta| \le u|d| + u((1 + u)|d| + |w_{l}|) \le (5 + 4u + u^{2})u^{2}w$,
   contributing $|R - \Delta|/(2r) \le 2.51u^{2}\sqrt{w}$. Dividing $R$ by exact
   $2r$ adds at most $u|R|/(2r) \le 1.51u^{2}\sqrt{w}$, and truncating
@@ -163,11 +170,18 @@ value of the textbook sum.
 - `scale_double(c, (x, x_l))`: the specialization of `double_product` to
   $c_{l} = 0$, returning $cx = p + e$ beside $\operatorname{RN}(cx_{l} + e)$,
   within $u(|cx_{l}| + |e|)$ (`Dekker` adds $u|cx_{l}|$).
-- `double_complex_square` and `double_complex_product`: double-word complex
-  squaring $(a + ib)^{2} = (a^{2} - b^{2}) + 2abi$ and multiplication
-  $(a + ib)(c + id) = (ac - bd) + i(ad + bc)$ built from `double_product` and
-  `TwoSum`, keeping component errors within $O(u^{2})$ of the product modulus.
-- `complex_square`, `complex_product`, `complex_mul_add`: single-word complex
-  operations in `[re, im]` pairs built from `mul_add`, used on polynomial tails
-  where each kernel's certificate tracks the per-component rounding errors.
+- `double_power((h, l), p)`: binary exponentiation via `double_product_norm`
+  for $p \ge 0$, accumulating at most $2\lfloor\log_2 p\rfloor$ double-word
+  products ($p \ge 1$, or $(1, 0)$ for $p = 0$).
+- `double_complex_square`, `double_complex_product`, and
+  `double_complex_reciprocal`: double-word complex squaring
+  $(a + ib)^{2} = (a^{2} - b^{2}) + 2abi$, multiplication
+  $(a + ib)(c + id) = (ac - bd) + i(ad + bc)$, and reciprocal
+  $(a - ib)/(a^{2} + b^{2})$ built from `double_product_norm`,
+  `double_reciprocal`, and `TwoSum`, keeping component errors within $O(u^{2})$
+  of the result modulus.
+- `complex_square`, `complex_product`, `complex_power`, and `complex_mul_add`:
+  single-word complex operations in `[re, im]` pairs built from `mul_add`, used
+  on polynomial tails and binary32 fast paths where each kernel's certificate
+  tracks the per-component rounding errors.
 

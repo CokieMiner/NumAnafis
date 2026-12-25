@@ -3,9 +3,7 @@
 //!
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
-use super::{
-    Accumulator, Binary, ComplexQuotient, Dekker, Kernel, Multiplier, Root, SHIFT, Tables,
-};
+use super::{Accumulator, Binary, ComplexQuotient, Kernel, Multiplier, Root, SHIFT, Tables};
 
 mod cbrt;
 mod complex_hypot;

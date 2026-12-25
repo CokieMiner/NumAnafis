@@ -167,7 +167,7 @@ $Q' = Q(1 + \delta_x)/(1 + \delta_b)$, so its relative error is at most
 $2\delta_e + 4\delta_e^2 + 48.5u^2$: $0.012029u$ (`Fma`), $0.012039u$
 (`Dekker`), within $0.5 + 2^{-6}$ ULP. Quotients lie in
 $[2^{-63}, 2^{63}]$, so (R) holds. Subnormal operands take the same steps
-with `Dekker`.
+via `ExtremeLog` (`Fma` or `Dekker`).
 
 ## Binary32
 

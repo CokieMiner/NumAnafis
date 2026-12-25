@@ -28,8 +28,10 @@ $2^{2070}\cdot 2^{2148} = 2^{4218}$.
 
 ## Leading exponent and double-word extraction
 
-- `exponent` negates the two's-complement magnitude when negative and returns
-  the top bit position $t$ of $|N|$ plus $-2148$, so
+- `exponent` locates the lowest nonzero word when $N < 0$ so each word of
+  $|N|$ is read on the fly without copying `words` (trailing zeros stay $0$,
+  the lowest nonzero word negates, and higher words invert), returning the top
+  bit position $t$ of $|N|$ plus $-2148$, so
   $2^{t - 2148} \le |S| < 2^{t - 2147}$.
 - `pair(n)` extracts the top 124 bits of $|N|$ as an integer
   $M \in [2^{123}, 2^{124})$ (or all of $|N|$ when shorter) on the grid

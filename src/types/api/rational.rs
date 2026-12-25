@@ -29,12 +29,10 @@ pub struct Ratio {
 pub type RationalType = Ratio;
 
 impl Ratio {
-    /// Constructs a fraction, accepting either denominator sign.
-    ///
-    /// # Panics
-    /// Panics for denominator zero or an unrepresentable reduced numerator.
+    /// Constructs a reduced fraction accepting either denominator sign, or
+    /// `None` for denominator zero or an unrepresentable reduced numerator.
     #[must_use]
-    pub fn new(numer: IntType, denom: IntType) -> Self {
+    pub fn new(numer: IntType, denom: IntType) -> Option<Self> {
         let signed = i128::from(numer);
         Self::from_signed(
             if denom.is_negative() { -signed } else { signed },
@@ -42,12 +40,10 @@ impl Ratio {
         )
     }
 
-    /// Constructs a fraction with an unsigned denominator.
-    ///
-    /// # Panics
-    /// Panics for denominator zero.
+    /// Constructs a reduced fraction with an unsigned denominator, or `None`
+    /// for denominator zero.
     #[must_use]
-    pub fn from_parts(numer: IntType, denom: u64) -> Self {
+    pub fn from_parts(numer: IntType, denom: u64) -> Option<Self> {
         Self::from_signed(i128::from(numer), denom)
     }
 
@@ -193,21 +189,17 @@ impl Ratio {
         })
     }
 
-    /// Lowest terms of `numer/denom`; the single panic site of the validating
-    /// constructors. A reduced `i64` numerator over a `u64` denominator has
-    /// magnitude at most `2^63`, so only a negated `i64::MIN` can exceed it.
-    fn from_signed(numer: i128, denom: u64) -> Self {
-        NonZeroU64::new(denom)
-            .and_then(|positive| {
-                let (reduced_numer, reduced_denom) = positive.reduce(numer);
-                Some(Self {
-                    numer: IntType::try_from(reduced_numer).ok()?,
-                    denom: reduced_denom,
-                })
-            })
-            .expect(
-                "rational needs a nonzero denominator and a reduced value within native capacity",
-            )
+    /// Lowest terms of `numer/denom`, or `None` for denominator zero or a
+    /// reduced numerator outside `i64`. A reduced `i64` numerator over a `u64`
+    /// denominator has magnitude at most `2^63`, so only a negated `i64::MIN`
+    /// can exceed it.
+    fn from_signed(numer: i128, denom: u64) -> Option<Self> {
+        let positive = NonZeroU64::new(denom)?;
+        let (reduced_numer, reduced_denom) = positive.reduce(numer);
+        Some(Self {
+            numer: IntType::try_from(reduced_numer).ok()?,
+            denom: reduced_denom,
+        })
     }
 }
 

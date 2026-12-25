@@ -18,7 +18,7 @@
 //! The proofs are in `polygamma_reflection.md`.
 
 use super::{
-    Angle, Binary, DIGAMMA, Dekker, Multiplier, NATURAL_LOGARITHM, Polygamma, Quad, Reduction,
+    Angle, Binary, DIGAMMA, Kernel, Multiplier, NATURAL_LOGARITHM, Polygamma, Quad, Reduction,
     SHIFT, TRIGAMMA, Tables,
 };
 
@@ -38,6 +38,122 @@ const INTEGER: f64 = f64::from_bits(0x4330_0000_0000_0000);
 
 /// $2^{538}$: from it $|\psi''(x)| < 2^{-1075}$ rounds to $-0$.
 const VANISHING: f64 = f64::from_bits(0x6190_0000_0000_0000);
+
+/// Cold binary64 $\psi^{(m)}$: NaN, zeros, infinities, $|x|$ below the shifted
+/// path, $x$ beyond the asymptotic path, and $x \le -2^{51}$.
+#[derive(Clone, Copy, Debug)]
+pub struct CompletePolygamma<const ORDER: u8>;
+
+impl<const ORDER: u8> Kernel for CompletePolygamma<ORDER> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        if x.is_nan() {
+            x + x
+        } else if x == 0.0 {
+            if ORDER == TRIGAMMA {
+                f64::INFINITY
+            } else {
+                -1.0 / x
+            }
+        } else if x == f64::INFINITY {
+            match ORDER {
+                DIGAMMA => f64::INFINITY,
+                TRIGAMMA => 0.0,
+                _ => -0.0,
+            }
+        } else if x <= HALVES {
+            // An integer (a pole, or -infinity) or a half-integer, where
+            // cot(pi x) = 0 and sin^2(pi x) = 1.
+            if x.to_bits() & 1 == 0 || x <= 2.0 * HALVES {
+                if ORDER == TRIGAMMA && x.is_finite() {
+                    f64::INFINITY
+                } else {
+                    f64::NAN
+                }
+            } else {
+                Polygamma::reflection::<M, ORDER>(x, 0.5)
+            }
+        } else if x > 0.5 {
+            // Beyond the asymptotic path: the terms after the first are below
+            // 2^-968 of it (`polygamma.md`).
+            match ORDER {
+                DIGAMMA => {
+                    let (high, low) =
+                        Reduction::new::<M, NATURAL_LOGARITHM>(x.to_bits()).extended::<M>(-0.0);
+                    high + low
+                }
+                TRIGAMMA => 1.0 / x,
+                _ => {
+                    if x >= VANISHING {
+                        -0.0
+                    } else {
+                        let z = x * DOWN;
+                        let (square, square_error) = M::two_product(z, z);
+                        let inverse = 1.0 / square;
+                        let low = M::mul_add(
+                            -inverse,
+                            square_error,
+                            M::exact_mul_add(-inverse, square, 1.0),
+                        ) * inverse;
+                        if inverse >= 4.0 {
+                            -((inverse + low) * DOWN * DOWN)
+                        } else {
+                            let (top, bottom) = (inverse * GRID, low * GRID);
+                            let integer = (top + INTEGER) - INTEGER;
+                            let rest = (top - integer) + bottom;
+                            -((integer + ((rest + SHIFT) - SHIFT)) * f64::from_bits(1))
+                        }
+                    }
+                }
+            }
+        } else {
+            // 0 < |x| below the shifted path: the pole term rounded once.
+            match ORDER {
+                DIGAMMA => -1.0 / x,
+                TRIGAMMA => {
+                    if x.abs() < DOWN {
+                        f64::INFINITY
+                    } else {
+                        let z = x * UP;
+                        let (square, square_error) = M::two_product(z, z);
+                        let inverse = 1.0 / square;
+                        let low = M::mul_add(
+                            -inverse,
+                            square_error,
+                            M::exact_mul_add(-inverse, square, 1.0),
+                        ) * inverse;
+                        (inverse + low) * UP * UP
+                    }
+                }
+                _ => {
+                    if x.abs() < CUBE {
+                        -f64::INFINITY.copysign(x)
+                    } else {
+                        let z = x * CUBE.recip();
+                        let (square, square_error) = M::two_product(z, z);
+                        let (cube, cube_error) = M::two_product(square, z);
+                        let inverse = 1.0 / cube;
+                        let low = M::mul_add(
+                            -inverse,
+                            M::mul_add(square_error, x / CUBE, cube_error),
+                            M::exact_mul_add(-inverse, cube, 1.0),
+                        ) * inverse;
+                        -((inverse + low) * UP * UP)
+                    }
+                }
+            }
+        }
+    }
+}
 
 impl Polygamma {
     /// Binary64 $\psi^{(m)}(x)$ for $x < -1/4$, $x$ not an integer, from
@@ -154,109 +270,6 @@ impl Polygamma {
         }
     }
 
-    /// NaN, zeros, infinities, $|x|$ below the shifted path, $x$ beyond the
-    /// asymptotic path, and $x \le -2^{51}$, with `Dekker`.
-    #[cold]
-    #[inline(never)]
-    pub fn complete<const ORDER: u8>(x: f64) -> f64 {
-        if x.is_nan() {
-            x + x
-        } else if x == 0.0 {
-            if ORDER == TRIGAMMA {
-                f64::INFINITY
-            } else {
-                -1.0 / x
-            }
-        } else if x == f64::INFINITY {
-            match ORDER {
-                DIGAMMA => f64::INFINITY,
-                TRIGAMMA => 0.0,
-                _ => -0.0,
-            }
-        } else if x <= HALVES {
-            // An integer (a pole, or -infinity) or a half-integer, where
-            // cot(pi x) = 0 and sin^2(pi x) = 1.
-            if x.to_bits() & 1 == 0 || x <= 2.0 * HALVES {
-                if ORDER == TRIGAMMA && x.is_finite() {
-                    f64::INFINITY
-                } else {
-                    f64::NAN
-                }
-            } else {
-                Self::reflection::<Dekker, ORDER>(x, 0.5)
-            }
-        } else if x > 0.5 {
-            // Beyond the asymptotic path: the terms after the first are below
-            // 2^-968 of it (`polygamma.md`).
-            match ORDER {
-                DIGAMMA => {
-                    let (high, low) = Reduction::new::<Dekker, NATURAL_LOGARITHM>(x.to_bits())
-                        .extended::<Dekker>(-0.0);
-                    high + low
-                }
-                TRIGAMMA => 1.0 / x,
-                _ => {
-                    if x >= VANISHING {
-                        -0.0
-                    } else {
-                        let z = x * DOWN;
-                        let (square, square_error) = Dekker::two_product(z, z);
-                        let inverse = 1.0 / square;
-                        let low = Dekker::mul_add(
-                            -inverse,
-                            square_error,
-                            Dekker::exact_mul_add(-inverse, square, 1.0),
-                        ) * inverse;
-                        if inverse >= 4.0 {
-                            -((inverse + low) * DOWN * DOWN)
-                        } else {
-                            let (top, bottom) = (inverse * GRID, low * GRID);
-                            let integer = (top + INTEGER) - INTEGER;
-                            let rest = (top - integer) + bottom;
-                            -((integer + ((rest + SHIFT) - SHIFT)) * f64::from_bits(1))
-                        }
-                    }
-                }
-            }
-        } else {
-            // 0 < |x| below the shifted path: the pole term rounded once.
-            match ORDER {
-                DIGAMMA => -1.0 / x,
-                TRIGAMMA => {
-                    if x.abs() < DOWN {
-                        f64::INFINITY
-                    } else {
-                        let z = x * UP;
-                        let (square, square_error) = Dekker::two_product(z, z);
-                        let inverse = 1.0 / square;
-                        let low = Dekker::mul_add(
-                            -inverse,
-                            square_error,
-                            Dekker::exact_mul_add(-inverse, square, 1.0),
-                        ) * inverse;
-                        (inverse + low) * UP * UP
-                    }
-                }
-                _ => {
-                    if x.abs() < CUBE {
-                        -f64::INFINITY.copysign(x)
-                    } else {
-                        let z = x * CUBE.recip();
-                        let (square, square_error) = Dekker::two_product(z, z);
-                        let (cube, cube_error) = Dekker::two_product(square, z);
-                        let inverse = 1.0 / cube;
-                        let low = Dekker::mul_add(
-                            -inverse,
-                            Dekker::mul_add(square_error, x / CUBE, cube_error),
-                            Dekker::exact_mul_add(-inverse, cube, 1.0),
-                        ) * inverse;
-                        -((inverse + low) * UP * UP)
-                    }
-                }
-            }
-        }
-    }
-
     /// The binary64 value of the binary32 result at NaN, zeros, infinities,
     /// and $x \le -2^{23}$, where every value is an integer.
     #[cold]
@@ -289,12 +302,13 @@ impl Polygamma {
     #[cold]
     #[inline(never)]
     pub fn root_reflection(x: f64, g: f64, order: u64) -> f64 {
-        let [inv_pi_row, ln2_pi_row, _] = Tables::REDUCTION_TURNS;
-        let pi = Quad::from_turn_row(inv_pi_row).recip();
-        let ln2 = Quad::from_turn_row(ln2_pi_row).mul(pi);
-        let pos_term = positive_quad(Quad::ONE.add(Quad::from_f64(-x)), order, pi, ln2);
-        let trig_term = cotangent_quad(g, order, pi);
-        pos_term.add(trig_term).round()
+        let reflected = Quad::ONE.add(Quad::from_f64(-x));
+        let pos_term = if order == 0 {
+            Quad::digamma_pos(reflected)
+        } else {
+            positive_quad(reflected, order)
+        };
+        pos_term.add(cotangent_quad(g, order)).round()
     }
 }
 
@@ -366,140 +380,100 @@ fn digamma_cancelled<M: Multiplier>(
     diff + (diff_err + (val_low - quote_low))
 }
 
-/// $\psi^{(n)}(y)$ in 256-bit `Quad` for $y > 1$, $n = 0$ or even $2 \le n \le 34$,
-/// shifting up to $a \ge 128$ ($n \le 2$) or $a \ge 256$ ($n \ge 4$) and summing
+/// $\psi^{(n)}(y)$ in 256-bit `Quad` for $y > 1$ and even $2 \le n \le 34$,
+/// shifting up to $a \ge 128$ ($n = 2$) or $a \ge 256$ ($n \ge 4$) and summing
 /// 25 Bernoulli Euler–Maclaurin terms.
 #[cold]
-fn positive_quad(mut a: Quad, order: u64, pi: Quad, ln2: Quad) -> Quad {
+fn positive_quad(mut a: Quad, order: u64) -> Quad {
     let target_exp = if order <= 2 { 7 } else { 8 };
     let mut shift_sum = Quad::ZERO;
     while a.exponent() < target_exp {
-        let inv = a.recip();
-        shift_sum = shift_sum.add(if order == 0 { inv } else { inv.pow(order + 1) });
+        shift_sum = shift_sum.add(a.recip().pow(order + 1));
         a = a.add(Quad::ONE);
     }
-    let mut tan_c = [Quad::ZERO; 26];
-    tan_c[1] = Quad::ONE;
-    for j in 2..=25_usize {
-        let mut s = Quad::ZERO;
-        for k in 1..j {
-            let tk = tan_c.get(k).copied().unwrap_or(Quad::ZERO);
-            let tjk = tan_c.get(j - k).copied().unwrap_or(Quad::ZERO);
-            s = s.add(tk.mul(tjk));
-        }
-        if let Some(slot) = tan_c.get_mut(j) {
-            *slot = s.mul(Quad::from_u64(u64::try_from(2 * j - 1).unwrap_or(1)).recip());
-        }
-    }
+    let b_fac = Quad::bernoulli_over_fac();
     let inv_a = a.recip();
     let inv_a2 = inv_a.mul(inv_a);
     let (mut pow_a2, mut poch, mut em_tail) = (Quad::ONE, Quad::ONE, Quad::ZERO);
-    for (j_idx, &tj) in tan_c.iter().enumerate().skip(1) {
+    for (j_idx, &b_over_fac) in b_fac.iter().enumerate().skip(1) {
         let j = u64::try_from(j_idx).unwrap_or(1);
-        let b_over_fac = tj
-            .scale(-2 * i64::try_from(j).unwrap_or(0))
-            .mul(Quad::from_u64((1_u64 << (2 * j)) - 1).recip());
         pow_a2 = pow_a2.mul(inv_a2);
-        if order > 0 || j > 1 {
-            poch = poch.mul(Quad::from_u64((order + 2 * j - 2) * (order + 2 * j - 1)));
-        }
+        poch = poch.mul(Quad::from_u64((order + 2 * j - 2) * (order + 2 * j - 1)));
         let mag = b_over_fac.mul(poch).mul(pow_a2);
-        let signed = if (order == 0) ^ (j & 1 == 0) {
-            mag.negated()
-        } else {
-            mag
-        };
-        em_tail = em_tail.add(signed);
+        em_tail = em_tail.add(if j & 1 == 0 { mag.negated() } else { mag });
     }
-    if order == 0 {
-        let mut m = a.unit_fraction();
-        let mut log_turns = Quad::ZERO;
-        for (k, row) in (1_i64..=32).zip(Tables::COMPLEX_POWER_LOGARITHMS) {
-            let cand = m.add(m.scale(-k));
-            if cand.exponent() < 0 {
-                m = cand;
-                log_turns = log_turns.add(Quad::from_turn_row(row));
-            }
-        }
-        let rem = Quad::ONE.add(m.negated());
-        let (mut rem_pow, mut rem_log) = (rem, Quad::ZERO);
-        for k in 1..=8_u64 {
-            rem_log = rem_log.add(rem_pow.mul(Quad::from_u64(k).recip()));
-            rem_pow = rem_pow.mul(rem);
-        }
-        let ln_a = Quad::from_u64((a.exponent() + 1).cast_unsigned())
-            .mul(ln2)
-            .add(pi.mul(log_turns).negated())
-            .add(rem_log.negated());
-        ln_a.add(inv_a.scale(-1).negated())
-            .add(em_tail)
-            .add(shift_sum.negated())
-    } else {
-        let n_quad = Quad::from_u64(order);
-        let bracket = Quad::ONE.add(n_quad.mul(inv_a).scale(-1)).add(em_tail);
-        let mut fac = Quad::ONE;
-        for k in 2..order {
-            fac = fac.mul(Quad::from_u64(k));
-        }
-        fac.mul(n_quad.mul(shift_sum).add(inv_a.pow(order).mul(bracket)))
-            .negated()
+    let n_quad = Quad::from_u64(order);
+    let bracket = Quad::ONE.add(n_quad.mul(inv_a).scale(-1)).add(em_tail);
+    let mut fac = Quad::ONE;
+    for k in 2..order {
+        fac = fac.mul(Quad::from_u64(k));
     }
+    fac.mul(n_quad.mul(shift_sum).add(inv_a.pow(order).mul(bracket)))
+        .negated()
 }
 
 /// $-\pi^{n + 1}\cot^{(n)}(\pi g)$ in 256-bit `Quad` for $0 < |g| \le 1/2$ and
-/// even $0 \le n \le 34$, via $(-1)^n\cot^{(n)}(u) = \sum_{k = 0}^{n + 1} p_{k}\cot^{k} u$.
+/// even $0 \le n \le 34$, updating the active-parity polynomial
+/// $(-1)^n\cot^{(n)}(u) = \cot u \sum_{j = 0}^{n / 2} p_{j}\cot^{2j} u$ in place.
 #[cold]
-fn cotangent_quad(g: f64, order: u64, pi: Quad) -> Quad {
+fn cotangent_quad(g: f64, order: u64) -> Quad {
     let g_abs = g.abs();
-    let swap = g_abs > 0.25;
-    let reduced = if swap { 0.5 - g_abs } else { g_abs };
-    if reduced == 0.0 {
+    if g_abs.to_bits() == 0x3fe0_0000_0000_0000 {
         return Quad::ZERO;
     }
-    let u = Quad::from_f64(reduced).mul(pi);
-    let neg_u2 = u.mul(u).negated();
-    let (mut sin_acc, mut sin_term) = (u, u);
-    let (mut cos_acc, mut cos_term) = (Quad::ONE, Quad::ONE);
-    for k in 1..=27_u64 {
-        let two_k = 2 * k;
-        sin_term = sin_term
-            .mul(neg_u2)
-            .mul(Quad::from_u64(two_k * (two_k + 1)).recip());
-        sin_acc = sin_acc.add(sin_term);
-        cos_term = cos_term
-            .mul(neg_u2)
-            .mul(Quad::from_u64((two_k - 1) * two_k).recip());
-        cos_acc = cos_acc.add(cos_term);
-    }
-    let (sin_val, cos_val) = if swap {
-        (cos_acc, sin_acc)
-    } else {
-        (sin_acc, cos_acc)
-    };
-    let mut p = [Quad::ZERO; 36];
-    p[1] = Quad::ONE;
-    for step in 0..usize::try_from(order).unwrap_or(0) {
-        let mut next = [Quad::ZERO; 36];
-        for k in 1..=(step + 1) {
-            let pk = p.get(k).copied().unwrap_or(Quad::ZERO);
-            if !pk.is_zero() {
-                let term = pk.mul(Quad::from_u64(u64::try_from(k).unwrap_or(0)));
-                if let Some(lo) = next.get_mut(k - 1) {
-                    *lo = lo.add(term);
-                }
-                if let Some(hi) = next.get_mut(k + 1) {
-                    *hi = hi.add(term);
-                }
+    let (sin_val, cos_val) = Quad::from_f64(g_abs).sin_cos_pi();
+    let pairs = usize::try_from(order >> 1).unwrap_or(0);
+    let mut p = [Quad::ZERO; 18];
+    p[0] = Quad::ONE;
+    for step in 0..pairs {
+        // Odd powers cot^{2j+1} -> even powers cot^{2j}, iterating downward in place.
+        for j in (0..=step + 1).rev() {
+            let lo = if j > 0 {
+                p.get(j - 1)
+                    .copied()
+                    .unwrap_or(Quad::ZERO)
+                    .mul(Quad::from_u64(u64::try_from(2 * j - 1).unwrap_or(0)))
+            } else {
+                Quad::ZERO
+            };
+            let hi = if j <= step {
+                p.get(j)
+                    .copied()
+                    .unwrap_or(Quad::ZERO)
+                    .mul(Quad::from_u64(u64::try_from(2 * j + 1).unwrap_or(0)))
+            } else {
+                Quad::ZERO
+            };
+            if let Some(slot) = p.get_mut(j) {
+                *slot = lo.add(hi);
             }
         }
-        p = next;
+        // Even powers cot^{2j} -> odd powers cot^{2j+1}, iterating upward in place.
+        for j in 0..=step + 1 {
+            let lo = p
+                .get(j)
+                .copied()
+                .unwrap_or(Quad::ZERO)
+                .mul(Quad::from_u64(u64::try_from(2 * j).unwrap_or(0)));
+            let hi = if j <= step {
+                p.get(j + 1)
+                    .copied()
+                    .unwrap_or(Quad::ZERO)
+                    .mul(Quad::from_u64(u64::try_from(2 * j + 2).unwrap_or(0)))
+            } else {
+                Quad::ZERO
+            };
+            if let Some(slot) = p.get_mut(j) {
+                *slot = lo.add(hi);
+            }
+        }
     }
     let cot = cos_val.mul(sin_val.recip());
-    let limit = usize::try_from(order + 1).unwrap_or(1);
+    let cot2 = cot.mul(cot);
     let mut poly = Quad::ZERO;
-    for &coeff in p.iter().take(limit + 1).rev() {
-        poly = poly.mul(cot).add(coeff);
+    for &coeff in p.iter().take(pairs + 1).rev() {
+        poly = poly.mul(cot2).add(coeff);
     }
-    let mag = pi.pow(order + 1).mul(poly);
+    let mag = Quad::PI.pow(order + 1).mul(poly.mul(cot));
     if g > 0.0 { mag.negated() } else { mag }
 }

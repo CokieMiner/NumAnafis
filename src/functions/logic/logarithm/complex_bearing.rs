@@ -21,8 +21,8 @@
 use crate::types::Complex;
 
 use super::{
-    Accumulator, Arctangent, Bearing, Binary, Dekker, Kernel, Multiplier, NATURAL_LOGARITHM,
-    Reduction, Scaled, Tables,
+    Accumulator, Arctangent, Bearing, Binary, Kernel, Multiplier, NATURAL_LOGARITHM, Reduction,
+    Scaled, Tables,
 };
 
 /// $2^{-190}$ and $2^{190}$ as words: the fast path takes components zero or
@@ -90,7 +90,77 @@ impl Kernel for Binary64ComplexBearing {
     )]
     #[inline(always)]
     fn run<M: Multiplier>(ordinate: Complex<f64>, abscissa: Complex<f64>, (): ()) -> Complex<f64> {
-        fast::<M>(ordinate, abscissa).unwrap_or_else(|| complete(ordinate, abscissa))
+        let [a, b, c, d] = [abscissa.re, abscissa.im, ordinate.re, ordinate.im];
+        let inside = [a, b, c, d].map(|value| {
+            let bits = value.to_bits() & 0x7fff_ffff_ffff_ffff;
+            bits.wrapping_sub(LEAST) <= SPAN || bits == 0
+        });
+        if !(inside == [true; 4] && (b.to_bits() | d.to_bits()) << 1 != 0) {
+            return CompleteComplexBearing::evaluate_cold(ordinate, abscissa, ());
+        }
+        // I/2 = ac + bd and D = ad - bc: the rounded products' sums, their TwoSum
+        // errors, and the products' errors.
+        let (first, first_error) = M::two_product(a, c);
+        let (second, second_error) = M::two_product(b, d);
+        let (inner, inner_error) = first.two_sum(second);
+        let (third, third_error) = M::two_product(a, d);
+        let (fourth, fourth_error) = M::two_product(b, c);
+        let (cross, cross_error) = third.two_sum(-fourth);
+        // R and P = a^2 + b^2 + c^2 + d^2 from the two double-word sums of squares.
+        let (left, left_low) = M::sum_of_squares(a, b);
+        let (right, right_low) = M::sum_of_squares(c, d);
+        let (real, real_error) = left.two_sum(-right);
+        let (total, total_error) = left.two_sum(right);
+        // The signs of Re u, Re v, and Im u, and J/2 = ab + cd rounded twice.
+        let (along_u, along_v, across_u) = (a - d, a + d, b + c);
+        let (head, tail) = (a * b, c * d);
+        let rotation = head + tail;
+        #[expect(
+            clippy::needless_bitwise_bool,
+            reason = "Independent compares without short-circuit branches run on the idle floating-point ports"
+        )]
+        let opposite = ((along_u < 0.0) & (along_v > 0.0)) | ((along_u > 0.0) & (along_v < 0.0));
+        // |D| and P as double words (Fast2Sum: each sum dominates its rest, or
+        // the rest vanishes), and W = P - 2|D|.
+        let (difference, difference_low) =
+            cross.fast_two_sum(cross_error + (third_error - fourth_error));
+        let size = difference.abs();
+        let size_low = f64::from_bits(difference_low.to_bits() ^ (difference.to_bits() & SIGN_BIT));
+        let (norm, norm_low) = total.fast_two_sum(total_error + (left_low + right_low));
+        let (least, least_error) = norm.two_sum(-(size + size));
+        let inner_exact = inner_error == 0.0 && first_error == 0.0 && second_error == 0.0;
+        let cross_exact = cross_error == 0.0 && third_error == 0.0 && fourth_error == 0.0;
+        #[expect(
+            clippy::needless_bitwise_bool,
+            reason = "Independent compares without short-circuit branches run on the idle floating-point ports"
+        )]
+        let accepted = ((inner.abs() >= CANCELLATION * (first.abs() + second.abs())) | inner_exact)
+            & ((cross.abs() >= CANCELLATION * (third.abs() + fourth.abs())) | cross_exact)
+            & (least >= CANCELLATION * norm)
+            & (!opposite | (inner == 0.0) | (rotation.abs() >= SIGN * (head.abs() + tail.abs())));
+        if !accepted {
+            return CompleteComplexBearing::evaluate_cold(ordinate, abscissa, ());
+        }
+        // I/2 (Fast2Sum) and R (TwoSum: R may be small against its rest).
+        let (half, half_low) = inner.fast_two_sum(inner_error + (first_error + second_error));
+        let (along, along_low) = real.two_sum(real_error + (left_low - right_low));
+        let across = (half + half).abs();
+        let across_low =
+            f64::from_bits((half_low + half_low).to_bits() ^ (half.to_bits() & SIGN_BIT));
+        let angle = Bearing::inside::<M, true, true>(across, across_low, along, along_low);
+        let odd = Sheet::odd(along_u, along_v, across_u, half, rotation);
+        // t = 4|D|/W, with W as a double word (Fast2Sum: W >= 2^-20 P).
+        let (least_high, least_low) =
+            least.fast_two_sum(least_error + (norm_low - (size_low + size_low)));
+        let (ratio, ratio_low) = M::double_divide(
+            (4.0 * size, 4.0 * size_low),
+            (least_high, least_low),
+            1.0 / least_high,
+        );
+        Complex {
+            re: Sheet::orient(angle, odd, half, along),
+            im: (0.25 * Reduction::ln_1p_pair::<M>(ratio, ratio_low)).copysign(cross),
+        }
     }
 }
 
@@ -145,85 +215,143 @@ impl Kernel for Binary32ComplexBearing {
     }
 }
 
-/// $A(y, x)$ for components zero or in $[2^{-190}, 2^{190}]$ off the real
-/// axis, or `None` where $I$, $D$, $W$, or a needed $J$ must be formed
-/// exactly.
+/// Every operand `fast` leaves: the real axis, infinite and NaN components,
+/// the branch points, and otherwise $R$, $I$, $J$, $D$, and $W$ formed
+/// exactly and scaled.
+#[derive(Clone, Copy, Debug)]
+struct CompleteComplexBearing;
+
+impl Kernel for CompleteComplexBearing {
+    type First = Complex<f64>;
+    type Second = Complex<f64>;
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(ordinate: Complex<f64>, abscissa: Complex<f64>, (): ()) -> Complex<f64> {
+        let [a, b, c, d] = [abscissa.re, abscissa.im, ordinate.re, ordinate.im];
+        if b == 0.0 && d == 0.0 {
+            let first = 0.0_f64.copysign(a) * d;
+            let second = 0.0_f64.copysign(c) * b;
+            return Complex {
+                re: Arctangent::atan2(c, a),
+                im: first - second,
+            };
+        }
+        if !(a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite()) {
+            return Complex {
+                re: f64::NAN,
+                im: f64::NAN,
+            };
+        }
+        let (along_u, across_u, along_v, across_v) = (a - d, b + c, a + d, b - c);
+        if along_u == 0.0 && across_u == 0.0 {
+            return Complex {
+                re: f64::NAN,
+                im: f64::INFINITY,
+            };
+        }
+        if along_v == 0.0 && across_v == 0.0 {
+            return Complex {
+                re: f64::NAN,
+                im: f64::NEG_INFINITY,
+            };
+        }
+        // Scope each `Accumulator` block so LLVM reuses stack slots across
+        // the rotation, angle, and logarithm phases.
+        let rotation_sign = {
+            let mut rotation = Accumulator::new();
+            rotation.add(a, b, 0);
+            rotation.add(c, d, 0);
+            rotation
+                .exponent()
+                .map_or(0.0, |exponent| rotation.pair(-exponent).0)
+        };
+        let re = {
+            let mut real = Accumulator::new();
+            real.add(a, a, 0);
+            real.add(b, b, 0);
+            real.add(-c, c, 0);
+            real.add(-d, d, 0);
+            let mut imaginary = Accumulator::new();
+            imaginary.add(a, c, 1);
+            imaginary.add(b, d, 1);
+            let direction = imaginary
+                .exponent()
+                .map_or(0.0, |exponent| imaginary.pair(-exponent).0);
+            let odd = Sheet::odd(along_u, along_v, across_u, direction, rotation_sign);
+            // R and I scaled by the power of two that puts the larger in [1, 2);
+            // off the branch points they are not both zero.
+            let exponent = real.exponent().max(imaginary.exponent()).unwrap_or(0);
+            let (along, along_low) = real.pair(-exponent);
+            let (across, across_low) = imaginary.pair(-exponent);
+            if across != 0.0 && across.abs() < NEGLIGIBLE && along > 0.0 && !odd {
+                // alpha = I/(2R) within a relative 2^-899, rounded once.
+                Sheet::quotient::<M>(&imaginary, &real, -1).copysign(direction)
+            } else {
+                // A part below 2^-450 of the other moves the angle by less than
+                // 2^-449 of it.
+                let (kept, kept_low) = if along.abs() < NEGLIGIBLE {
+                    (0.0, 0.0)
+                } else {
+                    (along, along_low)
+                };
+                let (size, size_low) = if across.abs() < NEGLIGIBLE {
+                    (0.0, 0.0)
+                } else if across < 0.0 {
+                    (-across, -across_low)
+                } else {
+                    (across, across_low)
+                };
+                let angle = Bearing::inside::<M, true, true>(size, size_low, kept, kept_low);
+                Sheet::orient(angle, odd, direction, along)
+            }
+        };
+        Complex {
+            re,
+            im: exact_logarithm::<M>(a, b, c, d),
+        }
+    }
+}
+
+/// Binary32 operands the fast path leaves: the real axis (the binary32
+/// `atan2`), $I = 0$, the branch points, and infinite or NaN components (the
+/// binary64 kernel, narrowed).
 #[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "Narrowing rounds each binary64 component to nearest binary32"
 )]
-#[inline(always)]
-fn fast<M: Multiplier>(ordinate: Complex<f64>, abscissa: Complex<f64>) -> Option<Complex<f64>> {
-    let [a, b, c, d] = [abscissa.re, abscissa.im, ordinate.re, ordinate.im];
-    let inside = [a, b, c, d].map(|value| {
-        let bits = value.to_bits() & 0x7fff_ffff_ffff_ffff;
-        bits.wrapping_sub(LEAST) <= SPAN || bits == 0
-    });
-    if !(inside == [true; 4] && (b.to_bits() | d.to_bits()) << 1 != 0) {
-        return None;
+#[cold]
+#[inline(never)]
+fn extreme_binary32(y: Complex<f32>, x: Complex<f32>) -> Complex<f32> {
+    if x.im == 0.0 && y.im == 0.0 {
+        let first = 0.0_f32.copysign(x.re) * y.im;
+        let second = 0.0_f32.copysign(y.re) * x.im;
+        return Complex {
+            re: Arctangent::atan2(y.re, x.re),
+            im: first - second,
+        };
     }
-    // I/2 = ac + bd and D = ad - bc: the rounded products' sums, their TwoSum
-    // errors, and the products' errors.
-    let (first, first_error) = M::two_product(a, c);
-    let (second, second_error) = M::two_product(b, d);
-    let (inner, inner_error) = first.two_sum(second);
-    let (third, third_error) = M::two_product(a, d);
-    let (fourth, fourth_error) = M::two_product(b, c);
-    let (cross, cross_error) = third.two_sum(-fourth);
-    // R and P = a^2 + b^2 + c^2 + d^2 from the two double-word sums of squares.
-    let (left, left_low) = M::sum_of_squares(a, b);
-    let (right, right_low) = M::sum_of_squares(c, d);
-    let (real, real_error) = left.two_sum(-right);
-    let (total, total_error) = left.two_sum(right);
-    // The signs of Re u, Re v, and Im u, and J/2 = ab + cd rounded twice.
-    let (along_u, along_v, across_u) = (a - d, a + d, b + c);
-    let (head, tail) = (a * b, c * d);
-    let rotation = head + tail;
-    #[expect(
-        clippy::needless_bitwise_bool,
-        reason = "Independent compares without short-circuit branches run on the idle floating-point ports"
-    )]
-    let opposite = ((along_u < 0.0) & (along_v > 0.0)) | ((along_u > 0.0) & (along_v < 0.0));
-    // |D| and P as double words (Fast2Sum: each sum dominates its rest, or
-    // the rest vanishes), and W = P - 2|D|.
-    let (difference, difference_low) =
-        cross.fast_two_sum(cross_error + (third_error - fourth_error));
-    let size = difference.abs();
-    let size_low = f64::from_bits(difference_low.to_bits() ^ (difference.to_bits() & SIGN_BIT));
-    let (norm, norm_low) = total.fast_two_sum(total_error + (left_low + right_low));
-    let (least, least_error) = norm.two_sum(-(size + size));
-    let inner_exact = inner_error == 0.0 && first_error == 0.0 && second_error == 0.0;
-    let cross_exact = cross_error == 0.0 && third_error == 0.0 && fourth_error == 0.0;
-    #[expect(
-        clippy::needless_bitwise_bool,
-        reason = "Independent compares without short-circuit branches run on the idle floating-point ports"
-    )]
-    let accepted = ((inner.abs() >= CANCELLATION * (first.abs() + second.abs())) | inner_exact)
-        & ((cross.abs() >= CANCELLATION * (third.abs() + fourth.abs())) | cross_exact)
-        & (least >= CANCELLATION * norm)
-        & (!opposite | (inner == 0.0) | (rotation.abs() >= SIGN * (head.abs() + tail.abs())));
-    if !accepted {
-        return None;
-    }
-    // I/2 (Fast2Sum) and R (TwoSum: R may be small against its rest).
-    let (half, half_low) = inner.fast_two_sum(inner_error + (first_error + second_error));
-    let (along, along_low) = real.two_sum(real_error + (left_low - right_low));
-    let across = (half + half).abs();
-    let across_low = f64::from_bits((half_low + half_low).to_bits() ^ (half.to_bits() & SIGN_BIT));
-    let angle = Bearing::inside::<M, true, true>(across, across_low, along, along_low);
-    let odd = Sheet::odd(along_u, along_v, across_u, half, rotation);
-    // t = 4|D|/W, with W as a double word (Fast2Sum: W >= 2^-20 P).
-    let (least_high, least_low) =
-        least.fast_two_sum(least_error + (norm_low - (size_low + size_low)));
-    let (ratio, ratio_low) = M::double_divide(
-        (4.0 * size, 4.0 * size_low),
-        (least_high, least_low),
-        1.0 / least_high,
+    let wide = Binary64ComplexBearing::evaluate(
+        Complex {
+            re: f64::from(y.re),
+            im: f64::from(y.im),
+        },
+        Complex {
+            re: f64::from(x.re),
+            im: f64::from(x.im),
+        },
+        (),
     );
-    Some(Complex {
-        re: Sheet::orient(angle, odd, half, along),
-        im: (0.25 * Reduction::ln_1p_pair::<M>(ratio, ratio_low)).copysign(cross),
-    })
+    Complex {
+        re: wide.re as f32,
+        im: wide.im as f32,
+    }
 }
 
 /// The sheet of the real part and the parts of the binary64 evaluation that
@@ -293,7 +421,16 @@ impl Sheet {
 
     /// $2^{s}|N|/|M|$ of two nonzero exact sums, rounded once, also to a
     /// subnormal value or zero; zero when $N = 0$.
-    fn quotient(numerator: &Accumulator, denominator: &Accumulator, shift: i64) -> f64 {
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+    )]
+    #[inline(always)]
+    fn quotient<M: Multiplier>(
+        numerator: &Accumulator,
+        denominator: &Accumulator,
+        shift: i64,
+    ) -> f64 {
         let (Some(top), Some(bottom)) = (numerator.exponent(), denominator.exponent()) else {
             return 0.0;
         };
@@ -306,118 +443,27 @@ impl Sheet {
         };
         let divisor = magnitude(denominator.pair(-bottom));
         let (quotient, quotient_low) =
-            Dekker::double_divide(magnitude(numerator.pair(-top)), divisor, 1.0 / divisor.0);
+            M::double_divide(magnitude(numerator.pair(-top)), divisor, 1.0 / divisor.0);
         Scaled::float(quotient)
             .add(Scaled::float(quotient_low))
             .scale(top - bottom + shift)
             .round()
     }
-
-    /// $\ln t = \ln(q + q_{l}) + s\ln 2$ for $t = (q + q_{l})2^{s}$,
-    /// $q \in (1/2, 2)$, $s > 900$, with `Dekker`.
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_precision_loss,
-        reason = "|s| < 2^13 converts exactly"
-    )]
-    fn far(quotient: f64, quotient_low: f64, shift: i64) -> f64 {
-        let (high, tail) = Reduction::new::<Dekker, NATURAL_LOGARITHM>(quotient.to_bits())
-            .evaluate_sum::<Dekker, NATURAL_LOGARITHM>(quotient_low);
-        let (product, error) = Dekker::scale_double(shift as f64, Tables::LN_2.into());
-        product + (high + (error + tail))
-    }
 }
 
-/// Every operand `fast` leaves, with `Dekker`: the real axis, infinite and
-/// NaN components, the branch points, and otherwise $R$, $I$, $J$, $D$, and
-/// $W$ formed exactly and scaled.
-#[cold]
-#[inline(never)]
-fn complete(ordinate: Complex<f64>, abscissa: Complex<f64>) -> Complex<f64> {
-    let [a, b, c, d] = [abscissa.re, abscissa.im, ordinate.re, ordinate.im];
-    if b == 0.0 && d == 0.0 {
-        return Complex {
-            re: Arctangent::atan2(c, a),
-            im: Dekker::mul_add(0.0_f64.copysign(a), d, -(0.0_f64.copysign(c) * b)),
-        };
-    }
-    if !(a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite()) {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NAN,
-        };
-    }
-    let (along_u, across_u, along_v, across_v) = (a - d, b + c, a + d, b - c);
-    if along_u == 0.0 && across_u == 0.0 {
-        return Complex {
-            re: f64::NAN,
-            im: f64::INFINITY,
-        };
-    }
-    if along_v == 0.0 && across_v == 0.0 {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NEG_INFINITY,
-        };
-    }
-    let mut real = Accumulator::new();
-    real.add(a, a, 0);
-    real.add(b, b, 0);
-    real.add(-c, c, 0);
-    real.add(-d, d, 0);
-    let mut imaginary = Accumulator::new();
-    imaginary.add(a, c, 1);
-    imaginary.add(b, d, 1);
-    let mut rotation = Accumulator::new();
-    rotation.add(a, b, 0);
-    rotation.add(c, d, 0);
-    // An exact sum scaled into [1, 2), with its sign, or zero.
-    let leading = |sum: &Accumulator| {
-        sum.exponent()
-            .map_or((0.0, 0.0), |exponent| sum.pair(-exponent))
-    };
-    let (direction, _) = leading(&imaginary);
-    let odd = Sheet::odd(along_u, along_v, across_u, direction, leading(&rotation).0);
-    // R and I scaled by the power of two that puts the larger in [1, 2); off
-    // the branch points they are not both zero.
-    let exponent = real.exponent().max(imaginary.exponent()).unwrap_or(0);
-    let (along, along_low) = real.pair(-exponent);
-    let (across, across_low) = imaginary.pair(-exponent);
-    let re = if across != 0.0 && across.abs() < NEGLIGIBLE && along > 0.0 && !odd {
-        // alpha = I/(2R) within a relative 2^-899, rounded once.
-        Sheet::quotient(&imaginary, &real, -1).copysign(direction)
-    } else {
-        // A part below 2^-450 of the other moves the angle by less than 2^-449
-        // of it.
-        let (kept, kept_low) = if along.abs() < NEGLIGIBLE {
-            (0.0, 0.0)
-        } else {
-            (along, along_low)
-        };
-        let (size, size_low) = if across.abs() < NEGLIGIBLE {
-            (0.0, 0.0)
-        } else if across < 0.0 {
-            (-across, -across_low)
-        } else {
-            (across, across_low)
-        };
-        let angle = Bearing::inside::<Dekker, true, true>(size, size_low, kept, kept_low);
-        Sheet::orient(angle, odd, direction, along)
-    };
-    Complex {
-        re,
-        im: exact_logarithm(a, b, c, d),
-    }
-}
-
-/// The imaginary part off the branch points with `Dekker`, for finite
-/// components off the real axis: $D$ and $W = P - 2|D|$ formed exactly, and
+/// The imaginary part off the branch points, for finite components off the
+/// real axis: $D$ and $W = P - 2|D|$ formed exactly, and
 /// $\operatorname{sign}(D)\ln(1 + t)/4$ for $t = 4|D|/W = q2^{s}$ with
 /// $q \in (1/2, 2)$: $|D|/W$ rounded once below $2^{-900}$, $\ln t$ above
 /// $2^{900}$, and `Reduction::ln_1p_pair` between.
-#[cold]
-#[inline(never)]
-fn exact_logarithm(a: f64, b: f64, c: f64, d: f64) -> f64 {
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    clippy::inline_always,
+    reason = "|s| < 2^13 converts exactly; stays inside the cold FMA dispatcher"
+)]
+#[inline(always)]
+fn exact_logarithm<M: Multiplier>(a: f64, b: f64, c: f64, d: f64) -> f64 {
     let mut cross = Accumulator::new();
     cross.add(a, d, 0);
     cross.add(-b, c, 0);
@@ -442,7 +488,7 @@ fn exact_logarithm(a: f64, b: f64, c: f64, d: f64) -> f64 {
             let shift = top - bottom + 2;
             let magnitude = if shift < -FAR {
                 // ln(1 + t)/4 = |D|/W within a relative 2^-899.
-                Sheet::quotient(&cross, &least, 0)
+                Sheet::quotient::<M>(&cross, &least, 0)
             } else {
                 let (numerator, numerator_low) = cross.pair(-top);
                 let size = if numerator < 0.0 {
@@ -451,12 +497,14 @@ fn exact_logarithm(a: f64, b: f64, c: f64, d: f64) -> f64 {
                     (numerator, numerator_low)
                 };
                 let divisor = least.pair(-bottom);
-                let (quotient, quotient_low) =
-                    Dekker::double_divide(size, divisor, 1.0 / divisor.0);
+                let (quotient, quotient_low) = M::double_divide(size, divisor, 1.0 / divisor.0);
                 if shift > FAR {
-                    0.25 * Sheet::far(quotient, quotient_low, shift)
+                    let (high, tail) = Reduction::new::<M, NATURAL_LOGARITHM>(quotient.to_bits())
+                        .evaluate_sum::<M, NATURAL_LOGARITHM>(quotient_low);
+                    let (product, error) = M::scale_double(shift as f64, Tables::LN_2.into());
+                    0.25 * (product + (high + (error + tail)))
                 } else {
-                    0.25 * Reduction::ln_1p_pair::<Dekker>(
+                    0.25 * Reduction::ln_1p_pair::<M>(
                         quotient.scale(shift),
                         quotient_low.scale(shift),
                     )
@@ -467,48 +515,12 @@ fn exact_logarithm(a: f64, b: f64, c: f64, d: f64) -> f64 {
         // D = 0: the IEEE difference of zero products, and +0 otherwise.
         _ => {
             if (a == 0.0 || d == 0.0) && (b == 0.0 || c == 0.0) {
-                Dekker::mul_add(0.0_f64.copysign(a), d, -(0.0_f64.copysign(c) * b))
+                let first = 0.0_f64.copysign(a) * d;
+                let second = 0.0_f64.copysign(c) * b;
+                first - second
             } else {
                 0.0
             }
         }
-    }
-}
-
-/// Binary32 operands the fast path leaves: the real axis (the binary32
-/// `atan2`), $I = 0$, the branch points, and infinite or NaN components (the
-/// binary64 kernel, narrowed).
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "Narrowing rounds each binary64 component to nearest binary32"
-)]
-#[cold]
-#[inline(never)]
-fn extreme_binary32(y: Complex<f32>, x: Complex<f32>) -> Complex<f32> {
-    if x.im == 0.0 && y.im == 0.0 {
-        return Complex {
-            re: Arctangent::atan2(y.re, x.re),
-            im: Dekker::mul_add(
-                0.0_f32.copysign(x.re),
-                y.im,
-                -(0.0_f32.copysign(y.re) * x.im),
-            ),
-        };
-    }
-    let wide = Binary64ComplexBearing::evaluate(
-        Complex {
-            re: f64::from(y.re),
-            im: f64::from(y.im),
-        },
-        Complex {
-            re: f64::from(x.re),
-            im: f64::from(x.im),
-        },
-        (),
-    );
-    Complex {
-        re: wide.re as f32,
-        im: wide.im as f32,
     }
 }

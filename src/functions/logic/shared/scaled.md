@@ -149,8 +149,8 @@ remainder $\rho = p - \hat qq$ is a binary64 value that `exact_mul_add` forms
 exactly (`multiplier.md`), with $|\rho| \le up$. Since
 $|\hat qq_{l}| \le 3(1 + u)up$, $W = |\rho - \hat qq_{l}| \le 4.01up$. The low
 word $\hat q_{l} = \operatorname{RN}(\operatorname{RN}(\rho - \hat qq_{l})/q)$
-takes one rounding of at most $uW$ for the fused operation and one more of
-at most $3.01u^2p$ for the `Dekker` product, and one of at most $uW/q$ for
+takes one rounding of at most $uW$ for the fused operation (`Fma`) or one more
+of at most $3.01u^2p$ for the `Dekker` product, and one of at most $uW/q$ for
 the division. From
 
 $$

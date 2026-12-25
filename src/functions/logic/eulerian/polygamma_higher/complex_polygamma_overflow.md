@@ -12,11 +12,11 @@ all constants are certified in `complex_polygamma_higher.py`.
 | $s \le 32768$, $x \ge y/256$, $y^2 \le 4096s$, or $y < 3s/16$ with $x \ge y/1024$ or $y^2 \le 65536s$ | Direct normalized Hurwitz sum (48 / 256 / 2048 / 8192 shifts) | Exact signed overflow if sign test clears |
 | $x = y$, odd $n$ | Shifted sum at $z + 1$ for orthogonal axis | Exact signed overflow on the leading axis, and on the other if its sign test clears |
 | Direct sum, $s \le 2^{40}$ and absent or negligible Fourier correction | Two-word complex integer powers in a shared power-of-two scale | Exact signed overflow if sign test clears |
-| One- or two-sided direct sum without Fourier correction, small coordinate fallback | `direct_overflow` with each term evaluated in final orientation | Exact signed overflow if sign test clears |
+| One- or two-sided direct sum without Fourier correction, small coordinate fallback | `DirectOverflow` with each term evaluated in final orientation | Exact signed overflow if sign test clears |
 | $-1/2 \le x < y/1024$, $y \ge 3s/16$ | Normalized Euler–Maclaurin (`steep_em`, 32 or 160 terms) | Exact signed overflow if sign test clears |
-| $-1/2 \le x < y/1024$, $65536s < y^{2}$, $y < 3s/16$ | Geometric test (`steep_geometric`) $\to$ 16th-order difference (`steep_differences`, $\vert 1 - q\vert L \ge 20$) | Exact signed overflow if sign test clears |
+| $-1/2 \le x < y/1024$, $65536s < y^{2}$, $y < 3s/16$ | Geometric test (`SteepGeometric`) $\to$ 16th-order difference (`SteepDifferences`, $\vert 1 - q\vert L \ge 20$) | Exact signed overflow if sign test clears |
 | Steep strip at any height, $L = y/\sqrt{s} \le 3072$ | Extended direct sum (32760 shifts) | Exact signed overflow if sign test clears |
-| One-sided steep strip, $y < 3s/16$, $L > 3072$, $\max(x/L, \vert\delta\vert L) \le 64$ | Demodulated Gauss–Legendre quadrature (`resonant_hurwitz`) | Exact signed overflow if sign test clears |
+| One-sided steep strip, $y < 3s/16$, $L > 3072$, $\max(x/L, \vert\delta\vert L) \le 64$ | Demodulated Gauss–Legendre quadrature (`ResonantHurwitz`) | Exact signed overflow if sign test clears |
 | One-sided steep strip, $3072 < L \le 32768$, $s \le 2^{40}$, absent or negligible Fourier correction | Extended integer-power sum (393216 shifts) | Exact signed overflow if sign test clears |
 | Reflected LHP wedge (`reflected_wedge_overflow`) | Combined Hurwitz + normalized Fourier correction | Exact signed overflow if sign test clears |
 
@@ -38,13 +38,13 @@ below $2^{-522}$ and $2^{-2074}$, respectively; binary32 thresholds are
 smaller. The comparison margins below account for these thresholds as well as
 arithmetic and truncation.
 
-Each coordinate is tested independently; `wedge_phase` forms the phase of $b$
+Each coordinate is tested independently; `WedgePhase` forms the phase of $b$
 by subtracting conjugate logarithms in `FixedPower` (`complex_power_fixed.md`)
 without exponentiating $\Gamma(s)$. It extracts the residual from a quarter
 turn and reuses the 20-term exponential and four doubling steps of the
 steep-angle kernel. Its scaled argument is at most
 $(33\pi/128 + 2^{-100})/16$, well within the bound used for
-`steep_differences`. When the residual is below $2^{-58}$ radians, the
+`SteepDifferences`. When the residual is below $2^{-58}$ radians, the
 fixed-point near-quarter evaluation instead preserves the small coordinate:
 the real exponent is exactly zero, the dominant component differs from $\pm 1$
 by less than $2^{-115}$, and the error of the minor component is below
@@ -105,7 +105,7 @@ below $s2^{-83}$ by the Gaussian envelope evaluated at $s = 32769$ and
 $L = 32768$. The comparison uses twice the arithmetic allowance in each strip
 to leave slack for rounding and the overflow threshold.
 
-### Small-coordinate retry (`direct_overflow`)
+### Small-coordinate retry (`DirectOverflow`)
 
 In the direct sum without a Fourier correction, the retry uses the same
 offsets and tail formula, with a limit of 64 instead of 48 when $x \ge y$. It
@@ -129,12 +129,12 @@ multiplication by $A$.
 ## Steep-angle tests (`complex_polygamma_steep.md`)
 
 On $-1/2 \le x < y/1024$ with $y^{2} > 65536s$ (one-sided, $s \ge 32769$),
-`ComplexHigherPolygamma::steep_overflow` runs the overlapping steep-angle
+`SteepOverflow` runs the overlapping steep-angle
 cascade proved in `complex_polygamma_steep.md`: Euler–Maclaurin (`steep_em`,
-32 / 160 terms), the first-order geometric test (`steep_geometric`), the
-16th-order backward difference expansion (`steep_differences`,
+32 / 160 terms), the first-order geometric test (`SteepGeometric`), the
+16th-order backward difference expansion (`SteepDifferences`,
 $|1 - q|L \ge 20$), and demodulated 12-point Gauss–Legendre quadrature
-(`resonant_hurwitz`, $L > 3072$, $\max(x/L, |\delta|L) \le 64$).
+(`ResonantHurwitz`, $L > 3072$, $\max(x/L, |\delta|L) \le 64$).
 
 ## Combined reflected wedge (`reflected_wedge_overflow`)
 
@@ -144,6 +144,6 @@ correction (restored on exit). Because the Gaussian envelope bounds
 $\sum_{j \ge 0}|w/(w + j)|^{s} < 2^{32}$ everywhere in the wedge, any Fourier
 coordinate clearing $2^{33}$ after subtracting its $2^{-40}$ scale error
 certifies overflow immediately. Otherwise the Fourier correction and its
-$2^{-40}$ scale allowance enter `overflow_components` alongside the Hurwitz
-sum (and are scaled by $|1 - q|^{2}$ in `steep_geometric`). All bounds and
+$2^{-40}$ scale allowance enter `OverflowComponents` alongside the Hurwitz
+sum (and are scaled by $|1 - q|^{2}$ in `SteepGeometric`). All bounds and
 margins are certified in `complex_polygamma_higher.py`.

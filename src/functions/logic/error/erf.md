@@ -168,7 +168,8 @@ $h \ge F(25)(1 - \delta_{F}) > 2^{-6}$: the exponents of $s$ and $h$ sum to at
 least $-908 > -970$, so `two_product` is exact for both multipliers and the
 scale and the result are normal; a product $sw$ below the normal range rounds
 within $2^{-1075}$, below $2^{-160}$ of the result. From 25 to $U$ the cold
-variant with `Dekker` rounds once, also into the subnormal range.
+variant (`ExtremeComplement`, `Fma` or `Dekker`) rounds once, also into the
+subnormal range.
 
 **$\operatorname{erfcx}$ below $1/2$.** For $2^{-900} \le a < 1/2$ the row of
 `ERFCX_TABLE` at $t$ gives $F = h + l$, rounded once; `erf.py` bounds its

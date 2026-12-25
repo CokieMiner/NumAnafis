@@ -4,7 +4,7 @@
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
 use super::{
-    Angle, BINARY_BASE, Bearing, Binary, ComplexLogarithm, Dekker, Kernel, Multiplier, NATURAL_BASE,
+    Angle, BINARY_BASE, Bearing, Binary, ComplexLogarithm, Kernel, Multiplier, NATURAL_BASE,
     NATURAL_LOGARITHM, Reduction, Rounding, SHIFT, Scaled, Tables, Wide,
 };
 

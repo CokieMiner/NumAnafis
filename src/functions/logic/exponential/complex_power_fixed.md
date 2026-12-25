@@ -3,7 +3,8 @@
 The notation, the special values, and the error measure are those of
 `complex_power.md`: errors are in ulps of the exact value per component
 (`multiplier.md` notation, $u = 2^{-53}$), $S = |z^w| = e^{A}$, and the
-binary64 operations use `Dekker`. `complex_power_fixed.py` generates the
+binary64 operations are generic over `M: Multiplier` (`Fma` or `Dekker`,
+bounded by `Dekker`). `complex_power_fixed.py` generates the
 tables and certifies the error sums below, with the evaluation model of
 `complex_power.py`.
 

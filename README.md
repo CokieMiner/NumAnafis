@@ -8,12 +8,16 @@ types, unified under a single `Numeric` trait.
   algebraic, circular and inverse circular, exponential and hyperbolic,
   logarithmic and power, error (`erf`, `erfc`, `erfcx`, `erfi`, `dawson`,
   `faddeeva`), Eulerian (`gamma`, `lgamma`, `digamma`, `trigamma`,
-  `tetragamma`, `polygamma`, `beta`), and Riemann zeta (`zeta`) functions.
+  `tetragamma`, `polygamma`, `beta`), and Riemann zeta (`zeta`, `zeta_deriv`)
+  functions in real and complex formats; plus real elliptic (`elliptic_k`,
+  `elliptic_e`), Lambert (`lambert_w`), orthogonal polynomial (`hermite`,
+  `assoc_legendre`), and Bessel (`bessel_j`, `bessel_y`, `bessel_i`, `bessel_k`)
+  functions.
 - **Exact multi-tier types (`Real`, `Complex`, `Number`):** integers, reduced
   rationals, approximate floats, and complex pairs backed by the active scalar
   backend (`IntType`, `RationalType`, `FloatType` - native `i64`,
   `i64 / NonZeroU64`, and `f64` by default). Exact arithmetic and identities
-  stay exact while they fit in the active backend, without panicking operators.
+  stay exact while they fit in the active backend, with zero panicking APIs.
 - **One unified trait (`Numeric`):** write generic numeric code once and run it
   across primitive floats, native complex numbers, and exact multi-tier types.
 - **`no_std` native core:** with the default native backend, the library builds
@@ -38,12 +42,16 @@ num_anafis = { version = "0.1", default-features = false }
 
 | Feature | Default | Behavior |
 |---|---|---|
-| `std` | yes | Enables runtime hardware FMA dispatch (`x86`/`x86_64`, `AArch64`) and standard library integrations |
+| `std` | yes | Enables runtime hardware FMA dispatch (`x86`/`x86_64`) and standard library integrations |
 
-Without `std`, portable integer and Dekker-based kernels replace FMA and
-rounding, and `sqrt` uses target instructions from `core::arch` (`x86` SSE2,
-`AArch64` NEON, `wasm32` SIMD128) with a portable integer fallback elsewhere.
-The error bounds in [BOUNDS.md](docs/BOUNDS.md) cover both builds.
+Without `std`, targets with compile-time IEEE-754 hardware FMA (detected by
+`build.rs`, including `x86`/`x86_64` with `+fma`, `AArch64`, `RISC-V`,
+`PowerPC`, `LoongArch`, and `SystemZ`) still use hardware FMA instructions
+directly; targets without hardware FMA fall back to Boldo–Melquiond software
+FMA and `Dekker` multiplication. `sqrt` uses target instructions from
+`core::arch` (`x86` SSE2, `AArch64` NEON, `wasm32` SIMD128) with a portable
+integer fallback elsewhere, alongside portable rounding. The error bounds in
+[BOUNDS.md](docs/BOUNDS.md) cover both builds.
 
 ## Usage
 
@@ -122,12 +130,13 @@ Constructor shortcuts:
 ## Semantics and guarantees
 
 - **Exactness and overflow:** Exact division, integer powers, perfect roots,
-  factorials through `20!`, and rational values of `sin_pi`/`cos_pi` stay exact
-  when the active backend can hold them. With the default native backend,
-  rational arithmetic and powers beyond capacity fall back to `FloatType`,
-  integer operators wrap, and `checked_*` methods return `None`. Approximate
-  floats such as `n(2.0)` stay in the float tier even when mathematically
-  integral.
+  factorials through `20!`, rational values of `sin_pi`/`cos_pi`, exact `zeta`
+  cells, `bessel_j`/`bessel_i` at zero, and exact integer-degree `hermite` and
+  `assoc_legendre` cells stay exact when the active backend can hold them. With
+  the default native backend, rational arithmetic and powers beyond capacity
+  fall back to `FloatType`, integer operators wrap, and `checked_*` methods
+  return `None`. Approximate floats such as `n(2.0)` stay in the float tier
+  even when mathematically integral.
 - **Branch cuts and signed zero:** Complex logarithms, roots, inverse
   functions, and non-integer powers use principal branches with signed zero
   selecting the cut side (following C11 Annex G where applicable). Real `cbrt`

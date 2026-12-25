@@ -7,17 +7,17 @@
 
 mod algebraic;
 mod area;
+mod bessel;
 mod circular;
 mod constants;
 mod elliptic;
 mod error;
 mod eulerian;
 mod exponential;
-mod hermite;
 mod hyperbolic;
 mod lambert;
-mod legendre;
 mod logarithm;
+mod orthogonal;
 #[cfg(all(
     not(feature = "std"),
     any(

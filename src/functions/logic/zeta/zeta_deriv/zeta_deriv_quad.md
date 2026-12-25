@@ -10,9 +10,9 @@ in interval arithmetic by `zeta_deriv.py` on the domain $D$ defined below.
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ZetaDeriv::quad_riemann` | $x \le -1$, $1 \le n \le 600$, $(1 - x, n) \in D$ | total error $\le 2^{-(A - 5)}E_{\text{Quad}}$ (aliasing $\le 2^{-A}$ of $2\int\lvert f_{n}\rvert \le 32E_{\text{Quad}}$, arithmetic $\le 2^{-219}E_{\text{Quad}}$, truncation $\le 2^{-256}E_{\text{Quad}}$) |
-| `ZetaDeriv::quad_separation_bits` | $x \le -1$, $1 \le n \le 600$ | returns `Some(A - 62)` on $(1 - x, n) \in D$ and `None` outside $D$ |
-| `ZetaDeriv::quad_far_neg_first` | $-2^{53} < x \le -270$, $n = 1$ | exact signed overflow or $\le 0.5 + 2^{-40}$ ULP when separated past $2^{-205}$; `NaN` otherwise |
+| `QuadRiemann` | $x \le -1$, $1 \le n \le 600$, $(1 - x, n) \in D$ | total error $\le 2^{-(A - 5)}E_{\text{Quad}}$ (aliasing $\le 2^{-A}$ of $2\int\lvert f_{n}\rvert \le 32E_{\text{Quad}}$, arithmetic $\le 2^{-219}E_{\text{Quad}}$, truncation $\le 2^{-256}E_{\text{Quad}}$) |
+| `ZetaDeriv::quad_separation_bits` | $1 \le n \le 600$ | returns per-tier separation margin $A - 62$ in bits (caller `quad_gated` checks $(1 - x, n) \in D$) |
+| `QuadFarNegFirst` | $-2^{53} < x \le -270$, $n = 1$ | exact signed overflow or $\le 0.5 + 2^{-40}$ ULP when separated past $2^{-205}$; `NaN` otherwise |
 
 Here $E_{\text{Quad}} = 2h\sum_{k}(\lvert\operatorname{Re}T_{k}\rvert + \lvert\operatorname{Im}T_{k}\rvert)$
 is the sum-absolute trapezoidal envelope over kept terms $T_{k}$, whose binary

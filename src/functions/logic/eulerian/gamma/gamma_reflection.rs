@@ -19,16 +19,12 @@
 //! single words. The proofs are in `gamma_reflection.md`.
 
 use super::{
-    Angle, Binary, Dekker, GAMMA, Gamma, LOGARITHM, Multiplier, NATURAL_LOGARITHM, Power,
-    Reduction, SHIFT, Tables,
+    Angle, Binary, GAMMA, Gamma, LOGARITHM, Multiplier, NATURAL_LOGARITHM, Power, Reduction, SHIFT,
+    Tables,
 };
 
 /// The sign bit of a binary64 word.
 const SIGN: u64 = 0x8000_0000_0000_0000;
-
-/// $-164$: above it $1 - x < 165$, $\ln\Gamma(1 - x) < 680$, and the fast
-/// path holds.
-const LIMIT: f64 = -164.0;
 
 /// $-18$: above it $\ln|\Gamma|$ takes the recurrence, which has at most 19
 /// factors.
@@ -55,8 +51,12 @@ const SMALL: f64 = f64::from_bits(0x3eb0_0000_0000_0000);
 pub struct Reflection;
 
 impl Reflection {
+    /// $-164$: above it $1 - x < 165$, $\ln\Gamma(1 - x) < 680$, and the fast
+    /// reflection path holds.
+    pub const LIMIT: f64 = -164.0;
+
     /// $\Gamma(x)$ or $\ln|\Gamma(x)|$ for $-164 < x \le -1/2$ inside the
-    /// FMA-enabled dispatcher (`LIMIT` $= -164$).
+    /// FMA-enabled dispatcher.
     #[expect(
         clippy::inline_always,
         reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
@@ -64,45 +64,42 @@ impl Reflection {
     #[inline(always)]
     pub fn fast<M: Multiplier, const FUNCTION: u8>(x: f64) -> f64 {
         if FUNCTION == LOGARITHM && x > RECURRENCE {
-            Self::recurrence::<M>(x)
-        } else if x > LIMIT {
-            let [(sine_high, sine_low), _] = Angle::half_turns::<M>(x).sine_cosine::<M>();
-            if sine_high == 0.0 {
-                return if FUNCTION == GAMMA {
-                    f64::NAN
-                } else {
-                    f64::INFINITY
-                };
-            }
-            // The sum of `sine_cosine` has |l| <= 0.000703|h|: renormalized by
-            // Fast2Sum.
-            let sum = sine_high + sine_low;
-            let sine = (sum, (sine_high - sum) + sine_low);
-            let (high, low) = Self::complement::<M>(x);
-            if FUNCTION == GAMMA {
-                let total = high + low;
-                let power = Power::reduce_sum::<M>(-total, (total - high) - low);
-                let scale = f64::from_bits(
-                    power
-                        .table
-                        .wrapping_add((power.exponent << 52).cast_unsigned()),
-                );
-                let [pi, pi_low] = Tables::PI;
-                let (numerator, numerator_error) = M::two_product(pi, scale);
-                let numerator_low = M::mul_add(
-                    numerator,
-                    power.tail,
-                    M::mul_add(pi_low, scale, numerator_error),
-                );
-                let quotient = numerator / sine.0;
-                let remainder = M::exact_mul_add(-quotient, sine.0, numerator);
-                quotient + (M::mul_add(-quotient, sine.1, remainder) + numerator_low) / sine.0
+            return Self::recurrence::<M>(x);
+        }
+        let [(sine_high, sine_low), _] = Angle::half_turns::<M>(x).sine_cosine::<M>();
+        if sine_high == 0.0 {
+            return if FUNCTION == GAMMA {
+                f64::NAN
             } else {
-                let (value, value_low) = Self::logarithm::<M>(sine, high, low);
-                value + value_low
-            }
+                f64::INFINITY
+            };
+        }
+        // The sum of `sine_cosine` has |l| <= 0.000703|h|: renormalized by
+        // Fast2Sum.
+        let sum = sine_high + sine_low;
+        let sine = (sum, (sine_high - sum) + sine_low);
+        let (high, low) = Self::complement::<M>(x);
+        if FUNCTION == GAMMA {
+            let total = high + low;
+            let power = Power::reduce_sum::<M>(-total, (total - high) - low);
+            let scale = f64::from_bits(
+                power
+                    .table
+                    .wrapping_add((power.exponent << 52).cast_unsigned()),
+            );
+            let [pi, pi_low] = Tables::PI;
+            let (numerator, numerator_error) = M::two_product(pi, scale);
+            let numerator_low = M::mul_add(
+                numerator,
+                power.tail,
+                M::mul_add(pi_low, scale, numerator_error),
+            );
+            let quotient = numerator / sine.0;
+            let remainder = M::exact_mul_add(-quotient, sine.0, numerator);
+            quotient + (M::mul_add(-quotient, sine.1, remainder) + numerator_low) / sine.0
         } else {
-            Self::complete::<FUNCTION>(x)
+            let (value, value_low) = Self::logarithm::<M>(sine, high, low);
+            value + value_low
         }
     }
 
@@ -444,12 +441,15 @@ impl Reflection {
         (difference, error + (logarithm_low - low))
     }
 
-    /// $x \le -164$ with `Dekker`: $\ln|\Gamma(x)|$ as above, with $\sin\pi x$
-    /// from the distance to the nearest integer; $\Gamma(x)$ as the exponential
-    /// of it, signed, with `Power::exponential_wide`.
-    #[cold]
-    #[inline(never)]
-    pub fn complete<const FUNCTION: u8>(x: f64) -> f64 {
+    /// $x \le -164$: $\ln|\Gamma(x)|$ as above, with $\sin\pi x$ from the
+    /// distance to the nearest integer; $\Gamma(x)$ as the exponential of it,
+    /// signed, with `Power::exponential_wide`.
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    pub fn complete<M: Multiplier, const FUNCTION: u8>(x: f64) -> f64 {
         if x <= -INTEGERS {
             return if FUNCTION == GAMMA {
                 f64::NAN
@@ -466,19 +466,18 @@ impl Reflection {
                 f64::INFINITY
             };
         }
-        let [(sine_high, sine_low), _] =
-            Angle::half_turns::<Dekker>(fraction).sine_cosine::<Dekker>();
+        let [(sine_high, sine_low), _] = Angle::half_turns::<M>(fraction).sine_cosine::<M>();
         let parity = shifted.to_bits() << 63;
         let sum = sine_high + sine_low;
         let sine = (
             f64::from_bits(sum.to_bits() ^ parity),
             f64::from_bits(((sine_high - sum) + sine_low).to_bits() ^ parity),
         );
-        let (high, low) = Self::complement::<Dekker>(x);
-        let (logarithm, logarithm_low) = Self::logarithm::<Dekker>(sine, high, low);
+        let (high, low) = Self::complement::<M>(x);
+        let (logarithm, logarithm_low) = Self::logarithm::<M>(sine, high, low);
         if FUNCTION == GAMMA {
             let (exp_high, exp_low) = logarithm.two_sum(logarithm_low);
-            let magnitude = Power::exponential_wide::<Dekker>(exp_high, exp_low);
+            let magnitude = Power::exponential_wide::<M>(exp_high, exp_low);
             f64::from_bits(magnitude.to_bits() | (sine.0.to_bits() & SIGN))
         } else {
             logarithm + logarithm_low

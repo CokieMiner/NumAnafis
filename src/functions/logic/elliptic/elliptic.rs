@@ -107,7 +107,11 @@ impl<const FUNCTION: u8> Kernel for Binary64Elliptic<FUNCTION> {
             if m < 0.9375 {
                 near::<M, FUNCTION>(1.0 - m)
             } else if m < 1.0 {
-                log_near::<M, FUNCTION>(1.0 - m)
+                let t = 1.0 - m;
+                let (log_h, log_l) =
+                    Reduction::new::<M, NATURAL_LOGARITHM>(t.to_bits()).extended::<M>(-0.0);
+                let (sum_h, sum_l) = log_eval::<M, FUNCTION, false>(t, 0.0, (-log_h, -log_l));
+                sum_h + sum_l
             } else {
                 extreme::<FUNCTION>(m)
             }
@@ -148,7 +152,10 @@ impl<const FUNCTION: u8> Kernel for Binary32Elliptic<FUNCTION> {
             if wide < 0.9375 {
                 near32::<M, FUNCTION>(1.0 - wide)
             } else if wide < 1.0 {
-                log_near32::<M, FUNCTION>(1.0 - wide)
+                let t = 1.0 - wide;
+                let ell = -Reduction::new32::<M, NATURAL_LOGARITHM>(t.to_bits())
+                    .evaluate32::<M, NATURAL_LOGARITHM>();
+                log_eval32::<M, FUNCTION>(t, ell)
             } else {
                 extreme::<FUNCTION>(wide)
             }
@@ -243,18 +250,6 @@ fn neg<M: Multiplier, const FUNCTION: u8>(u: f64) -> f64 {
         Tables::ELLIPTIC_E_NEG
     };
     row9::<M>(u - center, table.get(index).copied().unwrap_or_default())
-}
-
-/// Logarithmic decomposition on $m \in [15/16, 1)$ ($t = 1 - m \in (0, 1/16]$).
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn log_near<M: Multiplier, const FUNCTION: u8>(t: f64) -> f64 {
-    let (log_h, log_l) = Reduction::new::<M, NATURAL_LOGARITHM>(t.to_bits()).extended::<M>(-0.0);
-    let (sum_h, sum_l) = log_eval::<M, FUNCTION, false>(t, 0.0, (-log_h, -log_l));
-    sum_h + sum_l
 }
 
 /// Reciprocal-modulus transformation on $m \in (-2^{70}, -16]$.
@@ -456,18 +451,6 @@ fn neg32<M: Multiplier, const FUNCTION: u8>(u: f64) -> f64 {
     sw_row7::<M>(u - center, table.get(index).copied().unwrap_or_default())
 }
 
-/// Binary32 logarithmic decomposition on $m \in [15/16, 1)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn log_near32<M: Multiplier, const FUNCTION: u8>(t: f64) -> f64 {
-    let ell = -Reduction::new32::<M, NATURAL_LOGARITHM>(t.to_bits())
-        .evaluate32::<M, NATURAL_LOGARITHM>();
-    log_eval32::<M, FUNCTION>(t, ell)
-}
-
 /// Binary32 reciprocal-modulus transformation on finite $m \le -16$.
 #[expect(
     clippy::inline_always,
@@ -476,8 +459,8 @@ fn log_near32<M: Multiplier, const FUNCTION: u8>(t: f64) -> f64 {
 #[inline(always)]
 fn neg_far32<M: Multiplier, const FUNCTION: u8>(m: f64) -> f64 {
     let s = 1.0 - m;
-    let ell = Reduction::new32::<M, NATURAL_LOGARITHM>(s.to_bits())
-        .evaluate32::<M, NATURAL_LOGARITHM>();
+    let ell =
+        Reduction::new32::<M, NATURAL_LOGARITHM>(s.to_bits()).evaluate32::<M, NATURAL_LOGARITHM>();
     let root = Root::sqrt(s);
     let value = log_eval32::<M, FUNCTION>(1.0 / s, ell);
     if FUNCTION == FIRST_KIND {

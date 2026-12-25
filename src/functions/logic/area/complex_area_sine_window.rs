@@ -186,7 +186,7 @@ fn roots<M: Multiplier, const RECIPROCAL: bool>(along: f64, across: f64) -> [f64
     let modulus_low = (M::exact_mul_add(-modulus, modulus, gauge) + gauge_low) * (0.5 / modulus);
     // The larger root (H + |E|)/2: Fast2Sum, H >= |E|.
     let magnitude = shift.abs();
-    let magnitude_low = if shift < 0.0 { -shift_low } else { shift_low };
+    let magnitude_low = select_unpredictable(shift < 0.0, -shift_low, shift_low);
     let total = modulus + magnitude;
     let total_low = ((modulus - total) + magnitude) + (modulus_low + magnitude_low);
     let (half, half_low) = (0.5 * total, 0.5 * total_low);

@@ -38,7 +38,7 @@ Binary64, with $L = \ln\Gamma(1 - x)$ as an unevaluated sum $H + T$:
 |---|---|---|
 | $-18 < x \le -1/2$ | recurrence, rows of $(-3, -2)$, windows | reflection |
 | $-164 < x \le -18$ | reflection | reflection |
-| $-2^{52} < x \le -164$ | reflection (`Dekker`) | reflection (`Dekker`), `Power::limit`, $+0$ |
+| $-2^{52} < x \le -164$ | reflection (`CompleteGamma`) | reflection (`CompleteGamma`), `Power::exponential_wide`, $+0$ |
 
 Binary32 takes the rows of $(-3, -2)$ and the windows above $-18$, and the
 reflection elsewhere.
@@ -161,7 +161,8 @@ $(e^{\eta} - 1)(1 + \delta_{e}) + \delta_{e}$ for an absolute error $\eta$ of $L
 twice), and the double-word quotient ($6u^2$): $2^{-57.63}$ (`Fma`),
 $2^{-57.59}$ (`Dekker`).
 
-The reflection from $-164$ down runs with `Dekker`. Subtracting $2^{52}$
+The reflection from $-164$ down dispatches via `CompleteGamma` (`Fma` or
+`Dekker`, bounded by `Dekker`). Subtracting $2^{52}$
 rounds $x \in (-2^{52}, -164]$ to an integer $r$ (the difference lies in
 $(-2^{53}, -2^{52})$, where the spacing is 1), so $f = x - r$ is exact and the
 low bit of the word of the difference is the parity of $r$; a nonzero result needs

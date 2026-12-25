@@ -221,8 +221,16 @@ fn special_values_follow_the_contract() {
     }
     // Least representable values strictly above -1/e are in domain and finite.
     for (branch32, branch64) in [(0.0_f32, 0.0_f64), (-1.0_f32, -1.0_f64)] {
-        assert!(f64::from_bits(BELOW_BRANCH - 1).lambert_w(branch64).is_finite());
-        assert!(f32::from_bits(BELOW_BRANCH32 - 1).lambert_w(branch32).is_finite());
+        assert!(
+            f64::from_bits(BELOW_BRANCH - 1)
+                .lambert_w(branch64)
+                .is_finite()
+        );
+        assert!(
+            f32::from_bits(BELOW_BRANCH32 - 1)
+                .lambert_w(branch32)
+                .is_finite()
+        );
     }
     // Exact integer branches outside {-1, 0}, including i64 extremes.
     for branch in [1_i64, -2, i64::MAX, i64::MIN] {
@@ -236,9 +244,18 @@ fn special_values_follow_the_contract() {
 fn branch_is_rounded_then_validated() {
     assert!(same64(1.0_f64.lambert_w(0.4), 1.0_f64.lambert_w(0.0)));
     assert!(same64(1.0_f64.lambert_w(-0.49), 1.0_f64.lambert_w(0.0)));
-    assert!(same64((-0.1_f64).lambert_w(-0.6), (-0.1_f64).lambert_w(-1.0)));
-    assert!(same64((-0.1_f64).lambert_w(-0.5), (-0.1_f64).lambert_w(-1.0)));
-    assert!(same64((-0.1_f64).lambert_w(-1.4), (-0.1_f64).lambert_w(-1.0)));
+    assert!(same64(
+        (-0.1_f64).lambert_w(-0.6),
+        (-0.1_f64).lambert_w(-1.0)
+    ));
+    assert!(same64(
+        (-0.1_f64).lambert_w(-0.5),
+        (-0.1_f64).lambert_w(-1.0)
+    ));
+    assert!(same64(
+        (-0.1_f64).lambert_w(-1.4),
+        (-0.1_f64).lambert_w(-1.0)
+    ));
     assert!(1.0_f64.lambert_w(0.5).is_nan());
     assert!(1.0_f64.lambert_w(1.0).is_nan());
     assert!(1.0_f64.lambert_w(-1.5).is_nan());
@@ -247,8 +264,14 @@ fn branch_is_rounded_then_validated() {
     assert!(1.0_f64.lambert_w(f64::INFINITY).is_nan());
     assert!(1.0_f64.lambert_w(f64::NEG_INFINITY).is_nan());
     assert!(same32(1.0_f32.lambert_w(0.4), 1.0_f32.lambert_w(0.0)));
-    assert!(same32((-0.1_f32).lambert_w(-0.6), (-0.1_f32).lambert_w(-1.0)));
-    assert!(same32((-0.1_f32).lambert_w(-0.5), (-0.1_f32).lambert_w(-1.0)));
+    assert!(same32(
+        (-0.1_f32).lambert_w(-0.6),
+        (-0.1_f32).lambert_w(-1.0)
+    ));
+    assert!(same32(
+        (-0.1_f32).lambert_w(-0.5),
+        (-0.1_f32).lambert_w(-1.0)
+    ));
     assert!(1.0_f32.lambert_w(0.5).is_nan());
     assert!(1.0_f32.lambert_w(1.0).is_nan());
     assert!(1.0_f32.lambert_w(-1.5).is_nan());

@@ -5,7 +5,7 @@
 //! of an exponential $2^m T(1 + t)$ by a double word. The proofs are in
 //! `gaussian.md`.
 
-use super::{Dekker, Multiplier, Power, Scaled};
+use super::{Multiplier, Power, Scaled};
 
 /// The steps shared by the error function kernels.
 #[derive(Clone, Copy, Debug)]
@@ -130,14 +130,19 @@ impl Gaussian {
         )
     }
 
-    /// `product` near the limits of the format, with `Dekker`: the exact sum
+    /// `product` near the limits of the format: the exact sum
     /// $Th + T\operatorname{RN}(t(h + l) + l)$ of two products, scaled by $2^m$
     /// and rounded once, also to a subnormal value, zero, or infinity.
-    pub fn cold(power: Power, (high, low): (f64, f64)) -> f64 {
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+    )]
+    #[inline(always)]
+    pub fn cold<M: Multiplier>(power: Power, (high, low): (f64, f64)) -> f64 {
         let table = f64::from_bits(power.table);
         Scaled::sum([
             Scaled::product(table, high),
-            Scaled::product(table, Dekker::mul_add(power.tail, high + low, low)),
+            Scaled::product(table, M::mul_add(power.tail, high + low, low)),
             Scaled::float(0.0),
         ])
         .scale(power.exponent)

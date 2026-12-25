@@ -241,13 +241,18 @@ fn special_values_follow_ieee_and_annex_g() {
             (exp_re.to_bits(), exp_im.to_bits())
         );
     }
-    let root = ComplexNorm::sqrt(Complex { re: 1.0, im: f64::NAN });
+    let root = ComplexNorm::sqrt(Complex {
+        re: 1.0,
+        im: f64::NAN,
+    });
     assert!(root.re.is_nan() && root.im.is_nan());
-    let root_nan_re = ComplexNorm::sqrt(Complex { re: f64::NAN, im: 1.0 });
+    let root_nan_re = ComplexNorm::sqrt(Complex {
+        re: f64::NAN,
+        im: 1.0,
+    });
     assert!(root_nan_re.re.is_nan() && root_nan_re.im.is_nan());
 
-    let recip_cases: [(f64, f64, f64, f64); 2] =
-        [(4.0, 0.0, 0.5, -0.0), (-4.0, 0.0, 0.0, -0.5)];
+    let recip_cases: [(f64, f64, f64, f64); 2] = [(4.0, 0.0, 0.5, -0.0), (-4.0, 0.0, 0.0, -0.5)];
     for (re, im, exp_re, exp_im) in recip_cases {
         assert_eq!(
             bits(ComplexNorm::rsqrt(Complex { re, im })),
@@ -274,7 +279,14 @@ fn special_values_follow_ieee_and_annex_g() {
             (exp_re.to_bits(), exp_im.to_bits())
         );
     }
-    assert!(ComplexNorm::signum(Complex { re: f64::NAN, im: 1.0 }).re.is_nan());
+    assert!(
+        ComplexNorm::signum(Complex {
+            re: f64::NAN,
+            im: 1.0
+        })
+        .re
+        .is_nan()
+    );
 
     let narrow = ComplexNorm::sqrt(Complex {
         re: -4.0_f32,

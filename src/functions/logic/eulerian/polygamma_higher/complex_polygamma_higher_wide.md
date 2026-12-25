@@ -13,8 +13,8 @@ in `complex_polygamma_higher.py`.
 | Binary32 fast path | binary32, $3 \le n \le 35$, $(-64, 64) \times [2^{-20}, 64)$ | $\le 0.5$ ULP $+ 2^{-6}$ ULP($S_{n}$) |
 | Wide-exponent evaluator | $y > 0$, all finite $x$, $3 \le n \le 320$ | $\le 0.5$ ULP $+ 2^{-4}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
 | Fourier harmonic window (`q_window_wide`) | $3 \le n < 16384$, $y > \tfrac{1}{2}\sqrt{n + 1}$ | $> 85$ bits of $T_{n}(g + iy)$ in `Wide` |
-| Bridged unit factor (`bridged_complex_unit`) | $321 \le n < 16384$, $x \ge 1/2$, $\vert z\vert < R_{n}$ | $> 85$ bits of $U$ in `Wide` |
-| 32-term Euler–Maclaurin (`complex_em`) | $3 \le n \le 2^{63} - 1$, $x \ge 1/2$, $\vert z\vert \ge R_{n}$ | relative error $\le 2^{-65}$ in double words |
+| Bridged unit factor (`BridgedComplexUnit`) | $321 \le n < 16384$, $x \ge 1/2$, $\vert z\vert < R_{n}$ | $> 85$ bits of $U$ in `Wide` |
+| 32-term Euler–Maclaurin (`ComplexEm`) | $3 \le n \le 2^{63} - 1$, $x \ge 1/2$, $\vert z\vert \ge R_{n}$ | relative error $\le 2^{-65}$ in double words |
 
 ## Single-word binary64 fast path for binary32
 
@@ -54,7 +54,7 @@ binary64; kept outputs narrow once.
 
 Scaling $z = a + a_{l} + iy$ and $n + 2j$ by $2^{-e}$ where
 $e = \lfloor\log_{2}\max(|a|, y)\rfloor$ keeps every term normal and loads
-`POLYGAMMA_HIGHER_INV_TWO_PI` without division. Over $\theta \in [0, \pi/2]$ at
+`INV_TWO_PI` without division. Over $\theta \in [0, \pi/2]$ at
 $|z| = R_{n}$, `complex_polygamma_higher.py` certifies $|E_{32}(n, z)| > 1.001$
 and relative truncation $\le 2^{-65.5}$.
 
@@ -69,13 +69,13 @@ $k \in [\max(1, k_{0} - 6), k_{0} + 7]$ around
 $k_{0} = \max(1, \operatorname{round}(n/(2\pi y)))$ ($y > \tfrac{1}{2}\sqrt{n + 1}$,
 where $n / k_{0}^{2} \approx (2\pi y)^{2} / n > \pi^{2}$ bounds the omitted
 harmonics below $2^{-120}$ of the peak, `complex_polygamma_higher.py`).
-`complex_wide_complete` combines this with right-half-plane shifts,
+`ComplexWideComplete` combines this with right-half-plane shifts,
 nonpositive-integer pole lines, and the 3-piece split ($y < \tfrac{1}{8}n + 9$)
 in `Wide` pairs with one `Wide::round` per component.
 
 ### Bridged complex unit factor ($321 \le n < 16384$, $|z| < R_{n}$)
 
-`bridged_complex_unit` evaluates
+`BridgedComplexUnit` evaluates
 
 $$
 U = 1 + \sum_{k = 1}^{M - 1}\left(\frac{z}{z + k}\right)^{s} + \left(\frac{z}{z + M}\right)^{s}\frac{z + M}{n}E_{32}(n, z + M) \qquad (M \le 5641)

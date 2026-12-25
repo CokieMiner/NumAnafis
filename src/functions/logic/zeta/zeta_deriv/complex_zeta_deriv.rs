@@ -14,7 +14,7 @@
 //!   $K \in \lbrace 4, 8, 16 \rbrace$) in double words with 91-bit phase
 //!   reduction.
 //!
-//! All other inputs delegate to `ComplexZetaDeriv::complete`. Binary32 uses
+//! All other inputs delegate to `CompleteComplexZetaDeriv`. Binary32 uses
 //! single-word binary64 fast paths on $|z - 1| \le 2$ and $x \ge 16 + 0.7n$
 //! ($1 \le n \le 35$) and narrows binary64 elsewhere. The proof is in
 //! `complex_zeta_deriv.md`, certified by `complex_zeta_deriv.py` and
@@ -23,8 +23,9 @@
 use crate::types::Complex;
 
 use super::{
-    Angle, Binary, Binary32ComplexZetaDeriv, ComplexZetaFunction, DwComplex, Kernel, Multiplier,
-    Power, Rounding, Tables, ZetaDeriv, ZetaDerivFunction,
+    Angle, Binary, Binary32ComplexZetaDeriv, CauchyFast, CompleteComplexZetaDeriv,
+    ComplexZetaFunction, Kernel, LhpFast, Multiplier, Power, RhpFast, Rounding, Tables,
+    ZetaDerivFunction,
 };
 
 /// Sign bit of a binary64 word.
@@ -181,19 +182,19 @@ fn eval_upper<M: Multiplier>(x: f64, y: f64, order: u64) -> Complex<f64> {
         }
         if r2 > 4.0 && !(x < -1.0 && y <= f64::from_bits(0x3d20_0000_0000_0000)) {
             let fast = if x >= -0.5 {
-                ComplexZetaDeriv::rhp_fast::<M>(x, y, order)
+                RhpFast::evaluate_outlined(x, y, order)
             } else {
-                ComplexZetaDeriv::lhp_fast::<M>(x, y, order)
+                LhpFast::evaluate_outlined(x, y, order)
             };
             if let Some(val) = fast {
                 return val;
             }
-            if let Some(val) = ComplexZetaDeriv::cauchy_fast::<M>(x, y, order) {
+            if let Some(val) = CauchyFast::evaluate_outlined(x, y, order) {
                 return val;
             }
         }
     }
-    ComplexZetaDeriv::complete(x, y, order)
+    CompleteComplexZetaDeriv::evaluate_cold(x, y, order)
 }
 
 /// Double-word complex Pole + Stieltjes on $|z - 1| \le 2$ ($1 \le n \le 35$).
@@ -213,17 +214,17 @@ fn stieltjes_fast<M: Multiplier>(
         return None;
     }
     let n_ord = usize::try_from(order).unwrap_or(0);
-    let inv_w = ComplexZetaDeriv::dw_crecip::<M>(dx, (y, 0.0));
-    let pole_base = dw_cpow::<M>(inv_w, order + 1);
-    let pole_mag = pole_base.0.0.abs().max(pole_base.1.0.abs());
+    let inv_w = M::double_complex_reciprocal(dx, (y, 0.0));
+    let pole_base = M::double_complex_power(inv_w, order + 1);
+    let pole_mag = pole_base[0].0.abs().max(pole_base[1].0.abs());
     if !pole_mag.is_finite() || pole_mag > f64::from_bits(0x7000_0000_0000_0000) {
         return None;
     }
     let pole_signed = if order & 1 != 0 {
-        (
-            (-pole_base.0.0, -pole_base.0.1),
-            (-pole_base.1.0, -pole_base.1.1),
-        )
+        [
+            (-pole_base[0].0, -pole_base[0].1),
+            (-pole_base[1].0, -pole_base[1].1),
+        ]
     } else {
         pole_base
     };
@@ -233,14 +234,14 @@ fn stieltjes_fast<M: Multiplier>(
         .unwrap_or([0.0, 0.0])
         .into();
     if order >= 27 {
-        let re = M::double_product_norm(fac, pole_signed.0);
-        let im = M::double_product_norm(fac, pole_signed.1);
+        let re = M::double_product_norm(fac, pole_signed[0]);
+        let im = M::double_product_norm(fac, pole_signed[1]);
         // Mirror the cold pole-only classification: a component more than
-        // `pole_gap(order)` bits below the dominant norm is uncertified by
-        // the pole term alone (its true value comes from $h^{(n)}$), so it
-        // is NaN rather than the pole's exact $\pm 0$.
+        // `gap` bits below the dominant norm is uncertified by the pole term
+        // alone (its true value comes from $h^{(n)}$), so it is NaN rather
+        // than the pole's exact $\pm 0$.
         let norm_exp = re.0.exponent().max(im.0.exponent());
-        let gap = ComplexZetaDeriv::pole_gap(order);
+        let gap = (91 - i64::from(64 - order.leading_zeros())).clamp(8, 50);
         let round_component = |comp: (f64, f64)| -> f64 {
             if comp.0 == 0.0 || comp.0.exponent() < norm_exp - gap {
                 f64::NAN
@@ -260,12 +261,12 @@ fn stieltjes_fast<M: Multiplier>(
         .into();
     let mut sum_re = lead;
     let mut sum_im = (0.0_f64, 0.0_f64);
-    let mut w_pow = ((1.0_f64, 0.0_f64), (0.0_f64, 0.0_f64));
+    let mut w_pow = [(1.0_f64, 0.0_f64), (0.0_f64, 0.0_f64)];
     let mut binom = 1.0_f64;
     let eps = f64::from_bits(0x3b80_0000_0000_0000);
     let limit = 52_usize.saturating_sub(n_ord);
     for j_idx in 1..limit {
-        w_pow = ComplexZetaDeriv::dw_cmul::<M>(w_pow, (dx, (y, 0.0)));
+        w_pow = M::double_complex_product(w_pow, [dx, (y, 0.0)]);
         binom = (binom * f64::from(u32::try_from(n_ord + j_idx).unwrap_or(0)))
             / f64::from(u32::try_from(j_idx).unwrap_or(1));
         let coeff: (f64, f64) = Tables::ZETA_DERIV_STIELTJES
@@ -274,18 +275,18 @@ fn stieltjes_fast<M: Multiplier>(
             .unwrap_or([0.0, 0.0])
             .into();
         let scaled = M::scale_double(binom, coeff);
-        let term_re = M::double_product_norm(scaled, w_pow.0);
-        let term_im = M::double_product_norm(scaled, w_pow.1);
+        let term_re = M::double_product_norm(scaled, w_pow[0]);
+        let term_im = M::double_product_norm(scaled, w_pow[1]);
         sum_re = f64::double_sum(sum_re, term_re);
         sum_im = f64::double_sum(sum_im, term_im);
-        let re_scale = pole_signed.0.0.abs().max(sum_re.0.abs());
-        let im_scale = pole_signed.1.0.abs().max(sum_im.0.abs());
+        let re_scale = pole_signed[0].0.abs().max(sum_re.0.abs());
+        let im_scale = pole_signed[1].0.abs().max(sum_im.0.abs());
         if j_idx >= 6 && term_re.0.abs() < re_scale * eps && term_im.0.abs() < im_scale * eps {
             break;
         }
     }
-    let tot_re = f64::double_sum(pole_signed.0, sum_re);
-    let tot_im = f64::double_sum(pole_signed.1, sum_im);
+    let tot_re = f64::double_sum(pole_signed[0], sum_re);
+    let tot_im = f64::double_sum(pole_signed[1], sum_im);
     let res_re = M::double_product_norm(fac, tot_re.0.two_sum(tot_re.1));
     let res_im = M::double_product_norm(fac, tot_im.0.two_sum(tot_im.1));
     Some(Complex {
@@ -311,7 +312,7 @@ fn dirichlet_fast<M: Multiplier>(x: f64, y: f64, order: u64, limit: usize) -> Co
             .into();
         let (eh, el) = M::scale_double(-x, log_k);
         let mag = M::double_product_norm(
-            ZetaDeriv::dw_pow::<M>(log_k, order),
+            M::double_power(log_k, order),
             Power::reduce_sum::<M>(eh, el).pair(),
         );
         // e^{-i y ln k} = cos(y ln k) - i sin(y ln k) with 91-bit linear low-word shift.
@@ -328,24 +329,4 @@ fn dirichlet_fast<M: Multiplier>(x: f64, y: f64, order: u64, limit: usize) -> Co
     } else {
         Complex { re, im }
     }
-}
-
-/// Double-word complex integer power $(a + ib)^{p}$ by binary exponentiation.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn dw_cpow<M: Multiplier>(mut base: DwComplex, mut power: u64) -> DwComplex {
-    let mut acc: DwComplex = ((1.0, 0.0), (0.0, 0.0));
-    while power != 0 {
-        if power & 1 != 0 {
-            acc = ComplexZetaDeriv::dw_cmul::<M>(acc, base);
-        }
-        power >>= 1;
-        if power != 0 {
-            base = ComplexZetaDeriv::dw_cmul::<M>(base, base);
-        }
-    }
-    acc
 }

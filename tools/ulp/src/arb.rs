@@ -255,6 +255,62 @@ impl Ball {
         result
     }
 
+    pub fn bessel_j(&self, order: &Self, precision: i64) -> Self {
+        let mut result = Self::new();
+        // SAFETY: all three balls are initialized; Arb takes (res, nu, z, prec).
+        unsafe {
+            arb_hypgeom_bessel_j(
+                &raw mut result.0,
+                &raw const order.0,
+                &raw const self.0,
+                precision,
+            );
+        }
+        result
+    }
+
+    pub fn bessel_y(&self, order: &Self, precision: i64) -> Self {
+        let mut result = Self::new();
+        // SAFETY: all three balls are initialized; Arb takes (res, nu, z, prec).
+        unsafe {
+            arb_hypgeom_bessel_y(
+                &raw mut result.0,
+                &raw const order.0,
+                &raw const self.0,
+                precision,
+            );
+        }
+        result
+    }
+
+    pub fn bessel_i(&self, order: &Self, precision: i64) -> Self {
+        let mut result = Self::new();
+        // SAFETY: all three balls are initialized; Arb takes (res, nu, z, prec).
+        unsafe {
+            arb_hypgeom_bessel_i(
+                &raw mut result.0,
+                &raw const order.0,
+                &raw const self.0,
+                precision,
+            );
+        }
+        result
+    }
+
+    pub fn bessel_k(&self, order: &Self, precision: i64) -> Self {
+        let mut result = Self::new();
+        // SAFETY: all three balls are initialized; Arb takes (res, nu, z, prec).
+        unsafe {
+            arb_hypgeom_bessel_k(
+                &raw mut result.0,
+                &raw const order.0,
+                &raw const self.0,
+                precision,
+            );
+        }
+        result
+    }
+
     pub fn sin_cos(&self, precision: i64) -> (Self, Self) {
         let mut s = Self::new();
         let mut c = Self::new();
@@ -767,6 +823,30 @@ unsafe extern "C" {
         m: *const ArbStruct,
         z: *const ArbStruct,
         kind: i32,
+        precision: i64,
+    );
+    fn arb_hypgeom_bessel_j(
+        result: *mut ArbStruct,
+        nu: *const ArbStruct,
+        z: *const ArbStruct,
+        precision: i64,
+    );
+    fn arb_hypgeom_bessel_y(
+        result: *mut ArbStruct,
+        nu: *const ArbStruct,
+        z: *const ArbStruct,
+        precision: i64,
+    );
+    fn arb_hypgeom_bessel_i(
+        result: *mut ArbStruct,
+        nu: *const ArbStruct,
+        z: *const ArbStruct,
+        precision: i64,
+    );
+    fn arb_hypgeom_bessel_k(
+        result: *mut ArbStruct,
+        nu: *const ArbStruct,
+        z: *const ArbStruct,
         precision: i64,
     );
     fn arb_hypgeom_erfc(result: *mut ArbStruct, x: *const ArbStruct, precision: i64);

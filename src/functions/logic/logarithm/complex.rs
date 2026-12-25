@@ -19,7 +19,7 @@
 use crate::types::Complex;
 
 use super::{
-    BINARY_LOGARITHM, Bearing, Binary, DECIMAL_LOGARITHM, Dekker, Kernel, Logarithm, Multiplier,
+    BINARY_LOGARITHM, Bearing, Binary, DECIMAL_LOGARITHM, Kernel, Logarithm, Multiplier,
     NATURAL_LOGARITHM, Reduction, Scaled, Tables,
 };
 
@@ -110,7 +110,8 @@ impl<const BASE: usize> Kernel for Binary64ComplexLogarithm<BASE> {
     )]
     #[inline(always)]
     fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
-        fast::<M, BASE>(z).unwrap_or_else(|| complete::<BASE>(z))
+        fast::<M, BASE>(z)
+            .unwrap_or_else(|| CompleteComplexLogarithm::<BASE>::evaluate_cold(z, (), ()))
     }
 }
 
@@ -130,54 +131,152 @@ impl Kernel for Binary64ComplexLn1p {
     )]
     #[inline(always)]
     fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
-        fast_shifted::<M>(z).unwrap_or_else(|| complete_shifted(z))
+        let Complex { re: x, im: y } = z;
+        if (-EXACT..=-0.5).contains(&x) {
+            // 1 + x is exact.
+            return fast::<M, NATURAL_LOGARITHM>(Complex { re: 1.0 + x, im: y })
+                .unwrap_or_else(|| CompleteComplexLn1p::evaluate_cold(z, (), ()));
+        }
+        let across = y.abs();
+        if (x > -0.5 || x < -EXACT)
+            && x.abs() < LIMIT
+            && across < LIMIT
+            && (y == 0.0 || across.to_bits() >= MINIMUM)
+        {
+            let (shifted, shifted_low) = 1.0.two_sum(x);
+            if y == 0.0 {
+                // On the real axis: the real ln(1 + x) from -1/2 on, bit for bit,
+                // and the angle 0 or pi.
+                let real_part = if x > -0.5 {
+                    Some(Reduction::ln_1p::<M>(x))
+                } else {
+                    shifted_modulus::<M>(x, y)
+                };
+                if let Some(re) = real_part {
+                    let [pi, _] = Tables::PI;
+                    let angle = if shifted < 0.0 { pi } else { 0.0 };
+                    return Complex {
+                        re,
+                        im: angle.copysign(y),
+                    };
+                }
+            } else if let Some(re) = shifted_modulus::<M>(x, y) {
+                let (high, low) =
+                    Bearing::inside::<M, true, false>(across, 0.0, shifted, shifted_low);
+                return Complex {
+                    re,
+                    im: (high + low).copysign(y),
+                };
+            }
+        }
+        CompleteComplexLn1p::evaluate_cold(z, (), ())
     }
 }
 
-/// $\ln(1 + z)$ where `fast` applies to $(1 + x) + iy$ with $1 + x$ exact, or
-/// where $1 + x$ is inexact, $|x|, |y| < 2^{499}$, and $y$ is zero or at least
-/// $2^{-500}$; `None` where $D$ is formed exactly.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn fast_shifted<M: Multiplier>(z: Complex<f64>) -> Option<Complex<f64>> {
-    let Complex { re: x, im: y } = z;
-    if (-EXACT..=-0.5).contains(&x) {
-        // 1 + x is exact.
-        return fast::<M, NATURAL_LOGARITHM>(Complex { re: 1.0 + x, im: y });
-    }
-    let across = y.abs();
-    if (x > -0.5 || x < -EXACT)
-        && x.abs() < LIMIT
-        && across < LIMIT
-        && (y == 0.0 || across.to_bits() >= MINIMUM)
-    {
-        let (shifted, shifted_low) = 1.0.two_sum(x);
-        if y == 0.0 {
-            // On the real axis: the real ln(1 + x) from -1/2 on, bit for bit,
-            // and the angle 0 or pi.
-            let re = if x > -0.5 {
-                Reduction::ln_1p::<M>(x)
-            } else {
-                shifted_modulus::<M>(x, y)?
-            };
-            let [pi, _] = Tables::PI;
-            let angle = if shifted < 0.0 { pi } else { 0.0 };
-            Some(Complex {
-                re,
-                im: angle.copysign(y),
-            })
-        } else {
-            let (high, low) = Bearing::inside::<M, true, false>(across, 0.0, shifted, shifted_low);
-            Some(Complex {
-                re: shifted_modulus::<M>(x, y)?,
-                im: (high + low).copysign(y),
-            })
+/// $\ln(1 + z)$ for every operand `Binary64ComplexLn1p` leaves.
+#[derive(Clone, Copy, Debug)]
+struct CompleteComplexLn1p;
+
+impl Kernel for CompleteComplexLn1p {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let Complex { re: x, im: y } = z;
+        if !((x > -0.5 || x < -EXACT) && x.abs() < LARGE && y.abs() < LARGE) {
+            // 1 + x is exact for -2^53 <= x <= -1/2; from 2^500 on its rounding
+            // moves ln by less than 2^-499.
+            return CompleteComplexLogarithm::<NATURAL_LOGARITHM>::run::<M>(
+                Complex { re: 1.0 + x, im: y },
+                (),
+                (),
+            );
         }
-    } else {
-        None
+        let (shifted, shifted_low) = 1.0.two_sum(x);
+        let re = if y == 0.0 && x > -0.5 {
+            // On the real axis: the real ln(1 + x), bit for bit.
+            Logarithm::ln_1p(x)
+        } else {
+            shifted_modulus::<M>(x, y)
+                .unwrap_or_else(|| exact_series::<M, NATURAL_LOGARITHM, true>(x, y))
+        };
+        let (high, low) = Bearing::of_sum::<M>(y, shifted, shifted_low);
+        let angle = if high < TINY_ANGLE && y != 0.0 {
+            tiny_angle::<M, NATURAL_LOGARITHM>(y.abs(), shifted, shifted_low)
+        } else {
+            high + low
+        };
+        Complex {
+            re,
+            im: angle.copysign(y),
+        }
+    }
+}
+
+/// $\log_{b} z$ for every operand `fast` leaves: zero, infinite, and NaN
+/// components (C11 Annex G), a magnitude outside $[2^{-500}, 2^{500})$, $D$
+/// formed exactly, and tiny angles.
+#[derive(Clone, Copy, Debug)]
+struct CompleteComplexLogarithm<const BASE: usize>;
+
+impl<const BASE: usize> Kernel for CompleteComplexLogarithm<BASE> {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let Complex { re: x, im: y } = z;
+        let (larger, smaller) = (x.abs().max(y.abs()), x.abs().min(y.abs()));
+        let re = if x.is_infinite() || y.is_infinite() {
+            f64::INFINITY
+        } else if x.is_nan() || y.is_nan() {
+            f64::NAN
+        } else if x == 0.0 || y == 0.0 {
+            // On an axis (or zero): the real logarithm, bit for bit.
+            match BASE {
+                NATURAL_LOGARITHM => Logarithm::ln(larger),
+                BINARY_LOGARITHM => Logarithm::log2(larger),
+                _ => Logarithm::log10(larger),
+            }
+        } else if larger.to_bits().wrapping_sub(MINIMUM) < WINDOW {
+            modulus::<M, BASE>(larger, smaller)
+                .unwrap_or_else(|| exact_series::<M, BASE, false>(larger, smaller))
+        } else {
+            // log_b a + log_b(1 + (b/a)^2)/2, with |log_b a| >= 150.
+            let (high, tail) =
+                Reduction::new::<M, BASE>(Reduction::word(larger)).evaluate::<M, BASE>(-0.0);
+            let ratio = smaller / larger;
+            let [inverse, _] = Tables::LOG_RECIPROCALS
+                .get(BASE)
+                .copied()
+                .unwrap_or_default();
+            let correction = 0.5 * Logarithm::ln_1p(ratio * ratio) * inverse;
+            high + (tail + correction)
+        };
+        let (high, low) = Bearing::of::<M>(y, x);
+        let angle =
+            if BASE != NATURAL_LOGARITHM && high < TINY_ANGLE && y != 0.0 && x < f64::INFINITY {
+                tiny_angle::<M, BASE>(y.abs(), x, 0.0)
+            } else {
+                scale::<M, BASE>(high, low)
+            };
+        Complex {
+            re,
+            im: angle.copysign(y),
+        }
     }
 }
 
@@ -335,89 +434,19 @@ fn scale<M: Multiplier, const BASE: usize>(high: f64, low: f64) -> f64 {
     }
 }
 
-/// $\ln(1 + z)$ for every operand `fast_shifted` leaves, with `Dekker`.
-#[cold]
-#[inline(never)]
-fn complete_shifted(z: Complex<f64>) -> Complex<f64> {
-    let Complex { re: x, im: y } = z;
-    if !((x > -0.5 || x < -EXACT) && x.abs() < LARGE && y.abs() < LARGE) {
-        // 1 + x is exact for -2^53 <= x <= -1/2; from 2^500 on its rounding
-        // moves ln by less than 2^-499.
-        return complete::<NATURAL_LOGARITHM>(Complex { re: 1.0 + x, im: y });
-    }
-    let (shifted, shifted_low) = 1.0.two_sum(x);
-    let re = if y == 0.0 && x > -0.5 {
-        // On the real axis: the real ln(1 + x), bit for bit.
-        Logarithm::ln_1p(x)
-    } else {
-        shifted_modulus::<Dekker>(x, y)
-            .unwrap_or_else(|| exact_series::<NATURAL_LOGARITHM, true>(x, y))
-    };
-    let (high, low) = Bearing::of_sum::<Dekker>(y, shifted, shifted_low);
-    let angle = if high < TINY_ANGLE && y != 0.0 {
-        tiny_angle::<NATURAL_LOGARITHM>(y.abs(), shifted, shifted_low)
-    } else {
-        high + low
-    };
-    Complex {
-        re,
-        im: angle.copysign(y),
-    }
-}
-
-/// $\log_{b} z$ for every operand `fast` leaves, with `Dekker`: zero, infinite,
-/// and NaN components (C11 Annex G), a magnitude outside $[2^{-500}, 2^{500})$,
-/// $D$ formed exactly, and tiny angles.
-#[cold]
-#[inline(never)]
-fn complete<const BASE: usize>(z: Complex<f64>) -> Complex<f64> {
-    let Complex { re: x, im: y } = z;
-    let (larger, smaller) = (x.abs().max(y.abs()), x.abs().min(y.abs()));
-    let re = if x.is_infinite() || y.is_infinite() {
-        f64::INFINITY
-    } else if x.is_nan() || y.is_nan() {
-        f64::NAN
-    } else if x == 0.0 || y == 0.0 {
-        // On an axis (or zero): the real logarithm, bit for bit.
-        match BASE {
-            NATURAL_LOGARITHM => Logarithm::ln(larger),
-            BINARY_LOGARITHM => Logarithm::log2(larger),
-            _ => Logarithm::log10(larger),
-        }
-    } else if larger.to_bits().wrapping_sub(MINIMUM) < WINDOW {
-        modulus::<Dekker, BASE>(larger, smaller)
-            .unwrap_or_else(|| exact_series::<BASE, false>(larger, smaller))
-    } else {
-        // log_b a + log_b(1 + (b/a)^2)/2, with |log_b a| >= 150.
-        let (high, tail) =
-            Reduction::new::<Dekker, BASE>(Reduction::word(larger)).evaluate::<Dekker, BASE>(-0.0);
-        let ratio = smaller / larger;
-        let [inverse, _] = Tables::LOG_RECIPROCALS
-            .get(BASE)
-            .copied()
-            .unwrap_or_default();
-        let correction = 0.5 * Logarithm::ln_1p(ratio * ratio) * inverse;
-        high + (tail + correction)
-    };
-    let (high, low) = Bearing::of::<Dekker>(y, x);
-    let angle = if BASE != NATURAL_LOGARITHM && high < TINY_ANGLE && y != 0.0 && x < f64::INFINITY {
-        tiny_angle::<BASE>(y.abs(), x, 0.0)
-    } else {
-        scale::<Dekker, BASE>(high, low)
-    };
-    Complex {
-        re,
-        im: angle.copysign(y),
-    }
-}
-
 /// `series` of the exact $D$ with $|D| \le 2^{-20}$: $a^2 + b^2 - 1$, or
 /// $2x + x^2 + y^2$ when `SHIFTED`. As a double word, or, below $2^{-969}$,
 /// where the low word could be subnormal and $D^2 < 2^{-1938}$, as $DI/2$
 /// rounded once by `Scaled`.
-#[cold]
-#[inline(never)]
-fn exact_series<const BASE: usize, const SHIFTED: bool>(first: f64, second: f64) -> f64 {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn exact_series<M: Multiplier, const BASE: usize, const SHIFTED: bool>(
+    first: f64,
+    second: f64,
+) -> f64 {
     let exact = Scaled::sum(if SHIFTED {
         [
             Scaled::float(first + first),
@@ -433,7 +462,7 @@ fn exact_series<const BASE: usize, const SHIFTED: bool>(first: f64, second: f64)
     });
     let (high, low) = exact.pair();
     if high.abs() >= TINY_DIFFERENCE {
-        series::<Dekker, BASE>(high, low)
+        series::<M, BASE>(high, low)
     } else if BASE == NATURAL_LOGARITHM {
         exact.scale(-1).round()
     } else {
@@ -442,8 +471,7 @@ fn exact_series<const BASE: usize, const SHIFTED: bool>(first: f64, second: f64)
             .get(BASE)
             .copied()
             .unwrap_or_default();
-        let (product, product_low) =
-            Dekker::double_product(exact.scale(600).pair(), inverse.into());
+        let (product, product_low) = M::double_product(exact.scale(600).pair(), inverse.into());
         Scaled::float(product)
             .add(Scaled::float(product_low))
             .scale(-601)
@@ -456,9 +484,12 @@ fn exact_series<const BASE: usize, const SHIFTED: bool>(first: f64, second: f64)
 /// where the angle is $|y|/(x + x_{l})$ within a relative $2^{-998}$: the
 /// quotient of the significands times $1/\ln b$ as a double word, scaled and
 /// rounded once by `Scaled` (also to a subnormal).
-#[cold]
-#[inline(never)]
-fn tiny_angle<const BASE: usize>(across: f64, x: f64, x_low: f64) -> f64 {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn tiny_angle<M: Multiplier, const BASE: usize>(across: f64, x: f64, x_low: f64) -> f64 {
     let inverse = Tables::LOG_RECIPROCALS
         .get(BASE)
         .copied()
@@ -467,11 +498,11 @@ fn tiny_angle<const BASE: usize>(across: f64, x: f64, x_low: f64) -> f64 {
     let numerator = across.scale(-across_exponent);
     let denominator = x.scale(-x_exponent);
     let denominator_low = x_low.scale(-x_exponent);
-    let (product, product_low) = Dekker::scale_double(numerator, inverse.into());
+    let (product, product_low) = M::scale_double(numerator, inverse.into());
     let quotient = product / denominator;
-    let remainder = Dekker::exact_mul_add(-quotient, denominator, product);
+    let remainder = M::exact_mul_add(-quotient, denominator, product);
     let quotient_low =
-        (Dekker::mul_add(-quotient, denominator_low, remainder) + product_low) / denominator;
+        (M::mul_add(-quotient, denominator_low, remainder) + product_low) / denominator;
     Scaled::float(quotient)
         .add(Scaled::float(quotient_low))
         .scale(across_exponent - x_exponent)

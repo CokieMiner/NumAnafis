@@ -23,8 +23,8 @@ use core::ops::Neg;
 use crate::types::Complex;
 
 use super::{
-    Angle, Binary, Circular, ComplexHyperbolic, ComplexQuotient, Dekker, Hyperbolic,
-    HyperbolicPair, Kernel, Multiplier, NATURAL_BASE,
+    Angle, Binary, Circular, ComplexHyperbolic, ComplexQuotient, Hyperbolic, HyperbolicPair,
+    Kernel, Multiplier, NATURAL_BASE,
 };
 
 /// The function a complex tangent kernel evaluates.
@@ -110,6 +110,9 @@ pub trait ComplexCircular: Sized {
     /// $\cos z = \cosh(iz)$.
     fn cos(self) -> Self;
 
+    /// $\sin z$ and $\cos z$ from one reduction.
+    fn sin_cos(self) -> (Self, Self);
+
     /// $\tan z = -i\tanh(iz)$.
     fn tan(self) -> Self;
 
@@ -153,6 +156,21 @@ where
             re: -self.im,
             im: self.re,
         })
+    }
+
+    #[inline]
+    fn sin_cos(self) -> (Self, Self) {
+        let (sine, cosine) = ComplexHyperbolic::sinh_cosh(Self {
+            re: -self.im,
+            im: self.re,
+        });
+        (
+            Self {
+                re: sine.im,
+                im: -sine.re,
+            },
+            cosine,
+        )
     }
 
     #[inline]
@@ -259,7 +277,7 @@ impl<const FUNCTION: u8> Kernel for Binary64ComplexTangent<FUNCTION> {
             let [re, im] = quotients::<M, FUNCTION>([sinh_a, cosh_a, sin_b, cos_b], [true, true]);
             signed::<FUNCTION>(z.re, re, im)
         } else {
-            extreme::<FUNCTION>(z)
+            ExtremeComplexTangent::<FUNCTION>::evaluate_cold(z, (), ())
         }
     }
 }
@@ -323,6 +341,102 @@ impl<const FUNCTION: u8> Kernel for Binary32ComplexTangent<FUNCTION> {
         } else {
             extreme_binary32::<FUNCTION>(z)
         }
+    }
+}
+
+/// Zero, infinite, and NaN components, $|a| \ge 32$, $|a| < 2^{-500}$,
+/// $|b| < 2^{-500}$, and, for `coth` and `csch`, $\max(|a|, |b|) < 2^{-200}$.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeComplexTangent<const FUNCTION: u8>;
+
+impl<const FUNCTION: u8> Kernel for ExtremeComplexTangent<FUNCTION> {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let Complex { re, im } = z;
+        let sign = re.to_bits() & 0x8000_0000_0000_0000;
+        // The real axis: the real functions, with the zero sign of the formulas.
+        if im == 0.0 {
+            let zero = if FUNCTION == TANGENT { im } else { -im };
+            let (real, imag) = match FUNCTION {
+                TANGENT => (Hyperbolic::tanh(re), zero),
+                COTANGENT => (Hyperbolic::coth(re), zero),
+                SECANT => (Hyperbolic::sech(re), f64::from_bits(zero.to_bits() ^ sign)),
+                _ => (Hyperbolic::csch(re), zero),
+            };
+            return Complex { re: real, im: imag };
+        }
+        if !re.is_finite() || !im.is_finite() {
+            return match FUNCTION {
+                TANGENT => tangent_limits(re, im),
+                COTANGENT => ComplexQuotient::reciprocal(tangent_limits(re, im)),
+                // Zeros signed as the numerators, with sin b taking the sign of b.
+                _ if re.is_infinite() && !im.is_finite() => {
+                    signed::<FUNCTION>(re, 0.0, -0.0_f64.copysign(im))
+                }
+                SECANT => ComplexQuotient::reciprocal(ComplexHyperbolic::cosh(z)),
+                _ => ComplexQuotient::reciprocal(ComplexHyperbolic::sinh(z)),
+            };
+        }
+        // The imaginary axis: the real circular functions.
+        if re == 0.0 {
+            let zero = f64::from_bits(sign);
+            let (real, imag) = match FUNCTION {
+                TANGENT => (re, Circular::tan(im)),
+                COTANGENT => (re, -Circular::cot(im)),
+                SECANT => (Circular::sec(im), -(zero * Circular::sin(im))),
+                _ => (zero * Circular::cos(im), -Circular::csc(im)),
+            };
+            return Complex { re: real, im: imag };
+        }
+        let magnitude = re.abs();
+        if magnitude >= 32.0 {
+            large::<M, FUNCTION>(re, im)
+        } else if magnitude.max(im.abs()) < f64::from_bits(0x3370_0000_0000_0000) {
+            // tanh z = z(1 - z^2/3 + ...), coth z and csch z are 1/z within a
+            // relative |z|^2/3, sech z = 1 - z^2/2 + ... = 1 - iab within 2^-399.
+            match FUNCTION {
+                TANGENT => z,
+                SECANT => Complex {
+                    re: 1.0,
+                    im: -(re * im),
+                },
+                _ => ComplexQuotient::reciprocal(z),
+            }
+        } else {
+            tiny::<M, FUNCTION>(re, im)
+        }
+    }
+}
+
+/// The binary64 result for the widened operand, narrowed.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "Narrowing rounds each binary64 component to nearest binary32"
+)]
+#[cold]
+#[inline(never)]
+fn extreme_binary32<const FUNCTION: u8>(z: Complex<f32>) -> Complex<f32> {
+    let wide = Binary64ComplexTangent::<FUNCTION>::evaluate(
+        Complex {
+            re: f64::from(z.re),
+            im: f64::from(z.im),
+        },
+        (),
+        (),
+    );
+    Complex {
+        re: wide.re as f32,
+        im: wide.im as f32,
     }
 }
 
@@ -414,78 +528,21 @@ fn signed<const FUNCTION: u8>(a: f64, re: f64, im: f64) -> Complex<f64> {
     }
 }
 
-/// Zero, infinite, and NaN components, $|a| \ge 32$, $|a| < 2^{-500}$,
-/// $|b| < 2^{-500}$, and, for `coth` and `csch`, $\max(|a|, |b|) < 2^{-200}$,
-/// with `Dekker`.
-#[cold]
-#[inline(never)]
-fn extreme<const FUNCTION: u8>(z: Complex<f64>) -> Complex<f64> {
-    let Complex { re, im } = z;
-    let sign = re.to_bits() & 0x8000_0000_0000_0000;
-    // The real axis: the real functions, with the zero sign of the formulas.
-    if im == 0.0 {
-        let zero = if FUNCTION == TANGENT { im } else { -im };
-        let (real, imag) = match FUNCTION {
-            TANGENT => (Hyperbolic::tanh(re), zero),
-            COTANGENT => (Hyperbolic::coth(re), zero),
-            SECANT => (Hyperbolic::sech(re), f64::from_bits(zero.to_bits() ^ sign)),
-            _ => (Hyperbolic::csch(re), zero),
-        };
-        return Complex { re: real, im: imag };
-    }
-    if !re.is_finite() || !im.is_finite() {
-        return match FUNCTION {
-            TANGENT => tangent_limits(re, im),
-            COTANGENT => ComplexQuotient::reciprocal(tangent_limits(re, im)),
-            // Zeros signed as the numerators, with sin b taking the sign of b.
-            _ if re.is_infinite() && !im.is_finite() => {
-                signed::<FUNCTION>(re, 0.0, -0.0_f64.copysign(im))
-            }
-            SECANT => ComplexQuotient::reciprocal(ComplexHyperbolic::cosh(z)),
-            _ => ComplexQuotient::reciprocal(ComplexHyperbolic::sinh(z)),
-        };
-    }
-    // The imaginary axis: the real circular functions.
-    if re == 0.0 {
-        let zero = f64::from_bits(sign);
-        let (real, imag) = match FUNCTION {
-            TANGENT => (re, Circular::tan(im)),
-            COTANGENT => (re, -Circular::cot(im)),
-            SECANT => (Circular::sec(im), -(zero * Circular::sin(im))),
-            _ => (zero * Circular::cos(im), -Circular::csc(im)),
-        };
-        return Complex { re: real, im: imag };
-    }
-    let magnitude = re.abs();
-    if magnitude >= 32.0 {
-        large::<FUNCTION>(re, im)
-    } else if magnitude.max(im.abs()) < f64::from_bits(0x3370_0000_0000_0000) {
-        // tanh z = z(1 - z^2/3 + ...), coth z and csch z are 1/z within a
-        // relative |z|^2/3, sech z = 1 - z^2/2 + ... = 1 - iab within 2^-399.
-        match FUNCTION {
-            TANGENT => z,
-            SECANT => Complex {
-                re: 1.0,
-                im: -(re * im),
-            },
-            _ => ComplexQuotient::reciprocal(z),
-        }
-    } else {
-        tiny::<FUNCTION>(re, im)
-    }
-}
-
 /// $|a| \ge 32$: $\cos^2 b$ and $\sin^2 b$ are below $2^{-88}$ of $\sinh^2 a$
 /// and are omitted, with $\sin b$ and $\cos b$ at their own scale. $S$ and $C$
 /// carry $2^{-m}$, the denominator $2^{-2m}$, and the sine its cold-path
 /// exponent. Above 750 every component other than $\pm 1$ rounds to zero, as
 /// at 750.
-fn large<const FUNCTION: u8>(re: f64, im: f64) -> Complex<f64> {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn large<M: Multiplier, const FUNCTION: u8>(re: f64, im: f64) -> Complex<f64> {
     let (exponent, [sinh_a, cosh_a]) =
-        HyperbolicPair::binary64::<Dekker, false>(re.abs().min(750.0), 0.0);
-    let ([sin_b, cos_b], shift) = Angle::cold::<NATURAL_BASE>(im);
-    let [real, imaginary] =
-        quotients::<Dekker, FUNCTION>([sinh_a, cosh_a, sin_b, cos_b], [true, false]);
+        HyperbolicPair::binary64::<M, false>(re.abs().min(750.0), 0.0);
+    let ([sin_b, cos_b], shift) = Angle::cold::<M, NATURAL_BASE>(im);
+    let [real, imaginary] = quotients::<M, FUNCTION>([sinh_a, cosh_a, sin_b, cos_b], [true, false]);
     let (real_shift, imaginary_shift) = if FUNCTION == TANGENT || FUNCTION == COTANGENT {
         (0, shift - 2 * exponent)
     } else {
@@ -497,7 +554,12 @@ fn large<const FUNCTION: u8>(re: f64, im: f64) -> Complex<f64> {
 /// One component below $2^{-500}$ and the other at least $2^{-200}$, with
 /// $|a| < 32$: the tiny factor is held as $2^{500}$ times its value, its square
 /// is omitted from the denominator, and its numerator is scaled back.
-fn tiny<const FUNCTION: u8>(re: f64, im: f64) -> Complex<f64> {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn tiny<M: Multiplier, const FUNCTION: u8>(re: f64, im: f64) -> Complex<f64> {
     let magnitude = re.abs();
     let small = if magnitude < f64::from_bits(0x20b0_0000_0000_0000) {
         -500
@@ -513,15 +575,15 @@ fn tiny<const FUNCTION: u8>(re: f64, im: f64) -> Complex<f64> {
             ],
         )
     } else {
-        HyperbolicPair::binary64::<Dekker, false>(magnitude, 0.0)
+        HyperbolicPair::binary64::<M, false>(magnitude, 0.0)
     };
     let scale = f64::from_bits(((1023 - exponent) << 52).cast_unsigned());
-    let ([(sine, sine_low), (cosine, cosine_low)], shift) = Angle::cold::<NATURAL_BASE>(im);
+    let ([(sine, sine_low), (cosine, cosine_low)], shift) = Angle::cold::<M, NATURAL_BASE>(im);
     let sin_b = (sine * scale, sine_low * scale);
     let cos_b = (cosine * scale, cosine_low * scale);
     let circular = shift == 0 || FUNCTION == TANGENT || FUNCTION == SECANT;
     let [real, imaginary] =
-        quotients::<Dekker, FUNCTION>([sinh_a, cosh_a, sin_b, cos_b], [small == 0, circular]);
+        quotients::<M, FUNCTION>([sinh_a, cosh_a, sin_b, cos_b], [small == 0, circular]);
     // The exponents of the tiny factors in each numerator.
     let (real_shift, imaginary_shift) = if FUNCTION == SECANT {
         (0, small + shift)
@@ -554,28 +616,5 @@ fn tangent_limits(re: f64, im: f64) -> Complex<f64> {
             re: f64::NAN,
             im: f64::NAN,
         }
-    }
-}
-
-/// The binary64 result for the widened operand, narrowed.
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "Narrowing rounds each binary64 component to nearest binary32"
-)]
-#[cold]
-#[inline(never)]
-fn extreme_binary32<const FUNCTION: u8>(z: Complex<f32>) -> Complex<f32> {
-    let wide = Binary64ComplexTangent::<FUNCTION>::evaluate(
-        Complex {
-            re: f64::from(z.re),
-            im: f64::from(z.im),
-        },
-        (),
-        (),
-    );
-    Complex {
-        re: wide.re as f32,
-        im: wide.im as f32,
     }
 }

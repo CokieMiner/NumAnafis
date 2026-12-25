@@ -11,8 +11,8 @@ fn borrowed_real_accumulation_preserves_tiers_and_native_wrapping() {
     assert_eq!(integer, Real::from_int(i64::MIN));
     integer -= &Real::one();
     assert_eq!(integer, Real::from_int(i64::MAX));
-    let mut rational = Real::from_rational(RationalType::new(1, 2));
-    rational += &Real::from_rational(RationalType::new(1, 2));
+    let mut rational = Real::from_rational(RationalType::new(1, 2).expect("nonzero denominator"));
+    rational += &Real::from_rational(RationalType::new(1, 2).expect("nonzero denominator"));
     assert!(matches!(rational, Real::Int(1)));
     rational -= &Real::from_float(0.5);
     assert!(matches!(rational, Real::Float(value) if value.to_bits() == 0.5_f64.to_bits()));
@@ -24,16 +24,18 @@ fn borrowed_real_accumulation_preserves_tiers_and_native_wrapping() {
 #[test]
 fn complex_real_scaling_and_accumulation_preserve_component_tiers() {
     let value = Complex {
-        re: Real::from_rational(RationalType::from_parts(1, 3)),
-        im: Real::from_rational(RationalType::from_parts(-2, 5)),
+        re: Real::from_rational(RationalType::from_parts(1, 3).expect("nonzero denominator")),
+        im: Real::from_rational(RationalType::from_parts(-2, 5).expect("nonzero denominator")),
     };
     let scaled = &value * &Real::from_int(3);
     assert!(matches!(scaled.re, Real::Int(1)));
-    assert!(matches!(scaled.im, Real::Rational(ratio) if ratio == RationalType::from_parts(-6, 5)));
+    assert!(
+        matches!(scaled.im, Real::Rational(ratio) if ratio == RationalType::from_parts(-6, 5).expect("nonzero denominator"))
+    );
 
     let mut sum = value;
     sum += &Complex {
-        re: Real::from_rational(RationalType::from_parts(2, 3)),
+        re: Real::from_rational(RationalType::from_parts(2, 3).expect("nonzero denominator")),
         im: Real::from_float(0.5),
     };
     assert!(matches!(sum.re, Real::Int(1)));
@@ -57,8 +59,8 @@ fn complex_real_scaling_and_accumulation_preserve_component_tiers() {
 proptest! {
     #[test]
     fn borrowed_assignments_match_exact_arithmetic(a in -100_i64..100,b in -100_i64..100,d in 1_i64..100) {
-        let first = Real::from_rational(RationalType::new(a, d));
-        let second = Real::from_rational(RationalType::new(b, d));
+        let first = Real::from_rational(RationalType::new(a, d).expect("positive denominator"));
+        let second = Real::from_rational(RationalType::new(b, d).expect("positive denominator"));
         let expected_sum = &first + &second;
         let mut accumulator = first.clone();
         accumulator += &second;
@@ -242,4 +244,20 @@ fn mixed_scalar_operations_preserve_cut_sides_and_exceptional_division() {
     let wide_quotient = c(1_i64 << 40, 0) / c(1_i64 << 40, 1);
     assert!(wide_quotient.is_finite());
     assert!((wide_quotient.re().to_f64() - 1.0).abs() < 1e-12);
+
+    // Float-component complex multiplication delegates to the proved Annex G native product.
+    let inf_prod = Complex::new(f64::INFINITY, f64::NAN) * Complex::new(1, 1);
+    assert!(inf_prod.re.is_infinite() && inf_prod.re.is_positive());
+    assert!(inf_prod.im.is_infinite() && inf_prod.im.is_positive());
+    let checked_inf = Complex::new(f64::INFINITY, f64::NAN)
+        .checked_mul(&Complex::new(1, 1))
+        .expect("float complex product succeeds");
+    assert_eq!(
+        checked_inf.re.to_f64().to_bits(),
+        inf_prod.re.to_f64().to_bits()
+    );
+    assert_eq!(
+        checked_inf.im.to_f64().to_bits(),
+        inf_prod.im.to_f64().to_bits()
+    );
 }

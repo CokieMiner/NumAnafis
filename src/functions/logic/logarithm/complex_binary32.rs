@@ -21,8 +21,8 @@
 use crate::types::Complex;
 
 use super::{
-    BINARY_LOGARITHM, Bearing, ComplexBaseLogarithm, ComplexLogarithm, DECIMAL_LOGARITHM, Dekker,
-    Kernel, Multiplier, NATURAL_LOGARITHM, Reduction, Tables,
+    BINARY_LOGARITHM, Bearing, ComplexBaseLogarithm, ComplexLogarithm, DECIMAL_LOGARITHM, Kernel,
+    Multiplier, NATURAL_LOGARITHM, Reduction, Tables,
 };
 
 /// $2^{-9}$: below it $\ln(1 + D)$ is the binary32 `ln_1p` polynomial.
@@ -171,93 +171,20 @@ impl Kernel for Binary32ComplexBaseLogarithm {
         if let (Some((lambda, theta)), Some((mu, phi))) = (natural::<M>(z), natural::<M>(base)) {
             // Each product rounded: at z = b the real numerator is the norm
             // and the two products of the imaginary one are equal.
-            let norm = Dekker::mul_add(mu, mu, phi * phi);
+            let (mu_sq, phi_sq) = (mu * mu, phi * phi);
+            let norm = mu_sq + phi_sq;
             // Zero only at b = 1.
             if norm != 0.0 {
+                let (p1, p2) = (lambda * mu, theta * phi);
+                let (q1, q2) = (theta * mu, lambda * phi);
                 return Complex {
-                    re: (Dekker::mul_add(lambda, mu, theta * phi) / norm) as f32,
-                    im: (Dekker::mul_add(theta, mu, -(lambda * phi)) / norm) as f32,
+                    re: ((p1 + p2) / norm) as f32,
+                    im: ((q1 - q2) / norm) as f32,
                 };
             }
         }
         extreme_base(z, base)
     }
-}
-
-/// $\ln z$ as the binary64 values of $\lambda$ and $\theta$ for finite
-/// components, not both zero: the parts of the binary32 `ln` off the axes,
-/// and on them the binary32 logarithm of the nonzero magnitude and the angle
-/// $0$, $\pi/2$, or $\pi$ with the sign of $y$; `None` otherwise.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn natural<M: Multiplier>(z: Complex<f32>) -> Option<(f64, f64)> {
-    let (along, across) = (z.re.abs().to_bits(), z.im.abs().to_bits());
-    let (re, im) = (f64::from(z.re), f64::from(z.im));
-    let (modulus, angle) =
-        if along.wrapping_sub(1) < 0x7f7f_ffff && across.wrapping_sub(1) < 0x7f7f_ffff {
-            parts::<M, NATURAL_LOGARITHM>(re, im)
-        } else if along.max(across).wrapping_sub(1) < 0x7f7f_ffff && along.min(across) == 0 {
-            let [angle, _] = if along == 0 {
-                Tables::HALF_PI
-            } else if re < 0.0 {
-                Tables::PI
-            } else {
-                [0.0, 0.0]
-            };
-            (
-                Reduction::new::<M, NATURAL_LOGARITHM>(re.abs().max(im.abs()).to_bits())
-                    .evaluate32::<M, NATURAL_LOGARITHM>(),
-                angle,
-            )
-        } else {
-            return None;
-        };
-    Some((modulus, angle.copysign(im)))
-}
-
-/// $\log_{b}|z|$ and $|\arg z|/\ln b$ for finite nonzero components, as the
-/// binary64 values the binary32 kernels round.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn parts<M: Multiplier, const BASE: usize>(re: f64, im: f64) -> (f64, f64) {
-    let [inverse, _] = Tables::LOG_RECIPROCALS
-        .get(BASE)
-        .copied()
-        .unwrap_or_default();
-    // The squares are exact, and a^2 - 1 is exact for a in [1/2, 2), which
-    // |D| < 2^-9 requires.
-    let (square, other) = (re * re, im * im);
-    let (larger, smaller) = if square > other {
-        (square, other)
-    } else {
-        (other, square)
-    };
-    let difference = (larger - 1.0) + smaller;
-    let logarithm = if difference.abs() < NEAR {
-        let natural = Reduction::ln_1p32::<M>(difference);
-        if BASE == NATURAL_LOGARITHM {
-            natural
-        } else {
-            natural * inverse
-        }
-    } else {
-        Reduction::new::<M, BASE>((larger + smaller).to_bits()).evaluate32::<M, BASE>()
-    };
-    let angle = Bearing::inside32::<M>(im.abs(), re);
-    (
-        0.5 * logarithm,
-        if BASE == NATURAL_LOGARITHM {
-            angle
-        } else {
-            angle * inverse
-        },
-    )
 }
 
 /// The binary64 logarithm of the widened operand on the axes and at infinite
@@ -329,4 +256,80 @@ fn extreme_base(z: Complex<f32>, base: Complex<f32>) -> Complex<f32> {
         re: value.re as f32,
         im: value.im as f32,
     }
+}
+
+/// $\ln z$ as the binary64 values of $\lambda$ and $\theta$ for finite
+/// components, not both zero: the parts of the binary32 `ln` off the axes,
+/// and on them the binary32 logarithm of the nonzero magnitude and the angle
+/// $0$, $\pi/2$, or $\pi$ with the sign of $y$; `None` otherwise.
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn natural<M: Multiplier>(z: Complex<f32>) -> Option<(f64, f64)> {
+    let (along, across) = (z.re.abs().to_bits(), z.im.abs().to_bits());
+    let (re, im) = (f64::from(z.re), f64::from(z.im));
+    let (modulus, angle) =
+        if along.wrapping_sub(1) < 0x7f7f_ffff && across.wrapping_sub(1) < 0x7f7f_ffff {
+            parts::<M, NATURAL_LOGARITHM>(re, im)
+        } else if along.max(across).wrapping_sub(1) < 0x7f7f_ffff && along.min(across) == 0 {
+            let [angle, _] = if along == 0 {
+                Tables::HALF_PI
+            } else if re < 0.0 {
+                Tables::PI
+            } else {
+                [0.0, 0.0]
+            };
+            (
+                Reduction::new32::<M, NATURAL_LOGARITHM>(re.abs().max(im.abs()).to_bits())
+                    .evaluate32::<M, NATURAL_LOGARITHM>(),
+                angle,
+            )
+        } else {
+            return None;
+        };
+    Some((modulus, angle.copysign(im)))
+}
+
+/// $\log_{b}|z|$ and $|\arg z|/\ln b$ for finite nonzero components, as the
+/// binary64 values the binary32 kernels round.
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn parts<M: Multiplier, const BASE: usize>(re: f64, im: f64) -> (f64, f64) {
+    let [inverse, _] = Tables::LOG_RECIPROCALS
+        .get(BASE)
+        .copied()
+        .unwrap_or_default();
+    // The squares are exact, and a^2 - 1 is exact for a in [1/2, 2), which
+    // |D| < 2^-9 requires.
+    let (square, other) = (re * re, im * im);
+    let (larger, smaller) = if square > other {
+        (square, other)
+    } else {
+        (other, square)
+    };
+    let difference = (larger - 1.0) + smaller;
+    let logarithm = if difference.abs() < NEAR {
+        let natural = Reduction::ln_1p32::<M>(difference);
+        if BASE == NATURAL_LOGARITHM {
+            natural
+        } else {
+            natural * inverse
+        }
+    } else {
+        Reduction::new::<M, BASE>((larger + smaller).to_bits()).evaluate32::<M, BASE>()
+    };
+    let angle = Bearing::inside32::<M>(im.abs(), re);
+    (
+        0.5 * logarithm,
+        if BASE == NATURAL_LOGARITHM {
+            angle
+        } else {
+            angle * inverse
+        },
+    )
 }

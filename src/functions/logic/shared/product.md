@@ -15,8 +15,8 @@ returns the signed infinity of the rounded scaled result.
 
 ## Binary64 fast path
 
-Every component is zero or has magnitude in $[2^{-400}, 2^{400}]$, tested by
-floating-point comparisons of the magnitudes, which a NaN fails. Then nonzero products lie in
+Every component is zero or has magnitude in $[2^{-400}, 2^{400}]$, tested on
+the masked magnitude bits (which NaNs and infinities fail). Then nonzero products lie in
 $[2^{-800}, 2^{800}]$, their exact errors are multiples of
 $2^{-800 - 104}$, every nonzero intermediate value of Kahan's algorithm or of
 the Cornea–Harrison–Tang method is a sum of such terms and therefore at least

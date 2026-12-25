@@ -14,8 +14,8 @@
 use crate::types::Complex;
 
 use super::{
-    Angle, BINARY_BASE, Binary, DECIMAL_BASE, Dekker, Exponential, Kernel, Multiplier,
-    NATURAL_BASE, Power, Tables,
+    Angle, BINARY_BASE, Binary, DECIMAL_BASE, Exponential, Kernel, Multiplier, NATURAL_BASE, Power,
+    Tables,
 };
 
 /// The complex exponential of one native format.
@@ -104,7 +104,7 @@ impl<const BASE: u8> Kernel for Binary64ComplexExponential<BASE> {
                 im: sine * scale,
             }
         } else {
-            extreme::<BASE>(z)
+            ExtremeComplexExponential::<BASE>::evaluate_cold(z, (), ())
         }
     }
 }
@@ -152,131 +152,59 @@ impl<const BASE: u8> Kernel for Binary32ComplexExponential<BASE> {
     }
 }
 
-impl Power {
-    /// $T(1 + t)(h + l)$ for each unevaluated sum $(h, l)$, rounded once: the
-    /// exact product $Th$ plus $T(l + t\operatorname{RN}(h + l))$.
+/// Zero, infinite, and NaN components (C11 Annex G), $|a|$ beyond the fast
+/// path, and $|b| < 2^{-500}$: the evaluation of `product`, scaled in two
+/// exact factors.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeComplexExponential<const BASE: u8>;
+
+impl<const BASE: u8> Kernel for ExtremeComplexExponential<BASE> {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
     #[expect(
         clippy::inline_always,
-        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
     )]
     #[inline(always)]
-    pub fn product<M: Multiplier, const N: usize>(self, pairs: [(f64, f64); N]) -> [f64; N] {
-        let table = f64::from_bits(self.table);
-        pairs.map(|(high, low)| {
-            let (leading, error) = M::two_product(table, high);
-            leading + M::mul_add(table, M::mul_add(self.tail, high + low, low), error)
-        })
-    }
-
-    /// $\beta^{a + a_{l}}$ times the sine and cosine pairs for a non-NaN $a$
-    /// with `Dekker`, each rounded once and multiplied by $2^{m + s}$ for its
-    /// exponent $s$ with one more rounding (`Binary::scale`). Below $-760$,
-    /// $-1100$, or $-330$ every component rounds to zero and above $1460$,
-    /// $2100$, or $632$ every nonzero one overflows; above 1024 (512 for
-    /// $\beta = 10$), $\beta^a = 2^{1024}\beta^{a - C}(1 + d)$ with $a - C$ exact
-    /// and $(C, d)$ a row of `EXP_OVERFLOW`.
-    /// The factor $1 + d + a_{l}$ (for base $e$; $a_{l} = 0$ otherwise) joins the
-    /// tail in one rounding.
-    pub fn cold_product<const BASE: u8>(
-        a: f64,
-        a_low: f64,
-        pairs: [(f64, f64); 2],
-        shifts: [i64; 2],
-    ) -> [f64; 2] {
-        let [[natural, natural_tail], [decimal, decimal_tail]] = Tables::EXP_OVERFLOW;
-        let (least, most, threshold, shift, tail) = match BASE {
-            NATURAL_BASE => (-760.0, 1460.0, 1024.0, natural, natural_tail),
-            BINARY_BASE => (-1100.0, 2100.0, 1024.0, 1024.0, 0.0),
-            _ => (-330.0, 632.0, 512.0, decimal, decimal_tail),
-        };
-        let clamped = a.clamp(least, most);
-        let shifted = clamped > threshold;
-        // A clamped operand gives zeros or overflows, whatever its low word.
-        let low = if (least..=most).contains(&a) {
-            a_low
-        } else {
-            0.0
-        };
-        let mut power =
-            Self::reduce::<Dekker, BASE>(if shifted { clamped - shift } else { clamped });
-        if shifted {
-            power.exponent += 1024;
-        }
-        let factor = if shifted { tail } else { 0.0 } + low;
-        power.tail += Dekker::mul_add(power.tail, factor, factor);
-        let [sine, cosine] = power.product::<Dekker, 2>(pairs);
-        let [sine_shift, cosine_shift] = shifts;
-        [
-            sine.scale(power.exponent + sine_shift),
-            cosine.scale(power.exponent + cosine_shift),
-        ]
-    }
-}
-
-impl Angle {
-    /// $\sin\theta$ and $\cos\theta$ of $\theta = b\ln\beta$ for a finite
-    /// nonzero $b$ with `Dekker`, and the exponent of the sine: below
-    /// $2^{-500}$, $\sin\theta = \theta$ and $\cos\theta = 1$ within $2^{-1000}$,
-    /// and the sine is $2^{500}\theta$ ($2^{500}b$ exactly, or its product with
-    /// the double word of $\ln\beta$) with exponent $-500$.
-    pub fn cold<const BASE: u8>(b: f64) -> ([(f64, f64); 2], i64) {
-        let magnitude = b.abs();
-        if magnitude < f64::from_bits(0x20b0_0000_0000_0000) {
-            let scaled = b * f64::from_bits(0x5f30_0000_0000_0000);
-            let [binary, decimal] = Tables::EXP_LOGARITHMS;
-            let sine = if BASE == NATURAL_BASE {
-                (scaled, 0.0)
-            } else {
-                let logarithm = if BASE == BINARY_BASE { binary } else { decimal };
-                Dekker::scale_double(scaled, logarithm.into())
+    fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let Complex { re, im } = z;
+        if im == 0.0 {
+            return Complex {
+                re: match BASE {
+                    NATURAL_BASE => Exponential::exp(re),
+                    BINARY_BASE => Exponential::exp2(re),
+                    _ => Exponential::exp10(re),
+                },
+                im,
             };
-            ([sine, (1.0, 0.0)], -500)
-        } else {
-            (Self::reduce::<Dekker, BASE>(b).sine_cosine::<Dekker>(), 0)
         }
-    }
-}
-
-/// Zero, infinite, and NaN components (C11 Annex G), $|a|$ beyond the fast
-/// path, and $|b| < 2^{-500}$: the evaluation of `product` with `Dekker`,
-/// scaled in two exact factors.
-#[cold]
-#[inline(never)]
-fn extreme<const BASE: u8>(z: Complex<f64>) -> Complex<f64> {
-    let Complex { re, im } = z;
-    if im == 0.0 {
-        return Complex {
-            re: match BASE {
-                NATURAL_BASE => Exponential::exp(re),
-                BINARY_BASE => Exponential::exp2(re),
-                _ => Exponential::exp10(re),
-            },
-            im,
-        };
-    }
-    if !im.is_finite() {
-        return if !re.is_infinite() {
-            Complex {
-                re: f64::NAN,
-                im: f64::NAN,
-            }
-        } else if re < 0.0 {
-            Complex {
-                re: 0.0,
-                im: 0.0_f64.copysign(im),
-            }
-        } else {
-            Complex { re, im: f64::NAN }
-        };
-    }
-    if re.is_nan() {
-        return Complex { re, im: re };
-    }
-    let (pairs, shift) = Angle::cold::<BASE>(im);
-    let [sine, cosine] = Power::cold_product::<BASE>(re, 0.0, pairs, [shift, 0]);
-    Complex {
-        re: cosine,
-        im: sine,
+        if !im.is_finite() {
+            return if !re.is_infinite() {
+                Complex {
+                    re: f64::NAN,
+                    im: f64::NAN,
+                }
+            } else if re < 0.0 {
+                Complex {
+                    re: 0.0,
+                    im: 0.0_f64.copysign(im),
+                }
+            } else {
+                Complex { re, im: f64::NAN }
+            };
+        }
+        if re.is_nan() {
+            return Complex { re, im: re };
+        }
+        let (pairs, shift) = Angle::cold::<M, BASE>(im);
+        let [sine, cosine] = Power::cold_product::<M, BASE>(re, 0.0, pairs, [shift, 0]);
+        Complex {
+            re: cosine,
+            im: sine,
+        }
     }
 }
 
@@ -300,5 +228,98 @@ fn extreme_binary32<const BASE: u8>(z: Complex<f32>) -> Complex<f32> {
     Complex {
         re: wide.re as f32,
         im: wide.im as f32,
+    }
+}
+
+impl Power {
+    /// $T(1 + t)(h + l)$ for each unevaluated sum $(h, l)$, rounded once: the
+    /// exact product $Th$ plus $T(l + t\operatorname{RN}(h + l))$.
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    pub fn product<M: Multiplier, const N: usize>(self, pairs: [(f64, f64); N]) -> [f64; N] {
+        let table = f64::from_bits(self.table);
+        pairs.map(|(high, low)| {
+            let (leading, error) = M::two_product(table, high);
+            leading + M::mul_add(table, M::mul_add(self.tail, high + low, low), error)
+        })
+    }
+
+    /// $\beta^{a + a_{l}}$ times the sine and cosine pairs for a non-NaN $a$,
+    /// each rounded once and multiplied by $2^{m + s}$ for its exponent $s$
+    /// with one more rounding (`Binary::scale`). Below $-760$, $-1100$, or
+    /// $-330$ every component rounds to zero and above $1460$, $2100$, or
+    /// $632$ every nonzero one overflows; above 1024 (512 for $\beta = 10$),
+    /// $\beta^a = 2^{1024}\beta^{a - C}(1 + d)$ with $a - C$ exact and
+    /// $(C, d)$ a row of `EXP_OVERFLOW`. The factor $1 + d + a_{l}$ (for base
+    /// $e$; $a_{l} = 0$ otherwise) joins the tail in one rounding.
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+    )]
+    #[inline(always)]
+    pub fn cold_product<M: Multiplier, const BASE: u8>(
+        a: f64,
+        a_low: f64,
+        pairs: [(f64, f64); 2],
+        shifts: [i64; 2],
+    ) -> [f64; 2] {
+        let [[natural, natural_tail], [decimal, decimal_tail]] = Tables::EXP_OVERFLOW;
+        let (least, most, threshold, shift, tail) = match BASE {
+            NATURAL_BASE => (-760.0, 1460.0, 1024.0, natural, natural_tail),
+            BINARY_BASE => (-1100.0, 2100.0, 1024.0, 1024.0, 0.0),
+            _ => (-330.0, 632.0, 512.0, decimal, decimal_tail),
+        };
+        let clamped = a.clamp(least, most);
+        let shifted = clamped > threshold;
+        // A clamped operand gives zeros or overflows, whatever its low word.
+        let low = if (least..=most).contains(&a) {
+            a_low
+        } else {
+            0.0
+        };
+        let mut power = Self::reduce::<M, BASE>(if shifted { clamped - shift } else { clamped });
+        if shifted {
+            power.exponent += 1024;
+        }
+        let factor = if shifted { tail } else { 0.0 } + low;
+        power.tail += M::mul_add(power.tail, factor, factor);
+        let [sine, cosine] = power.product::<M, 2>(pairs);
+        let [sine_shift, cosine_shift] = shifts;
+        [
+            sine.scale(power.exponent + sine_shift),
+            cosine.scale(power.exponent + cosine_shift),
+        ]
+    }
+}
+
+impl Angle {
+    /// $\sin\theta$ and $\cos\theta$ of $\theta = b\ln\beta$ for a finite
+    /// nonzero $b$, and the exponent of the sine: below $2^{-500}$,
+    /// $\sin\theta = \theta$ and $\cos\theta = 1$ within $2^{-1000}$, and the
+    /// sine is $2^{500}\theta$ ($2^{500}b$ exactly, or its product with the
+    /// double word of $\ln\beta$) with exponent $-500$.
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+    )]
+    #[inline(always)]
+    pub fn cold<M: Multiplier, const BASE: u8>(b: f64) -> ([(f64, f64); 2], i64) {
+        let magnitude = b.abs();
+        if magnitude < f64::from_bits(0x20b0_0000_0000_0000) {
+            let scaled = b * f64::from_bits(0x5f30_0000_0000_0000);
+            let [binary, decimal] = Tables::EXP_LOGARITHMS;
+            let sine = if BASE == NATURAL_BASE {
+                (scaled, 0.0)
+            } else {
+                let logarithm = if BASE == BINARY_BASE { binary } else { decimal };
+                M::scale_double(scaled, logarithm.into())
+            };
+            ([sine, (1.0, 0.0)], -500)
+        } else {
+            (Self::reduce::<M, BASE>(b).sine_cosine::<M>(), 0)
+        }
     }
 }

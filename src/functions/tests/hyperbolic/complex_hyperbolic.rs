@@ -60,6 +60,13 @@ proptest! {
     #[test]
     fn complex_functions_are_symmetric_and_real_on_the_axes(re in real_part(), im in any64()) {
         let values = complex64(re, im);
+        let z = Complex { re, im };
+        let (pair_sh, pair_ch) = ComplexHyperbolic::sinh_cosh(z);
+        let (pair_s, pair_c) = ComplexCircular::sin_cos(z);
+        prop_assert!(same64(pair_sh.re, values[0].0) && same64(pair_sh.im, values[0].1));
+        prop_assert!(same64(pair_ch.re, values[1].0) && same64(pair_ch.im, values[1].1));
+        prop_assert!(same64(pair_s.re, values[2].0) && same64(pair_s.im, values[2].1));
+        prop_assert!(same64(pair_c.re, values[3].0) && same64(pair_c.im, values[3].1));
         for ((index, value), (negated, conjugate)) in values
             .into_iter()
             .enumerate()
@@ -89,7 +96,15 @@ proptest! {
         im in binade32(-127..61),
     ) {
         let wide = complex64(f64::from(re), f64::from(im));
-        for (value, reference) in complex32(re, im).into_iter().zip(wide) {
+        let narrow = complex32(re, im);
+        let z32 = Complex { re, im };
+        let (sh32, ch32) = ComplexHyperbolic::sinh_cosh(z32);
+        let (s32, c32) = ComplexCircular::sin_cos(z32);
+        prop_assert!(same32(sh32.re, narrow[0].0) && same32(sh32.im, narrow[0].1));
+        prop_assert!(same32(ch32.re, narrow[1].0) && same32(ch32.im, narrow[1].1));
+        prop_assert!(same32(s32.re, narrow[2].0) && same32(s32.im, narrow[2].1));
+        prop_assert!(same32(c32.re, narrow[3].0) && same32(c32.im, narrow[3].1));
+        for (value, reference) in narrow.into_iter().zip(wide) {
             for (component, expected) in [(value.0, reference.0), (value.1, reference.1)] {
                 if component.is_infinite() || component.is_nan() {
                     prop_assert!(expected.abs() > f64::from(f32::MAX) || expected.is_nan());

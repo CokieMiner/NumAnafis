@@ -6,6 +6,7 @@
 | `two_sum` | Finite $x, y$, no overflow | $s = \operatorname{RN}(x + y)$, $s + e = x + y$ exact, $\vert e\vert \le \tfrac12\operatorname{ulp}(s) \le u\vert s\vert$ |
 | `fast_two_sum` | Finite $x, y$, no overflow, $\vert y\vert \le \vert x\vert$ or $x = 0$ | $s = \operatorname{RN}(x + y)$, $s + e = x + y$ exact |
 | `double_sum`, `double_difference` | Unevaluated sums $x + x_{l}, y + y_{l}$, no overflow | Exact `two_sum` on high words plus two roundings at low-word magnitude |
+| `double_sum_norm`, `double_difference_norm` | Unevaluated sums $x + x_{l}, y + y_{l}$, no overflow | `double_sum` / `double_difference` normalized by an exact `two_sum` |
 | `exponent` | Finite nonzero $x$ | Exact $\lfloor\log_2\vert x\vert\rfloor$ (normal and subnormal) |
 | `scale` | Finite $x$, integer $n$ | Correctly rounded $\operatorname{RN}(x 2^n)$ (exact when normal) |
 
@@ -39,7 +40,9 @@ exact. Moreover $|e| \le \tfrac12 \operatorname{ulp}(s) \le u|s|$.
 - `double_sum` and `double_difference`: for unevaluated sums $x + x_l$ and
   $y + y_l$, $(s, e) = \operatorname{TwoSum}(x, \pm y)$ is exact and
   $t = \operatorname{RN}(e + \operatorname{RN}(x_l \pm y_l))$ adds two roundings
-  at the magnitude of the low words.
+  at the magnitude of the low words. `double_sum_norm` and
+  `double_difference_norm` finish with an exact `two_sum(s, t)` so the output
+  is normalized ($\vert t'\vert \le \tfrac{1}{2}\operatorname{ulp}(s')$).
 
 ## `exponent`
 

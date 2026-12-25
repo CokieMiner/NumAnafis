@@ -198,8 +198,9 @@ hypothesis (R): every value lies between $2^{-575}$ and $2^{512}$. It gives
 $|q' - N/D| \le 49u^2|N/D|$ before the last rounding, so `sec`, `csc`, and
 `sinc` stay within $0.5 + 2^{-7.2}$ ULP.
 
-**Large sinc.** For $|x| \ge 2^{512}$ the kernel divides by the exact
-$2^{-512}x$ with `Dekker` and multiplies by $2^{-512}$. A normal result is
+**Large sinc.** For $|x| \ge 2^{512}$ the cold kernel (`ExtremeSinc`, `Fma` or
+`Dekker`) divides by the exact $2^{-512}x$ and multiplies by $2^{-512}$. A
+normal result is
 exact after the scaling. For a subnormal result the scaled quotient $q$ is
 below $2^{-510}$, so $\operatorname{ulp}(q) 2^{-512}$ is at most half a
 subnormal ulp, and the second rounding gives at most

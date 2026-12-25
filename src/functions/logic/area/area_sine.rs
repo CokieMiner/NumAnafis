@@ -20,7 +20,7 @@
 
 use core::hint::select_unpredictable;
 
-use super::{Dekker, Kernel, Multiplier, NATURAL_LOGARITHM, Reduction, Root, Tables};
+use super::{Kernel, Multiplier, NATURAL_LOGARITHM, Reduction, Root, Tables};
 
 /// The bits of $1/32$ above bit 48: the row of $y \in [1/32, 16)$ is the word
 /// of $y$ shifted by 48, less this.
@@ -142,7 +142,7 @@ impl<const FUNCTION: u8> Kernel for Binary64AreaSine<FUNCTION> {
                     )
                     .copysign(x)
                 } else {
-                    extreme::<FUNCTION>(x)
+                    ExtremeAreaSine::<FUNCTION>::evaluate_cold(x, (), ())
                 }
             }
             COSINE => {
@@ -160,7 +160,7 @@ impl<const FUNCTION: u8> Kernel for Binary64AreaSine<FUNCTION> {
                         1.0 / select_unpredictable(x < LARGE, x, LARGE),
                     )
                 } else {
-                    extreme::<FUNCTION>(x)
+                    ExtremeAreaSine::<FUNCTION>::evaluate_cold(x, (), ())
                 }
             }
             COSECANT => {
@@ -172,7 +172,7 @@ impl<const FUNCTION: u8> Kernel for Binary64AreaSine<FUNCTION> {
                         let (high, low) = Area::of::<M, true, false>(inverse, inverse_low);
                         (high + low).copysign(x)
                     } else {
-                        extreme::<FUNCTION>(x)
+                        ExtremeAreaSine::<FUNCTION>::evaluate_cold(x, (), ())
                     }
                 } else if magnitude >= TINY {
                     // -ln(|x|/2) + g(x^2): the word of |x|/2.
@@ -182,7 +182,7 @@ impl<const FUNCTION: u8> Kernel for Binary64AreaSine<FUNCTION> {
                     )
                     .copysign(x)
                 } else {
-                    extreme::<FUNCTION>(x)
+                    ExtremeAreaSine::<FUNCTION>::evaluate_cold(x, (), ())
                 }
             }
             _ => {
@@ -209,7 +209,7 @@ impl<const FUNCTION: u8> Kernel for Binary64AreaSine<FUNCTION> {
                         select_unpredictable(x > 1.0 / LARGE, x, 1.0 / LARGE),
                     )
                 } else {
-                    extreme::<FUNCTION>(x)
+                    ExtremeAreaSine::<FUNCTION>::evaluate_cold(x, (), ())
                 }
             }
         }
@@ -251,7 +251,7 @@ impl<const FUNCTION: u8> Kernel for Binary32AreaSine<FUNCTION> {
                         1.0 / select_unpredictable(magnitude < LARGE, magnitude, LARGE),
                     )
                 } else {
-                    extreme::<SINE>(wide)
+                    ExtremeAreaSine::<SINE>::evaluate_cold(wide, (), ())
                 }
             }
             COSECANT => {
@@ -264,7 +264,7 @@ impl<const FUNCTION: u8> Kernel for Binary32AreaSine<FUNCTION> {
                         select_unpredictable(magnitude > 1.0 / LARGE, magnitude, 1.0 / LARGE),
                     )
                 } else {
-                    extreme::<COSECANT>(wide)
+                    ExtremeAreaSine::<COSECANT>::evaluate_cold(wide, (), ())
                 }
             }
             COSINE => {
@@ -274,7 +274,7 @@ impl<const FUNCTION: u8> Kernel for Binary32AreaSine<FUNCTION> {
                     Reduction::new32::<M, NATURAL_LOGARITHM>(v.to_bits())
                         .evaluate32::<M, NATURAL_LOGARITHM>()
                 } else {
-                    extreme::<COSINE>(wide)
+                    ExtremeAreaSine::<COSINE>::evaluate_cold(wide, (), ())
                 }
             }
             _ => {
@@ -285,7 +285,7 @@ impl<const FUNCTION: u8> Kernel for Binary32AreaSine<FUNCTION> {
                     Reduction::new32::<M, NATURAL_LOGARITHM>(v.to_bits())
                         .evaluate32::<M, NATURAL_LOGARITHM>()
                 } else {
-                    extreme::<SECANT>(wide)
+                    ExtremeAreaSine::<SECANT>::evaluate_cold(wide, (), ())
                 }
             }
         };
@@ -293,6 +293,48 @@ impl<const FUNCTION: u8> Kernel for Binary32AreaSine<FUNCTION> {
             (value as f32).copysign(x)
         } else {
             value as f32
+        }
+    }
+}
+
+/// NaN and infinite operands, $x \le 1$ for $\operatorname{acosh}$, and, for
+/// the reciprocal functions, zeros, $|x| < 2^{-1021}$, $|x| \ge 2^{500}$, and
+/// operands outside the domain.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeAreaSine<const FUNCTION: u8>;
+
+impl<const FUNCTION: u8> Kernel for ExtremeAreaSine<FUNCTION> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        let magnitude = x.abs();
+        match FUNCTION {
+            _ if x.is_nan() => x + x,
+            SINE => x,
+            COSINE | SECANT if x.to_bits() == 0x3ff0_0000_0000_0000 => 0.0,
+            COSINE if x == f64::INFINITY => x,
+            // 1/x is the infinity of a zero, a zero for an infinity, and within a
+            // relative 2^-1000 of asinh(1/x) from 2^500 on.
+            COSECANT if magnitude == 0.0 || magnitude >= HUGE => 1.0 / x,
+            COSECANT => Area::logarithm::<M, COSECANT, false>(
+                Reduction::word(magnitude).wrapping_sub(1 << 52),
+                1.0 / LARGE,
+            )
+            .copysign(x),
+            SECANT if x.to_bits() == 0 => f64::INFINITY,
+            SECANT if x > 0.0 && x < TINY => Area::logarithm::<M, SECANT, false>(
+                Reduction::word(x).wrapping_sub(1 << 52),
+                1.0 / LARGE,
+            ),
+            _ => f64::NAN,
         }
     }
 }
@@ -433,34 +475,5 @@ impl Area {
                 -(high + (tail - correction))
             }
         }
-    }
-}
-
-/// NaN and infinite operands, $x \le 1$ for $\operatorname{acosh}$, and, for
-/// the reciprocal functions, zeros, $|x| < 2^{-1021}$, $|x| \ge 2^{500}$, and
-/// operands outside the domain.
-#[cold]
-#[inline(never)]
-fn extreme<const FUNCTION: u8>(x: f64) -> f64 {
-    let magnitude = x.abs();
-    match FUNCTION {
-        _ if x.is_nan() => x + x,
-        SINE => x,
-        COSINE | SECANT if x.to_bits() == 0x3ff0_0000_0000_0000 => 0.0,
-        COSINE if x == f64::INFINITY => x,
-        // 1/x is the infinity of a zero, a zero for an infinity, and within a
-        // relative 2^-1000 of asinh(1/x) from 2^500 on.
-        COSECANT if magnitude == 0.0 || magnitude >= HUGE => 1.0 / x,
-        COSECANT => Area::logarithm::<Dekker, COSECANT, false>(
-            Reduction::word(magnitude).wrapping_sub(1 << 52),
-            1.0 / LARGE,
-        )
-        .copysign(x),
-        SECANT if x.to_bits() == 0 => f64::INFINITY,
-        SECANT if x > 0.0 && x < TINY => Area::logarithm::<Dekker, SECANT, false>(
-            Reduction::word(x).wrapping_sub(1 << 52),
-            1.0 / LARGE,
-        ),
-        _ => f64::NAN,
     }
 }

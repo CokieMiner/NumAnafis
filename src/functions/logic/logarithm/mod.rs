@@ -4,8 +4,8 @@
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
 use super::{
-    Accumulator, Arctangent, Bearing, Binary, ComplexQuotient, Dekker, Kernel, Multiplier, Scaled,
-    Tables, Wide,
+    Accumulator, Arctangent, Bearing, Binary, ComplexQuotient, Kernel, Multiplier, Scaled, Tables,
+    Wide,
 };
 
 mod complex;

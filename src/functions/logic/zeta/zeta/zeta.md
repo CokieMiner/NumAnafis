@@ -132,7 +132,8 @@ reduction (`reduction.md`) and `Reduction::extended_sum` (`log_reduction.md`),
 exponentiates once through `Power::exponential_wide` (`exp.md`), and attaches
 the exact sign of $\sin(\pi x/2)$. Keeping $\ln|\sin(\pi x/2)|$ inside the
 exponent prevents intermediate overflow of $F(x)$ near negative even integers.
-Binary32 evaluates the same formula in single-word binary64 with `Dekker`.
+Binary32 evaluates the same formula in single-word binary64 via
+`CompleteZeta::<true>` (`Fma` or `Dekker`, bounded by the `Dekker` worst case).
 
 ## Error budget and certification
 

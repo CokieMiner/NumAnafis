@@ -391,7 +391,10 @@ fn large_denominator_and_reflection_seam() {
 
     // Finite sum whose unhalved TwoSum error overflows to NaN: must take the
     // halved path and overflow positively rather than returning signed zero.
-    let overflow = beta((-5.0e-324, magnitude), (-magnitude, -2.470_635_910_516_694e307));
+    let overflow = beta(
+        (-5.0e-324, magnitude),
+        (-magnitude, -2.470_635_910_516_694e307),
+    );
     assert!(
         same64(overflow.re, f64::INFINITY) && overflow.im.is_infinite(),
         "{overflow:?}"

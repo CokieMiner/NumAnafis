@@ -255,14 +255,12 @@ impl Numeric for Complex {
         }
     }
 
-    /// Direction `z/|z|`; integer axes have an exact unit direction.
+    /// Direction `z/|z|`; exact axes have an exact unit direction.
     fn signum(&self) -> Self {
         if self.re.is_zero() && self.im.is_zero() {
             return self.clone();
         }
-        if let (Real::Int(real), Real::Int(imaginary)) = (&self.re, &self.im)
-            && (*real == 0 || *imaginary == 0)
-        {
+        if self.re.is_exact() && self.im.is_exact() && (self.re.is_zero() || self.im.is_zero()) {
             return Self {
                 re: self.re.signum(),
                 im: self.im.signum(),
@@ -369,17 +367,13 @@ impl Numeric for Complex {
     fn atanh(&self) -> Self {
         real_axis(self, Numeric::atanh)
             .or_else(|| hyperbolic_pole_neighbour::<false>(self))
-            .unwrap_or_else(|| {
-                native(self, Numeric::atanh(&self.float_components()), Parity::Odd)
-            })
+            .unwrap_or_else(|| native(self, Numeric::atanh(&self.float_components()), Parity::Odd))
     }
 
     fn acoth(&self) -> Self {
         real_axis(self, Numeric::acoth)
             .or_else(|| hyperbolic_pole_neighbour::<true>(self))
-            .unwrap_or_else(|| {
-                native(self, Numeric::acoth(&self.float_components()), Parity::Odd)
-            })
+            .unwrap_or_else(|| native(self, Numeric::acoth(&self.float_components()), Parity::Odd))
     }
 
     fn acsc(&self) -> Self {
@@ -479,8 +473,8 @@ impl Numeric for Complex {
     /// On `[-1, 1]` of the real axis `acosh(x) = i acos(x)`, and below `-1`
     /// `acosh(x) = acosh(-x) + i pi`; both keep the exact real argument.
     fn acosh(&self) -> Self {
-        if let Some(value) = real_axis(self, Numeric::acosh)
-            .or_else(|| branch_neighbour(self, BranchKind::Acosh))
+        if let Some(value) =
+            real_axis(self, Numeric::acosh).or_else(|| branch_neighbour(self, BranchKind::Acosh))
         {
             return value;
         }
@@ -715,10 +709,7 @@ fn hyperbolic_pole_neighbour<const COTANGENT: bool>(value: &Complex) -> Option<C
 /// native kernels.
 fn branch_neighbour(value: &Complex, kind: BranchKind) -> Option<Complex> {
     let native_real = value.re.float_value();
-    if !value.re.is_rational()
-        || !Real::Float(native_real).abs().is_one()
-        || !value.im.is_zero()
-    {
+    if !value.re.is_rational() || !Real::Float(native_real).abs().is_one() || !value.im.is_zero() {
         return None;
     }
     let reciprocal = matches!(

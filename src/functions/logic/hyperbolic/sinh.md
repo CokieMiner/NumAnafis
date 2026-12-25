@@ -38,8 +38,9 @@ overflow margins used below; the polynomial bounds are those of `exp.py`.
 ## Binary64 reduction
 
 The kernel runs for $a < 708$ ($2^{-500} \le a < 22$ for `tanh` and `coth`,
-$2^{-500} \le a$ for `csch`); the cold path reuses it with `Dekker` for
-$708 \le a \le 750$, and the complex kernels for $a < 1400$. The grid and the
+$2^{-500} \le a$ for `csch`); the cold path (`ExtremeHyperbolic`, `Fma` or
+`Dekker`) reuses it for $708 \le a \le 750$, and the complex kernels for
+$a < 1400$. The grid and the
 parts are those of `exp.md`: with $\varepsilon = \ln 2/128$, split as
 $L_1 + L_2 + L_3$ ($L_1$ and $L_2$ of 35 bits) within
 $\zeta = |\varepsilon - L_1 - L_2 - L_3|$, $k$ is the integer nearest
@@ -298,8 +299,9 @@ an underflowing low word errs by less than $2^{-1074}$, below $2^{-570}$ of its
 high word. `sech` and `csch` multiply by $2^{-m}$ exactly since their results
 exceed $2^{-1021}$ for $a < 708$.
 
-**Cold path.** For $708 \le a \le 750$ the cold path evaluates the same pairs
-with `Dekker` at $\min(a, 750)$, rounds $H + c$ (`sinh`, `cosh`) or divides by
+**Cold path.** For $708 \le a \le 750$ the cold path (`ExtremeHyperbolic`,
+`Fma` or `Dekker`) evaluates the same pairs at $\min(a, 750)$, rounds $H + c$
+(`sinh`, `cosh`) or divides by
 `Multiplier::quotient` (both words renormalized; within
 $\delta_N + \delta_D + 3\delta^2 + 50u^2$, `sine.md`, Quotients), and scales by
 $2^{\pm m}$ with `Binary::scale`, which rounds once. A normal result keeps the

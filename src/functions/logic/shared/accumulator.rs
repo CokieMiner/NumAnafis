@@ -83,8 +83,8 @@ impl Accumulator {
 
     /// The exponent $e$ with $2^e \le |S| < 2^{e + 1}$, or `None` for zero.
     pub fn exponent(&self) -> Option<i64> {
-        let (_, words) = self.magnitude();
-        top(&words).map(|position| position + UNIT)
+        let (negative, first) = self.sign_and_first();
+        self.top(negative, first).map(|position| position + UNIT)
     }
 
     /// The double word $(h, l)$ of $2^{n}S$: $h = \operatorname{RN}(2^{n}S)$,
@@ -92,25 +92,23 @@ impl Accumulator {
     /// $2^{-120}|2^{n}S|$ of $2^{n}S$ when $h$ is normal; zero gives
     /// $(+0, +0)$. The caller keeps $2^{n}|S|$ below the overflow threshold.
     pub fn pair(&self, shift: i64) -> (f64, f64) {
-        let (negative, words) = self.magnitude();
-        let Some(position) = top(&words) else {
+        let (negative, first) = self.sign_and_first();
+        let Some(position) = self.top(negative, first) else {
             return (0.0, 0.0);
         };
         // The 124 bits from `position` down, and whether any bit below them
         // is set.
         let base = (position - 123).max(0).cast_unsigned();
         let (index, offset) = (usize::try_from(base >> 6).unwrap_or(0), base & 63);
-        let word = |at: usize| u128::from(words.get(at).copied().unwrap_or(0));
+        let word = |at: usize| u128::from(self.mag_word(negative, first, at));
         let window = ((word(index) | word(index + 1) << 64) >> offset)
             | if offset == 0 {
                 0
             } else {
                 word(index + 2) << (128 - offset)
             };
-        let sticky = words.iter().take(index).any(|value| *value != 0)
-            || words
-                .get(index)
-                .is_some_and(|value| value & ((1 << offset) - 1) != 0);
+        let sticky = (0..index).any(|at| self.mag_word(negative, first, at) != 0)
+            || (self.mag_word(negative, first, index) & ((1_u64 << offset) - 1) != 0);
         let grid = base.cast_signed() + UNIT + shift;
         let high = Scaled::from_parts(negative, window, grid, sticky).round();
         if high == 0.0 || high.is_infinite() {
@@ -135,30 +133,49 @@ impl Accumulator {
         (high, low)
     }
 
-    /// The sign and the words of the magnitude.
-    fn magnitude(&self) -> (bool, [u64; WORDS]) {
+    /// Sign bit and index of the lowest nonzero word (for two's-complement
+    /// negation without copying `words`).
+    fn sign_and_first(&self) -> (bool, usize) {
         let negative = self.words.last().is_some_and(|word| word >> 63 != 0);
-        if !negative {
-            return (false, self.words);
-        }
-        let mut words = self.words.map(|word| !word);
-        for word in &mut words {
-            let (value, overflow) = word.overflowing_add(1);
-            *word = value;
-            if !overflow {
-                break;
-            }
-        }
-        (true, words)
+        let first = if negative {
+            self.words
+                .iter()
+                .position(|&word| word != 0)
+                .unwrap_or(WORDS)
+        } else {
+            WORDS
+        };
+        (negative, first)
     }
-}
 
-/// The position of the leading bit of a nonzero magnitude.
-fn top(words: &[u64; WORDS]) -> Option<i64> {
-    words.iter().rposition(|word| *word != 0).and_then(|index| {
-        let word = words.get(index)?;
-        i64::try_from(index * 64 + 63)
-            .ok()
-            .map(|bits| bits - i64::from(word.leading_zeros()))
-    })
+    /// Word `at` of $|N|$, evaluating two's-complement negation on the fly.
+    #[inline]
+    fn mag_word(&self, negative: bool, first: usize, at: usize) -> u64 {
+        let Some(&word) = self.words.get(at) else {
+            return 0;
+        };
+        if !negative {
+            word
+        } else if at < first {
+            0
+        } else if at == first {
+            word.wrapping_neg()
+        } else {
+            !word
+        }
+    }
+
+    /// The position of the leading bit of a nonzero magnitude.
+    fn top(&self, negative: bool, first: usize) -> Option<i64> {
+        (0..WORDS).rev().find_map(|index| {
+            let word = self.mag_word(negative, first, index);
+            if word != 0 {
+                i64::try_from(index * 64 + 63)
+                    .ok()
+                    .map(|bits| bits - i64::from(word.leading_zeros()))
+            } else {
+                None
+            }
+        })
+    }
 }

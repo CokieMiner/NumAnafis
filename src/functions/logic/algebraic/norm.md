@@ -49,10 +49,11 @@ $|\theta| \le 2.01u$. The exact square $(q_h, q_l)$ of $r$ has
 $q_h = \operatorname{RN}(r^2)$ within a factor $1 \pm 3.1u$ of $s$. By
 Sterbenz's lemma $s - q_h$ is exact, and $|s - q_h - q_l| = |s - r^2| \le 2.01us$.
 
-The kernel forms
-$\hat\rho = \operatorname{RN}(\operatorname{RN}((s - q_h) - q_l) + \ell)$ for
+The kernel forms $\hat\rho$ via `exact_mul_add(-r, r, s) + l` for
 $\rho = S' - r^2 = (s - r^2) + \ell$, with $|\rho| \le 4.11us$. The two
-roundings give $|\hat\rho - \rho| \le u \cdot 2.01us + u \cdot 4.12us \le 6.2u^2 s$.
+roundings (`Fma`: single fused rounding of $s - r^2$; `Dekker`:
+$\operatorname{RN}((s - q_h) - q_l)$) give
+$|\hat\rho - \rho| \le u \cdot 2.01us + u \cdot 4.12us \le 6.2u^2 s$.
 
 **Correction.** Exactly,
 

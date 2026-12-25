@@ -14,13 +14,14 @@ $z = x + iy$ ($y > 0$) outside the moderate rectangle of `complex_zeta.md`:
   covering all finite $y < 2^{1024}$ for $x \le -6$ and $y \le 2^{28}$ for
   $-6 < x < -1/2$) via `FixedPower`.
 
-All cold paths run with `Dekker` ($u = 2^{-53}$) and `FixedPower`. Every table
+All cold paths dispatch via `Kernel::evaluate_cold` (`Fma` or `Dekker`,
+$u = 2^{-53}$, bounded by the `Dekker` worst case) and `FixedPower`. Every table
 word and analytic remainder is certified in interval arithmetic by
 `complex_zeta.py`.
 
 | Format | Domain (outside unsupported large-$\vert y\vert$ strip) | Bound per component |
 |---|---|---|
-| binary64 (`Dekker`) | High-ordinate strip, far RHP, and far LHP | $\le 0.5$ ULP $+ 2^{-3}$ ULP($S$) |
+| binary64 (`Fma` / `Dekker`) | High-ordinate strip, far RHP, and far LHP | $\le 0.5$ ULP $+ 2^{-3}$ ULP($S$) |
 
 Here $\chi(z) = 2^{z}\pi^{z - 1}\sin(\pi z/2)\Gamma(1 - z)$ and $S(z)$ are the
 reflection factor and component scale defined in `complex_zeta.md`. For

@@ -19,7 +19,7 @@
 //! domain $D$ there.
 
 use super::{
-    Dekker, Multiplier, NATURAL_LOGARITHM, Power, Quad, Reduction, Rounding, Tables, ZetaDeriv,
+    Kernel, Multiplier, NATURAL_LOGARITHM, Power, Quad, Reduction, Rounding, Tables, ZetaDeriv,
 };
 
 /// Maximum negative real order supported by the `Quad` Riemann integral.
@@ -41,17 +41,30 @@ impl ZetaDeriv {
             _ => 54,
         }
     }
+}
 
-    /// Evaluate $\zeta^{(n)}(x)$ in 256-bit `Quad` for real $x \le -1$ and
-    /// $1 \le n \le 600$ via the trapezoidal rule on Riemann's integral.
-    ///
-    /// Returns `(value, env_exp)` where `env_exp` is the binary exponent of
-    /// the sum-absolute trap envelope
-    /// $E_{\text{Quad}} = 2h\sum_{k} (\lvert\operatorname{Re}T_{k}\rvert + \lvert\operatorname{Im}T_{k}\rvert)$
-    /// over kept terms $T_{k}$.
-    #[cold]
-    #[inline(never)]
-    pub fn quad_riemann(x: f64, order: u64) -> (Quad, i64) {
+/// Evaluate $\zeta^{(n)}(x)$ in 256-bit `Quad` for real $x \le -1$ and
+/// $1 \le n \le 600$ via the trapezoidal rule on Riemann's integral.
+///
+/// Returns `(value, env_exp)` where `env_exp` is the binary exponent of
+/// the sum-absolute trap envelope
+/// $E_{\text{Quad}} = 2h\sum_{k} (\lvert\operatorname{Re}T_{k}\rvert + \lvert\operatorname{Im}T_{k}\rvert)$
+/// over kept terms $T_{k}$.
+#[derive(Clone, Copy, Debug)]
+pub struct QuadRiemann;
+
+impl Kernel for QuadRiemann {
+    type First = f64;
+    type Second = u64;
+    type Third = ();
+    type Output = (Quad, i64);
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, order: u64, (): ()) -> (Quad, i64) {
         let pi_half = Quad::PI.scale(-1);
         let two_pi = Quad::PI.scale(1);
 
@@ -69,7 +82,7 @@ impl ZetaDeriv {
         let n_f64 = f64::from(u32::try_from(order).unwrap_or(0));
 
         // Locate peak and support [k_lo, k_hi] where log|integrand| >= peak - 195.
-        let (k_lo, k_hi, cutoff) = bracket_support(x, w_f64, n_f64, h_f64);
+        let (k_lo, k_hi, cutoff) = bracket_support::<M>(x, w_f64, n_f64, h_f64);
 
         let step_exp = h_quad.exp();
         let step_weight_exp = w_quad.mul(h_quad).exp();
@@ -83,7 +96,7 @@ impl ZetaDeriv {
 
         for k in k_lo..=k_hi {
             let t_f64 = f64::from(k) * h_f64;
-            if approx_log_mag(t_f64, w_f64, n_f64) < cutoff - 5.0 {
+            if approx_log_mag::<M>(t_f64, w_f64, n_f64) < cutoff - 5.0 {
                 since_anchor = 64;
                 continue;
             }
@@ -103,7 +116,7 @@ impl ZetaDeriv {
             let (pr, pi) = quad_complex_pow((t_quad, pi_half.negated()), order);
             let tr = pr.mul(weight);
             let ti = pi.mul(weight);
-            env_acc = env_acc.add(quad_abs(tr)).add(quad_abs(ti));
+            env_acc = env_acc.add(tr.abs()).add(ti.abs());
             sum_re = sum_re.add(tr);
             sum_im = sum_im.add(ti);
         }
@@ -113,7 +126,7 @@ impl ZetaDeriv {
         let m = Rounding::round(half);
         let f = half - m;
         let (mut sin_q, mut cos_q) = Quad::from_f64(f).sin_cos_pi();
-        if Self::is_odd_int(m) {
+        if Rounding::fract(0.5 * m) != 0.0 {
             sin_q = sin_q.negated();
             cos_q = cos_q.negated();
         }
@@ -131,16 +144,29 @@ impl ZetaDeriv {
         };
         (total, env_exp)
     }
+}
 
-    /// Resolve real $\zeta'(x)$ for $-2^{53} < x \le -270$ in 256-bit `Quad`
-    /// when the double-word bracket $\frac{\pi}{2}\cos\frac{\pi x}{2} - A(x)\sin\frac{\pi x}{2}$
-    /// cancels. Returns certified signed infinity, a finite value if $G(x)\cdot\text{bracket}$
-    /// stays in range, or `NaN` if unseparated past $2^{-205}$.
-    #[cold]
-    #[inline(never)]
-    pub fn quad_far_neg_first(x: f64) -> f64 {
+/// Resolve real $\zeta'(x)$ for $-2^{53} < x \le -270$ in 256-bit `Quad`
+/// when the double-word bracket $\frac{\pi}{2}\cos\frac{\pi x}{2} - A(x)\sin\frac{\pi x}{2}$
+/// cancels. Returns certified signed infinity, a finite value if $G(x)\cdot\text{bracket}$
+/// stays in range, or `NaN` if unseparated past $2^{-205}$.
+#[derive(Clone, Copy, Debug)]
+pub struct QuadFarNegFirst;
+
+impl Kernel for QuadFarNegFirst {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
         let pi_half = Quad::PI.scale(-1);
-        let ln_two_pi = quad_const(2, 0);
+        let ln_two_pi = Quad::from_parts(false, 0, Tables::ZETA_DERIV_QUAD_CONSTS[2]);
 
         let w_val = Quad::ONE.add(Quad::from_f64(-x));
         let inv_w = w_val.recip();
@@ -162,7 +188,7 @@ impl ZetaDeriv {
         let whole = Rounding::round(half);
         let frac = half - whole;
         let (mut sin_q, mut cos_q) = Quad::from_f64(frac).sin_cos_pi();
-        if Self::is_odd_int(whole) {
+        if Rounding::fract(0.5 * whole) != 0.0 {
             sin_q = sin_q.negated();
             cos_q = cos_q.negated();
         }
@@ -172,9 +198,11 @@ impl ZetaDeriv {
         }
         // Check log2(G(x)) + bracket.exponent() for overflow (for x <= -270, log2 G >= 1079).
         let w_f = 1.0 - x;
-        let stirling_lead = Dekker::mul_add(w_f - 0.5, approx_ln(w_f), -w_f);
+        let (ln_w_hi, ln_w_lo) =
+            Reduction::new::<M, NATURAL_LOGARITHM>(w_f.to_bits()).extended::<M>(-0.0);
+        let stirling_lead = M::mul_add(w_f - 0.5, ln_w_hi + ln_w_lo, -w_f);
         let approx_lg_g =
-            Dekker::mul_add(x, Tables::LOG_TWO_PI[0], stirling_lead) * Tables::ZETA_DERIV_INV_LN_2;
+            M::mul_add(x, Tables::LOG_TWO_PI[0], stirling_lead) * Tables::ZETA_DERIV_INV_LN_2;
         #[expect(
             clippy::as_conversions,
             clippy::cast_precision_loss,
@@ -209,26 +237,20 @@ impl ZetaDeriv {
     }
 }
 
-/// Absolute value of a `Quad` (via the sign of its binary64 rounding, which
-/// preserves the sign bit of every nonzero value, including signed zero
-/// results for tiny exponents).
-fn quad_abs(v: Quad) -> Quad {
-    if v.is_zero() || !v.round().is_sign_negative() {
-        v
-    } else {
-        v.negated()
-    }
-}
-
 /// Locate the support $[k_{\text{lo}}, k_{\text{hi}}]$ enclosing both the
 /// negative-$t$ peak and the positive-$t$ peak where the integrand exceeds
 /// $e^{-195}$ of its global peak.
-fn bracket_support(x: f64, w_f64: f64, n_f64: f64, h_f64: f64) -> (i32, i32, f64) {
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn bracket_support<M: Multiplier>(x: f64, w_f64: f64, n_f64: f64, h_f64: f64) -> (i32, i32, f64) {
     let mut peak = f64::NEG_INFINITY;
     let mut best_t = 0.0_f64;
     for step in -1600_i32..=32_i32 {
         let t_val = f64::from(step) * 0.25;
-        let lm = approx_log_mag(t_val, w_f64, n_f64);
+        let lm = approx_log_mag::<M>(t_val, w_f64, n_f64);
         if lm > peak {
             peak = lm;
             best_t = t_val;
@@ -236,7 +258,7 @@ fn bracket_support(x: f64, w_f64: f64, n_f64: f64, h_f64: f64) -> (i32, i32, f64
     }
     let neg_peak = -n_f64 / (-x).max(1.0);
     if neg_peak < -350.0 {
-        let lm = approx_log_mag(neg_peak, w_f64, n_f64);
+        let lm = approx_log_mag::<M>(neg_peak, w_f64, n_f64);
         if lm > peak {
             peak = lm;
             best_t = neg_peak;
@@ -247,7 +269,7 @@ fn bracket_support(x: f64, w_f64: f64, n_f64: f64, h_f64: f64) -> (i32, i32, f64
     let mut left_t = best_t.min(neg_peak);
     for step in -1600_i32..=32_i32 {
         let t_val = f64::from(step) * 0.25;
-        if approx_log_mag(t_val, w_f64, n_f64) > cutoff {
+        if approx_log_mag::<M>(t_val, w_f64, n_f64) > cutoff {
             left_t = left_t.min(t_val);
             break;
         }
@@ -258,7 +280,7 @@ fn bracket_support(x: f64, w_f64: f64, n_f64: f64, h_f64: f64) -> (i32, i32, f64
         reason = "left_t / h_f64 lies well inside i32 for x in [-270, -1], order <= 600"
     )]
     let mut k_lo = (left_t / h_f64) as i32;
-    while k_lo > -200_000 && approx_log_mag(f64::from(k_lo) * h_f64, w_f64, n_f64) > cutoff {
+    while k_lo > -200_000 && approx_log_mag::<M>(f64::from(k_lo) * h_f64, w_f64, n_f64) > cutoff {
         k_lo -= 16;
     }
     // Rightmost active grid point scanned inward from t = +7.5 so a valley near t = 0
@@ -269,53 +291,41 @@ fn bracket_support(x: f64, w_f64: f64, n_f64: f64, h_f64: f64) -> (i32, i32, f64
         reason = "7.5 / h_f64 <= 480 fits cleanly in i32"
     )]
     let mut k_hi = (7.5 / h_f64) as i32;
-    while k_hi > k_lo && approx_log_mag(f64::from(k_hi) * h_f64, w_f64, n_f64) < cutoff {
+    while k_hi > k_lo && approx_log_mag::<M>(f64::from(k_hi) * h_f64, w_f64, n_f64) < cutoff {
         k_hi -= 16;
     }
     k_hi += 16;
     (k_lo, k_hi, cutoff)
 }
 
-/// Reconstruct a 256-bit `Quad` constant from `Tables::ZETA_DERIV_QUAD_CONSTS`.
-fn quad_const(index: usize, exp: i64) -> Quad {
-    let [w0, w1, w2, w3] = Tables::ZETA_DERIV_QUAD_CONSTS
-        .get(index)
-        .copied()
-        .unwrap_or([0; 4]);
-    Quad::from_u64(w0)
-        .scale(exp - 63)
-        .add(Quad::from_u64(w1).scale(exp - 127))
-        .add(Quad::from_u64(w2).scale(exp - 191))
-        .add(Quad::from_u64(w3).scale(exp - 255))
-}
-
 /// Rough binary64 estimate of $\ln|(t - i\pi/2)^{n} e^{wt} / (e^{2\pi e^{t}} - 1)|$
-/// used only to bracket the quadrature support in `riemann`.
-fn approx_log_mag(t_val: f64, w_val: f64, n_val: f64) -> f64 {
+/// used only to bracket the quadrature support in `QuadRiemann`.
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn approx_log_mag<M: Multiplier>(t_val: f64, w_val: f64, n_val: f64) -> f64 {
     if t_val > 7.5 {
         return f64::NEG_INFINITY;
     }
     let pi2 = Tables::HALF_PI[0];
-    let r2 = Dekker::mul_add(t_val, t_val, pi2 * pi2);
-    let lead = Dekker::mul_add(0.5 * n_val, approx_ln(r2), w_val * t_val);
-    let exp_arg = Tables::TWO_PI_TRIPLE[0] * Power::exponential_wide::<Dekker>(t_val, 0.0);
+    let r2 = M::mul_add(t_val, t_val, pi2 * pi2);
+    let (r2_hi, r2_lo) = Reduction::new::<M, NATURAL_LOGARITHM>(r2.to_bits()).extended::<M>(-0.0);
+    let lead = M::mul_add(0.5 * n_val, r2_hi + r2_lo, w_val * t_val);
+    let exp_arg = Tables::TWO_PI_TRIPLE[0] * Power::exponential_wide::<M>(t_val, 0.0);
     if exp_arg > 700.0 {
         lead - exp_arg
-    } else if exp_arg < 1.0e-6 {
-        lead - approx_ln(exp_arg)
     } else {
-        lead - approx_ln(Power::exponential_wide::<Dekker>(exp_arg, 0.0) - 1.0)
+        let denom = if exp_arg < 1.0e-6 {
+            exp_arg
+        } else {
+            Power::exponential_wide::<M>(exp_arg, 0.0) - 1.0
+        };
+        let (d_hi, d_lo) =
+            Reduction::new::<M, NATURAL_LOGARITHM>(denom.to_bits()).extended::<M>(-0.0);
+        lead - (d_hi + d_lo)
     }
-}
-
-/// Fast binary64 natural logarithm helper for positive normal `v` (support bracketing only).
-fn approx_ln(v: f64) -> f64 {
-    if v <= 0.0 || !v.is_finite() {
-        return f64::NEG_INFINITY;
-    }
-    let (hi, lo) =
-        Reduction::new::<Dekker, NATURAL_LOGARITHM>(v.to_bits()).extended::<Dekker>(-0.0);
-    hi + lo
 }
 
 /// 256-bit `Quad` $e^{x} - 1$ without cancellation near zero.

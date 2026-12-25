@@ -53,7 +53,7 @@ impl Numeric for Real {
     }
 
     fn mul_add(&self, multiplier: &Self, addend: &Self) -> Self {
-        RealArithmetic::mul_add(self, multiplier, addend, false)
+        RealArithmetic::mul_add(self, multiplier, addend)
     }
 
     fn recip(&self) -> Self {
@@ -327,13 +327,21 @@ impl Numeric for Real {
     );
 
     fn exp2(&self) -> Self {
-        Self::exact_exponential(self, 2)
-            .unwrap_or_else(|| Self::Float(Numeric::exp2(&self.float_value())))
+        if let Self::Int(exponent) = self
+            && let Some(power) = RealArithmetic::exact_power(&Self::Int(2), *exponent)
+        {
+            return power;
+        }
+        Self::Float(Numeric::exp2(&self.float_value()))
     }
 
     fn exp10(&self) -> Self {
-        Self::exact_exponential(self, 10)
-            .unwrap_or_else(|| Self::Float(Numeric::exp10(&self.float_value())))
+        if let Self::Int(exponent) = self
+            && let Some(power) = RealArithmetic::exact_power(&Self::Int(10), *exponent)
+        {
+            return power;
+        }
+        Self::Float(Numeric::exp10(&self.float_value()))
     }
 
     /// Exact for positive integer powers of two.
@@ -389,14 +397,20 @@ impl Numeric for Real {
         (Self::Float(sine), Self::Float(cosine))
     }
 
-    /// Exact at the rational cells of Niven's theorem: integers and halves.
+    /// Exact at the rational cells of Niven's theorem: integers, halves, and sixths.
     fn sin_pi(&self) -> Self {
         let exact = match Self::half_turn_cell(self) {
             Some((0 | 1, 1)) => Some(Self::zero()),
             Some((1, 2)) => Some(Self::one()),
             Some((3, 2)) => Some(Self::neg_one()),
-            Some((1 | 5, 6)) => Some(Self::from_rational(RationalType::new(1, 2))),
-            Some((7 | 11, 6)) => Some(Self::from_rational(RationalType::new(-1, 2))),
+            Some((1 | 5, 6)) => Some(Self::from_rational(RationalType::from_reduced(
+                1,
+                NonZeroU64::MIN.saturating_add(1),
+            ))),
+            Some((7 | 11, 6)) => Some(Self::from_rational(RationalType::from_reduced(
+                -1,
+                NonZeroU64::MIN.saturating_add(1),
+            ))),
             Some(_) | None => None,
         };
         exact.unwrap_or_else(|| Self::Float(Numeric::sin_pi(&self.float_value())))
@@ -408,8 +422,14 @@ impl Numeric for Real {
             Some((0, 1)) => Some(Self::one()),
             Some((1, 1)) => Some(Self::neg_one()),
             Some((1 | 3, 2)) => Some(Self::zero()),
-            Some((1 | 5, 3)) => Some(Self::from_rational(RationalType::new(1, 2))),
-            Some((2 | 4, 3)) => Some(Self::from_rational(RationalType::new(-1, 2))),
+            Some((1 | 5, 3)) => Some(Self::from_rational(RationalType::from_reduced(
+                1,
+                NonZeroU64::MIN.saturating_add(1),
+            ))),
+            Some((2 | 4, 3)) => Some(Self::from_rational(RationalType::from_reduced(
+                -1,
+                NonZeroU64::MIN.saturating_add(1),
+            ))),
             Some(_) | None => None,
         };
         exact.unwrap_or_else(|| Self::Float(Numeric::cos_pi(&self.float_value())))
@@ -559,15 +579,36 @@ impl Numeric for Real {
     fn zeta(&self) -> Self {
         if let Self::Int(integer) = self {
             let exact = match *integer {
-                0 => Some(Self::from_rational(RationalType::new(-1, 2))),
+                0 => Some(Self::from_rational(RationalType::from_reduced(
+                    -1,
+                    NonZeroU64::MIN.saturating_add(1),
+                ))),
                 1 => Some(Self::nan()),
                 n if n < 0 && n % 2 == 0 => Some(Self::zero()),
-                -1 | -13 => Some(Self::from_rational(RationalType::new(-1, 12))),
-                -3 => Some(Self::from_rational(RationalType::new(1, 120))),
-                -5 => Some(Self::from_rational(RationalType::new(-1, 252))),
-                -7 => Some(Self::from_rational(RationalType::new(1, 240))),
-                -9 => Some(Self::from_rational(RationalType::new(-1, 132))),
-                -11 => Some(Self::from_rational(RationalType::new(691, 32_760))),
+                -1 | -13 => Some(Self::from_rational(RationalType::from_reduced(
+                    -1,
+                    NonZeroU64::MIN.saturating_add(11),
+                ))),
+                -3 => Some(Self::from_rational(RationalType::from_reduced(
+                    1,
+                    NonZeroU64::MIN.saturating_add(119),
+                ))),
+                -5 => Some(Self::from_rational(RationalType::from_reduced(
+                    -1,
+                    NonZeroU64::MIN.saturating_add(251),
+                ))),
+                -7 => Some(Self::from_rational(RationalType::from_reduced(
+                    1,
+                    NonZeroU64::MIN.saturating_add(239),
+                ))),
+                -9 => Some(Self::from_rational(RationalType::from_reduced(
+                    -1,
+                    NonZeroU64::MIN.saturating_add(131),
+                ))),
+                -11 => Some(Self::from_rational(RationalType::from_reduced(
+                    691,
+                    NonZeroU64::MIN.saturating_add(32_759),
+                ))),
                 _ => None,
             };
             if let Some(value) = exact {
@@ -577,7 +618,35 @@ impl Numeric for Real {
         Self::Float(Numeric::zeta(&self.float_value()))
     }
 
-    native_binary!(beta, bessel_j, bessel_y, bessel_i, bessel_k);
+    native_binary!(beta, bessel_y, bessel_k);
+
+    /// Exact $J_{\nu}(0)$ for exact zero argument: $J_{0}(0) = 1$, and
+    /// $J_{\nu}(0) = 0$ for nonzero exact integers and exact positive orders.
+    fn bessel_j(&self, order: &Self) -> Self {
+        if matches!(self, Self::Int(0)) && order.is_exact() {
+            if order.is_zero() {
+                return Self::one();
+            }
+            if matches!(order, Self::Int(_)) || order > &Self::zero() {
+                return Self::zero();
+            }
+        }
+        Self::Float(Numeric::bessel_j(&self.float_value(), &order.float_value()))
+    }
+
+    /// Exact $I_{\nu}(0)$ for exact zero argument: $I_{0}(0) = 1$, and
+    /// $I_{\nu}(0) = 0$ for nonzero exact integers and exact positive orders.
+    fn bessel_i(&self, order: &Self) -> Self {
+        if matches!(self, Self::Int(0)) && order.is_exact() {
+            if order.is_zero() {
+                return Self::one();
+            }
+            if matches!(order, Self::Int(_)) || order > &Self::zero() {
+                return Self::zero();
+            }
+        }
+        Self::Float(Numeric::bessel_i(&self.float_value(), &order.float_value()))
+    }
 
     /// Exact Hermite polynomials for exact operands and nonnegative integer
     /// degrees while every recurrence step fits; odd integer degrees vanish
@@ -585,18 +654,15 @@ impl Numeric for Real {
     fn hermite(&self, degree: &Self) -> Self {
         if let Self::Int(n) = *degree
             && n >= 0
+            && self.is_exact()
         {
             if n == 0 {
-                return if matches!(self, Self::Float(value) if value.is_nan()) {
-                    Self::nan()
-                } else {
-                    Self::one()
-                };
+                return Self::one();
             }
             if matches!(self, Self::Int(0)) && n % 2 == 1 {
                 return Self::zero();
             }
-            if self.is_exact() && n <= 32 {
+            if n <= 32 {
                 let two = Self::from_int(2);
                 if let Some(two_x) = two.checked_mul(self) {
                     let mut h0 = Self::one();
@@ -701,9 +767,7 @@ impl Numeric for Real {
                         return val;
                     }
                 }
-            } else if (*self == Self::one() || (*self == Self::from_int(-1) && *m >= -n_eff))
-                && *m != 0
-            {
+            } else if *self == Self::one() || (*self == Self::from_int(-1) && *m >= -n_eff) {
                 return Self::zero();
             }
         }
@@ -724,14 +788,6 @@ impl Real {
                 RationalMath::perfect_square(rational).map(Self::from_rational)
             }
             Self::Float(_) => None,
-        }
-    }
-
-    /// `base^value` for an integer `value` whose power fits the exact tiers.
-    fn exact_exponential(value: &Self, base: IntType) -> Option<Self> {
-        match value {
-            Self::Int(exponent) => RealArithmetic::exact_power(&Self::Int(base), *exponent),
-            Self::Rational(_) | Self::Float(_) => None,
         }
     }
 

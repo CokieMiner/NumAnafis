@@ -49,10 +49,12 @@ jobs:
         run: cargo clippy --manifest-path bench/Cargo.toml --all-targets -- -D warnings
       - name: Check pure no_std target (wasm32)
         run: cargo check --lib --no-default-features --target wasm32-unknown-unknown
-      - name: Check pure FMA target (x86-64-v3)
+      - name: Check pure FMA target (x86-64-v3, std and no_std)
         env:
           RUSTFLAGS: -C target-cpu=x86-64-v3
-        run: cargo check --lib
+        run: |
+          cargo check --lib
+          cargo check --lib --no-default-features
 
       - name: Unit tests (std)
         run: cargo test --lib

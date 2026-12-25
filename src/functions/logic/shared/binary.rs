@@ -4,8 +4,6 @@
 
 use core::ops::{Add, Mul, Neg, Sub};
 
-use super::Fused;
-
 /// $1.5 \cdot 2^{52}$: adding it to a value below $2^{51}$ in magnitude
 /// rounds that value to an integer, held in the low bits of the sum's word.
 pub const SHIFT: f64 = f64::from_bits(0x4338_0000_0000_0000);
@@ -16,20 +14,13 @@ pub const BINARY_BASE: u8 = 1;
 
 /// A native binary floating-point format.
 pub trait Binary:
-    Fused
-    + Copy
+    Copy
     + PartialOrd
     + Add<Output = Self>
     + Sub<Output = Self>
     + Mul<Output = Self>
     + Neg<Output = Self>
 {
-    /// Positive zero.
-    const ZERO: Self;
-
-    /// Veltkamp's splitting constant $2^{\lceil p/2 \rceil} + 1$.
-    const SPLITTER: Self;
-
     /// Knuth's `TwoSum`: `(s, e)` with $s = \operatorname{RN}(x + y)$ and
     /// $s + e = x + y$ exactly, for finite operands whose sum does not overflow.
     #[inline]
@@ -59,6 +50,14 @@ pub trait Binary:
         (sum, error + (first_low + second_low))
     }
 
+    /// $(x + x_{l}) + (y + y_{l})$ as a normalized double word: `double_sum`
+    /// followed by `two_sum`.
+    #[inline]
+    fn double_sum_norm(first: (Self, Self), second: (Self, Self)) -> (Self, Self) {
+        let (sum, low) = Self::double_sum(first, second);
+        sum.two_sum(low)
+    }
+
     /// $(x + x_{l}) - (y + y_{l})$ as an unevaluated sum: `TwoSum` on the high
     /// words and rounded subtraction of the low words.
     #[inline]
@@ -68,6 +67,14 @@ pub trait Binary:
     ) -> (Self, Self) {
         let (sum, error) = first.two_sum(-second);
         (sum, error + (first_low - second_low))
+    }
+
+    /// $(x + x_{l}) - (y + y_{l})$ as a normalized double word:
+    /// `double_difference` followed by `two_sum`.
+    #[inline]
+    fn double_difference_norm(first: (Self, Self), second: (Self, Self)) -> (Self, Self) {
+        let (sum, low) = Self::double_difference(first, second);
+        sum.two_sum(low)
     }
 
     /// The exponent $e$ with $2^e \le |x| < 2^{e+1}$ of a finite nonzero value,
@@ -83,14 +90,11 @@ pub trait Binary:
 /// Bind `Binary` to one format.
 ///
 /// The arguments are the float, its bit word, the number of fraction bits, the
-/// exponent bias, the words of the splitting constant, $2^{e_{\max}}$, and
-/// $2^{e_{\min} + p}$, and that last exponent.
+/// exponent bias, $2^{e_{\max}}$, and $2^{e_{\min} + p}$, and that last
+/// exponent.
 macro_rules! impl_binary {
-    ($float:ty, $bits:ty, $fraction:literal, $bias:literal, $splitter:literal, $largest:literal, $lift:literal, $lift_exponent:literal) => {
+    ($float:ty, $bits:ty, $fraction:literal, $bias:literal, $largest:literal, $lift:literal, $lift_exponent:literal) => {
         impl Binary for $float {
-            const ZERO: Self = 0.0;
-            const SPLITTER: Self = <$float>::from_bits($splitter);
-
             #[inline]
             fn exponent(self) -> i64 {
                 let magnitude = self.to_bits() & (<$bits>::MAX >> 1);
@@ -139,24 +143,14 @@ macro_rules! impl_binary {
     };
 }
 
-// 2^12 + 1, 2^127, 2^-102.
-impl_binary!(
-    f32,
-    u32,
-    23,
-    127,
-    0x4580_0800,
-    0x7f00_0000,
-    0x0c80_0000,
-    -102
-);
-// 2^27 + 1, 2^1023, 2^-969.
+// 2^127, 2^-102.
+impl_binary!(f32, u32, 23, 127, 0x7f00_0000, 0x0c80_0000, -102);
+// 2^1023, 2^-969.
 impl_binary!(
     f64,
     u64,
     52,
     1023,
-    0x41a0_0000_0200_0000,
     0x7fe0_0000_0000_0000,
     0x0360_0000_0000_0000,
     -969

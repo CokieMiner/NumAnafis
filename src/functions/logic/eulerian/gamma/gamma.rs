@@ -15,9 +15,7 @@
 //! proofs are in `gamma.md`, and `gamma.py` generates the tables and
 //! certifies the thresholds and the error sums.
 
-use super::{
-    Binary, Dekker, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Reduction, Reflection, Tables,
-};
+use super::{Binary, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Reduction, Reflection, Tables};
 
 /// The function a gamma kernel evaluates.
 pub const GAMMA: u8 = 0;
@@ -102,7 +100,7 @@ impl<const FUNCTION: u8> Kernel for Binary64Gamma<FUNCTION> {
                     high + low
                 }
             } else {
-                complete::<FUNCTION>(x)
+                CompleteGamma::<FUNCTION>::evaluate_cold(x, (), ())
             }
         } else if x > -0.5 {
             let magnitude = x.abs();
@@ -112,11 +110,14 @@ impl<const FUNCTION: u8> Kernel for Binary64Gamma<FUNCTION> {
                     // reciprocal can be too large for Dekker's splitter.
                     1.0 / x
                 } else {
-                    complete::<LOGARITHM>(magnitude)
+                    CompleteGamma::<LOGARITHM>::evaluate_cold(magnitude, (), ())
                 }
             } else if FUNCTION == GAMMA {
                 let (high, low) = Gamma::shifted::<M, false>(x, 0.0);
-                Gamma::quotient::<M>(high, low, x)
+                let (sum, tail) = high.fast_two_sum(low);
+                let power = Power::reduce_sum::<M>(sum, tail);
+                let scale = power.scale();
+                M::divide((scale, scale * power.tail), (x, 0.0), 1.0 / x)
             } else {
                 let (high, low) = Gamma::shifted::<M, false>(x, 0.0);
                 let (logarithm, logarithm_low) =
@@ -125,10 +126,10 @@ impl<const FUNCTION: u8> Kernel for Binary64Gamma<FUNCTION> {
                 let sum = high - logarithm;
                 sum + (((-logarithm - sum) + high) + (low - logarithm_low))
             }
-        } else if x > -164.0 {
+        } else if x > Reflection::LIMIT {
             Reflection::fast::<M, FUNCTION>(x)
         } else {
-            complete::<FUNCTION>(x)
+            CompleteGamma::<FUNCTION>::evaluate_cold(x, (), ())
         }
     }
 }
@@ -202,43 +203,56 @@ impl<const FUNCTION: u8> Kernel for Binary32Gamma<FUNCTION> {
     }
 }
 
-/// NaN, infinities, $\ln|\Gamma|$ below $2^{-960}$, $\Gamma$ from 169,
-/// $\ln\Gamma$ from $2^{900}$, and negative operands from $-164$ down, with
-/// `Dekker`.
-#[cold]
-#[inline(never)]
-fn complete<const FUNCTION: u8>(x: f64) -> f64 {
-    if x.is_nan() {
-        x + x
-    } else if x < 0.0 {
-        Reflection::complete::<FUNCTION>(x)
-    } else if FUNCTION == GAMMA {
-        if x < OVERFLOW {
-            let (high, low) = Gamma::stirling::<Dekker, false>(x, 0.0);
-            let (sum, tail) = high.two_sum(low);
-            Power::exponential_wide::<Dekker>(sum, tail)
+/// Cold binary64 $\Gamma$ or $\ln|\Gamma|$: NaN, infinities, $\ln|\Gamma|$
+/// below $2^{-960}$, $\Gamma$ from 169, $\ln\Gamma$ from $2^{900}$, and
+/// negative operands from $-164$ down, dispatched via `Kernel::evaluate_cold`.
+#[derive(Clone, Copy, Debug)]
+struct CompleteGamma<const FUNCTION: u8>;
+
+impl<const FUNCTION: u8> Kernel for CompleteGamma<FUNCTION> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        if x.is_nan() {
+            x + x
+        } else if x < 0.0 {
+            Reflection::complete::<M, FUNCTION>(x)
+        } else if FUNCTION == GAMMA {
+            if x < OVERFLOW {
+                let (high, low) = Gamma::stirling::<M, false>(x, 0.0);
+                let (sum, tail) = high.two_sum(low);
+                Power::exponential_wide::<M>(sum, tail)
+            } else {
+                f64::INFINITY
+            }
+        } else if x == 0.0 {
+            f64::INFINITY
+        } else if x < NEAR_ZERO {
+            let (high, _) =
+                Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(x)).extended::<M>(-0.0);
+            -high
+        } else if x < LOG_OVERFLOW {
+            let (logarithm, logarithm_low) =
+                Reduction::new::<M, NATURAL_LOGARITHM>(x.to_bits()).extended::<M>(-0.0);
+            let scaled = x * f64::from_bits(0x3bf0_0000_0000_0000);
+            let (product, product_error) = M::two_product(scaled, logarithm - 1.0);
+            let low = M::mul_add(
+                -0.5 * logarithm,
+                f64::from_bits(0x3bf0_0000_0000_0000),
+                M::mul_add(scaled, logarithm_low, product_error),
+            );
+            (product + low) * f64::from_bits(0x43f0_0000_0000_0000)
         } else {
             f64::INFINITY
         }
-    } else if x == 0.0 {
-        f64::INFINITY
-    } else if x < NEAR_ZERO {
-        let (high, _) = Reduction::new::<Dekker, NATURAL_LOGARITHM>(Reduction::word(x))
-            .extended::<Dekker>(-0.0);
-        -high
-    } else if x < LOG_OVERFLOW {
-        let (logarithm, logarithm_low) =
-            Reduction::new::<Dekker, NATURAL_LOGARITHM>(x.to_bits()).extended::<Dekker>(-0.0);
-        let scaled = x * f64::from_bits(0x3bf0_0000_0000_0000);
-        let (product, product_error) = Dekker::two_product(scaled, logarithm - 1.0);
-        let low = Dekker::mul_add(
-            -0.5 * logarithm,
-            f64::from_bits(0x3bf0_0000_0000_0000),
-            Dekker::mul_add(scaled, logarithm_low, product_error),
-        );
-        (product + low) * f64::from_bits(0x43f0_0000_0000_0000)
-    } else {
-        f64::INFINITY
     }
 }
 
@@ -267,20 +281,6 @@ fn complete32<const FUNCTION: u8>(wide: f64) -> f64 {
 pub struct Gamma;
 
 impl Gamma {
-    /// $e^{L}/x$ for $|L| < 1$ and $2^{-960} \le |x| < 1/2$: the quotient of
-    /// the scale and its exact remainder, the tail joined to the remainder.
-    #[expect(
-        clippy::inline_always,
-        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-    )]
-    #[inline(always)]
-    fn quotient<M: Multiplier>(high: f64, low: f64, x: f64) -> f64 {
-        let (sum, tail) = high.fast_two_sum(low);
-        let power = Power::reduce_sum::<M>(sum, tail);
-        let scale = power.scale();
-        M::divide((scale, scale * power.tail), (x, 0.0), 1.0 / x)
-    }
-
     /// $\ln\Gamma(x + x_{l})$ for a positive operand (`SUM` enables $x_{l}$,
     /// $|x_{l}| \le 2^{-52}x$, $x_{l} = 0$ below $2^{-1021}$): Stirling's
     /// series from 8; $(x - 1)(x - 2)R(x)$ on $[1/2, 8)$; and

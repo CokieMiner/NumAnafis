@@ -3,7 +3,7 @@
 //! double-word functional-equation jet, plus shared 104-bit FMA primitives.
 //!
 //! Ordered top-down by execution:
-//! 1. `ZetaDeriv::neg_fast`: 104-bit double-word jet ($N = 32, M = 16$,
+//! 1. `NegFast`: 104-bit double-word jet ($N = 32, M = 16$,
 //!    prime-factorized Dirichlet, $28$-bit running-envelope guard).
 //! 2. Jet builders: `exp_merged_jet_fast`, `fill_stirling_log_fast`,
 //!    `fill_zeta_jet_fast`.
@@ -12,18 +12,28 @@
 //! The proof is in `zeta_deriv_neg.md`.
 
 use super::{
-    Binary, Gamma, Multiplier, NATURAL_LOGARITHM, Reduction, Root, Rounding, Tables, ZetaDeriv,
+    Binary, Gamma, Kernel, Multiplier, NATURAL_LOGARITHM, Reduction, Root, Rounding, Tables,
+    ZetaDeriv,
 };
 
-impl ZetaDeriv {
-    /// Fast 104-bit double-word merged complex-exponential jet on $x \in (-64, -1)$,
-    /// $1 \le n \le 35$. Returns `None` if projection cancels past $28$ bits.
+/// Fast 104-bit double-word merged complex-exponential jet on $x \in (-64, -1)$,
+/// $1 \le n \le 35$. Outlined to keep `Binary64ZetaDeriv` stack frames compact;
+/// returns `None` if projection cancels past $28$ bits.
+#[derive(Clone, Copy, Debug)]
+pub struct NegFast;
+
+impl Kernel for NegFast {
+    type First = f64;
+    type Second = u64;
+    type Third = ();
+    type Output = Option<f64>;
+
     #[expect(
         clippy::inline_always,
-        reason = "Fast path stays inside the FMA-enabled dispatcher"
+        reason = "Compiled inside its own outlined FMA-enabled dispatcher"
     )]
     #[inline(always)]
-    pub fn neg_fast<M: Multiplier>(x: f64, order: u64) -> Option<f64> {
+    fn run<M: Multiplier>(x: f64, order: u64, (): ()) -> Option<f64> {
         let n_ord = usize::try_from(order).unwrap_or(0);
         let arg_w = 1.0_f64.two_sum(-x);
 
@@ -46,11 +56,14 @@ impl ZetaDeriv {
         let mut f_im = [(0.0_f64, 0.0_f64); 36];
         let mut g_env = [0.0_f64; 36];
         exp_merged_jet_fast::<M>(
-            &l_arr, step_s, n_ord, &inv_k, &mut f_re, &mut f_im, &mut g_env,
+            &mut l_arr, step_s, n_ord, &inv_k, &mut f_re, &mut f_im, &mut g_env,
         );
 
-        let mut z_arr = [(0.0_f64, 0.0_f64); 36];
-        fill_zeta_jet_fast::<M>(arg_w, step_s, n_ord, &inv_k, &mut z_arr);
+        // Reuse dead l_arr storage for the scaled zeta(w - st) jet.
+        for slot in l_arr.iter_mut().take(n_ord + 1) {
+            *slot = (0.0, 0.0);
+        }
+        fill_zeta_jet_fast::<M>(arg_w, step_s, n_ord, &inv_k, &mut l_arr);
 
         let mut h_re = (0.0_f64, 0.0_f64);
         let mut h_im = (0.0_f64, 0.0_f64);
@@ -59,7 +72,7 @@ impl ZetaDeriv {
             let re_val = f_re.get(j_idx).copied().unwrap_or_default();
             let im_val = f_im.get(j_idx).copied().unwrap_or_default();
             let gv = g_env.get(j_idx).copied().unwrap_or(0.0);
-            let zval = z_arr.get(n_ord - j_idx).copied().unwrap_or_default();
+            let zval = l_arr.get(n_ord - j_idx).copied().unwrap_or_default();
             let hr = f64::double_sum(h_re, M::double_product_norm(re_val, zval));
             let hi = f64::double_sum(h_im, M::double_product_norm(im_val, zval));
             h_re = hr.0.two_sum(hr.1);
@@ -67,7 +80,7 @@ impl ZetaDeriv {
             total_env = M::mul_add(gv, zval.0.abs(), total_env);
         }
 
-        let (cos_dw, sin_dw) = Self::sin_cos_half_turn_dw::<M>((0.5 * x, 0.0));
+        let (cos_dw, sin_dw) = ZetaDeriv::sin_cos_half_turn_dw::<M>((0.5 * x, 0.0));
         let t_sin = M::double_product_norm(sin_dw, h_re.0.two_sum(h_re.1));
         let t_cos = M::double_product_norm(cos_dw, h_im.0.two_sum(h_im.1));
         let combined = f64::double_sum(t_sin, t_cos);
@@ -82,7 +95,7 @@ impl ZetaDeriv {
         let (r1, e1) = gam_hi.two_sum(xlog_hi);
         let (r2, e2) = r1.two_sum(-lpi_hi);
         let ln_f = r2.two_sum((e1 + e2) + ((gam_lo + xlog_lo) - lpi_lo));
-        let f_x = Self::exp_dw::<M>(ln_f);
+        let f_x = ZetaDeriv::exp_dw::<M>(ln_f);
         let factorial = Tables::ZETA_DERIV_FACTORIALS
             .get(n_ord)
             .copied()
@@ -96,14 +109,15 @@ impl ZetaDeriv {
     }
 }
 
-/// Exponentiate the merged complex log-jet and propagate its running envelope `g_env`.
+/// Exponentiate the merged complex log-jet (scaling `l_arr` in place) and
+/// propagate its running envelope `g_env`.
 #[expect(
     clippy::inline_always,
     reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
 )]
 #[inline(always)]
 fn exp_merged_jet_fast<M: Multiplier>(
-    l_arr: &[(f64, f64); 36],
+    l_arr: &mut [(f64, f64); 36],
     step_s: f64,
     n_ord: usize,
     inv_k: &[(f64, f64); 36],
@@ -111,16 +125,15 @@ fn exp_merged_jet_fast<M: Multiplier>(
     f_im: &mut [(f64, f64); 36],
     g_env: &mut [f64; 36],
 ) {
-    let mut l_scaled = [(0.0_f64, 0.0_f64); 36];
     let mut s_pow = step_s;
     for idx in 1..=n_ord {
-        if let (Some(&lk), Some(dst)) = (l_arr.get(idx), l_scaled.get_mut(idx)) {
-            *dst = M::scale_double(f64::from(u32::try_from(idx).unwrap_or(0)) * s_pow, lk);
+        if let Some(slot) = l_arr.get_mut(idx) {
+            *slot = M::scale_double(f64::from(u32::try_from(idx).unwrap_or(0)) * s_pow, *slot);
         }
         s_pow *= step_s;
     }
     let l1_im = M::scale_double(step_s, Tables::HALF_PI.into());
-    let l1_env = Root::sqrt(M::mul_add(l_scaled[1].0, l_scaled[1].0, l1_im.0 * l1_im.0)) * 1.000_01;
+    let l1_env = Root::sqrt(M::mul_add(l_arr[1].0, l_arr[1].0, l1_im.0 * l1_im.0)) * 1.000_01;
 
     f_re[0] = (1.0, 0.0);
     g_env[0] = 1.0;
@@ -128,15 +141,15 @@ fn exp_merged_jet_fast<M: Multiplier>(
         let prev_re = f_re.get(k_idx - 1).copied().unwrap_or_default();
         let prev_im = f_im.get(k_idx - 1).copied().unwrap_or_default();
         let prev_g = g_env.get(k_idx - 1).copied().unwrap_or(0.0);
-        let p1 = M::double_product_norm(l_scaled[1], prev_re);
+        let p1 = M::double_product_norm(l_arr[1], prev_re);
         let p2 = M::double_product_norm(l1_im, prev_im);
-        let p3 = M::double_product_norm(l_scaled[1], prev_im);
+        let p3 = M::double_product_norm(l_arr[1], prev_im);
         let p4 = M::double_product_norm(l1_im, prev_re);
         let mut acc_re = f64::double_sum(p1, (-p2.0, -p2.1));
         let mut acc_im = f64::double_sum(p3, p4);
         let mut acc_g = l1_env * prev_g;
         for j_idx in 2..=k_idx {
-            let lj = l_scaled.get(j_idx).copied().unwrap_or_default();
+            let lj = l_arr.get(j_idx).copied().unwrap_or_default();
             let re_val = f_re.get(k_idx - j_idx).copied().unwrap_or_default();
             let im_val = f_im.get(k_idx - j_idx).copied().unwrap_or_default();
             let gv = g_env.get(k_idx - j_idx).copied().unwrap_or(0.0);
@@ -296,32 +309,35 @@ fn fill_zeta_jet_fast<M: Multiplier>(
     } else {
         32
     };
-    let mut pows = [(0.0_f64, 0.0_f64); 32];
-    pows[1] = (1.0, 0.0);
-    for idx in 2..end {
-        #[expect(clippy::indexing_slicing, reason = "idx < end <= 32")]
-        let log_m: (f64, f64) = Tables::ZETA_DERIV_LOGS[idx].into();
-        let (p_fac, q_fac) = Tables::ZETA_DERIV_FACTOR_PAIR
-            .get(idx)
-            .copied()
-            .unwrap_or((0, 0));
-        let base = if p_fac == 0 {
-            ZetaDeriv::exp_dw::<M>(M::double_product_norm((-arg_w.0, -arg_w.1), log_m))
-        } else {
-            M::double_product_norm(
-                pows.get(usize::from(p_fac)).copied().unwrap_or_default(),
-                pows.get(usize::from(q_fac)).copied().unwrap_or_default(),
-            )
-        };
-        if let Some(slot) = pows.get_mut(idx) {
-            *slot = base;
-        }
-        let step = M::scale_double(step_s, log_m);
-        let mut term = base;
-        for (k_idx, slot) in out.iter_mut().take(n_ord + 1).enumerate() {
-            *slot = f64::double_sum(*slot, term);
-            let ik = inv_k.get(k_idx + 1).copied().unwrap_or_default();
-            term = M::double_product_norm(M::double_product_norm(term, step), ik);
+    {
+        // Composite factors of idx < 32 satisfy p_fac, q_fac <= 15.
+        let mut pows = [(0.0_f64, 0.0_f64); 16];
+        pows[1] = (1.0, 0.0);
+        for idx in 2..end {
+            #[expect(clippy::indexing_slicing, reason = "idx < end <= 32")]
+            let log_m: (f64, f64) = Tables::ZETA_DERIV_LOGS[idx].into();
+            let (p_fac, q_fac) = Tables::ZETA_DERIV_FACTOR_PAIR
+                .get(idx)
+                .copied()
+                .unwrap_or((0, 0));
+            let base = if p_fac == 0 {
+                ZetaDeriv::exp_dw::<M>(M::double_product_norm((-arg_w.0, -arg_w.1), log_m))
+            } else {
+                M::double_product_norm(
+                    pows.get(usize::from(p_fac)).copied().unwrap_or_default(),
+                    pows.get(usize::from(q_fac)).copied().unwrap_or_default(),
+                )
+            };
+            if let Some(slot) = pows.get_mut(idx) {
+                *slot = base;
+            }
+            let step = M::scale_double(step_s, log_m);
+            let mut term = base;
+            for (k_idx, slot) in out.iter_mut().take(n_ord + 1).enumerate() {
+                *slot = f64::double_sum(*slot, term);
+                let ik = inv_k.get(k_idx + 1).copied().unwrap_or_default();
+                term = M::double_product_norm(M::double_product_norm(term, step), ik);
+            }
         }
     }
     if arg_w.0 >= 36.0 {

@@ -27,8 +27,7 @@
 //! `zeta.py` generates the tables and certifies all thresholds and error sums.
 
 use super::{
-    Angle, Binary, Dekker, Gamma, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Reduction, SHIFT,
-    Tables,
+    Angle, Binary, Gamma, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Reduction, SHIFT, Tables,
 };
 
 /// The sign bit of a binary64 word.
@@ -107,7 +106,7 @@ impl Kernel for Binary64Zeta {
         } else if x > -64.0 {
             Zeta::neg::<M>(x)
         } else {
-            complete::<false>(x)
+            CompleteZeta::<false>::evaluate_cold(x, (), ())
         }
     }
 }
@@ -144,9 +143,70 @@ impl Kernel for Binary32Zeta {
         } else if wide > -64.0 {
             Zeta::neg32::<M>(wide)
         } else {
-            complete::<true>(wide)
+            CompleteZeta::<true>::evaluate_cold(wide, (), ())
         };
         value as f32
+    }
+}
+
+/// Cold path: NaN, $-\infty$, and $x \le -64$; `NARROW` selects binary32
+/// thresholds and single-word Stirling.
+#[derive(Clone, Copy, Debug)]
+struct CompleteZeta<const NARROW: bool>;
+
+impl<const NARROW: bool> Kernel for CompleteZeta<NARROW> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        if !x.is_finite() {
+            return f64::NAN;
+        }
+        if x <= if NARROW {
+            -EVEN_INTEGERS32
+        } else {
+            -EVEN_INTEGERS
+        } {
+            return 0.0;
+        }
+        let half = 0.5 * x;
+        let shifted = half - INTEGERS;
+        let fraction = half - (shifted + INTEGERS);
+        if fraction == 0.0 {
+            return 0.0;
+        }
+        let sign = (fraction.to_bits() ^ (shifted.to_bits() << 63)) & SIGN;
+        if x <= if NARROW { -70.0 } else { -270.0 } {
+            return f64::from_bits(f64::INFINITY.to_bits() | sign);
+        }
+        let [(sine_high, sine_low), _] = Angle::half_turns::<M>(fraction.abs()).sine_cosine::<M>();
+        let [log_two_pi, _] = Tables::LOG_TWO_PI;
+        let [log_pi, log_pi_low] = Tables::LOG_PI;
+        let magnitude = if NARROW {
+            let ln_f = M::mul_add(x, log_two_pi, Gamma::stirling32::<M>(1.0 - x)) - log_pi;
+            Power::exponential32::<M>(ln_f) * (sine_high + sine_low)
+        } else {
+            let (abs_sine, abs_sine_low) = sine_high.fast_two_sum(sine_low);
+            let (ln_sin, ln_sin_low) = Reduction::new::<M, NATURAL_LOGARITHM>(abs_sine.to_bits())
+                .extended_sum::<M>(abs_sine_low);
+            let (y, y_low) = 1.0_f64.two_sum(-x);
+            let (gamma, gamma_low) = Gamma::stirling::<M, true>(y, y_low);
+            let (scaled, scaled_low) = M::scale_double(x, Tables::LOG_TWO_PI.into());
+            let (s1, e1) = gamma.two_sum(scaled);
+            let (s2, e2) = s1.two_sum(-log_pi);
+            let (s3, e3) = s2.two_sum(ln_sin);
+            let tail = ((e1 + e2) + e3) + (((gamma_low + scaled_low) - log_pi_low) + ln_sin_low);
+            let (exp_high, exp_low) = s3.two_sum(tail);
+            Power::exponential_wide::<M>(exp_high, exp_low)
+        };
+        f64::from_bits(magnitude.to_bits() | sign)
     }
 }
 
@@ -419,53 +479,4 @@ impl Zeta {
         );
         M::mul_add(d, q, 0.0)
     }
-}
-
-/// Cold path: NaN, $-\infty$, and $x \le -64$ (`Dekker`); `NARROW` selects
-/// binary32 thresholds and single-word Stirling.
-#[cold]
-#[inline(never)]
-fn complete<const NARROW: bool>(x: f64) -> f64 {
-    if !x.is_finite() {
-        return f64::NAN;
-    }
-    if x <= if NARROW {
-        -EVEN_INTEGERS32
-    } else {
-        -EVEN_INTEGERS
-    } {
-        return 0.0;
-    }
-    let half = 0.5 * x;
-    let shifted = half - INTEGERS;
-    let fraction = half - (shifted + INTEGERS);
-    if fraction == 0.0 {
-        return 0.0;
-    }
-    let sign = (fraction.to_bits() ^ (shifted.to_bits() << 63)) & SIGN;
-    if x <= if NARROW { -70.0 } else { -270.0 } {
-        return f64::from_bits(f64::INFINITY.to_bits() | sign);
-    }
-    let [(sine_high, sine_low), _] =
-        Angle::half_turns::<Dekker>(fraction.abs()).sine_cosine::<Dekker>();
-    let [log_two_pi, _] = Tables::LOG_TWO_PI;
-    let [log_pi, log_pi_low] = Tables::LOG_PI;
-    let magnitude = if NARROW {
-        let ln_f = Dekker::mul_add(x, log_two_pi, Gamma::stirling32::<Dekker>(1.0 - x)) - log_pi;
-        Power::exponential32::<Dekker>(ln_f) * (sine_high + sine_low)
-    } else {
-        let (abs_sine, abs_sine_low) = sine_high.fast_two_sum(sine_low);
-        let (ln_sin, ln_sin_low) = Reduction::new::<Dekker, NATURAL_LOGARITHM>(abs_sine.to_bits())
-            .extended_sum::<Dekker>(abs_sine_low);
-        let (y, y_low) = 1.0_f64.two_sum(-x);
-        let (gamma, gamma_low) = Gamma::stirling::<Dekker, true>(y, y_low);
-        let (scaled, scaled_low) = Dekker::scale_double(x, Tables::LOG_TWO_PI.into());
-        let (s1, e1) = gamma.two_sum(scaled);
-        let (s2, e2) = s1.two_sum(-log_pi);
-        let (s3, e3) = s2.two_sum(ln_sin);
-        let tail = ((e1 + e2) + e3) + (((gamma_low + scaled_low) - log_pi_low) + ln_sin_low);
-        let (exp_high, exp_low) = s3.two_sum(tail);
-        Power::exponential_wide::<Dekker>(exp_high, exp_low)
-    };
-    f64::from_bits(magnitude.to_bits() | sign)
 }

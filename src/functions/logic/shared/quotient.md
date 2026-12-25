@@ -115,8 +115,9 @@ or zero: $|\eta| \le 3.2u^2$. An exactly zero numerator returns its signed
 zero.
 
 $D$ is computed the same way from $c \cdot c + d \cdot d$. The scaled quotient
-lies in $[2^{-713}, 8]$, the division step above applies with `Dekker`, and
-`scale` by $E_N - E_D$ is exact for normal results. For a subnormal result the
+lies in $[2^{-713}, 8]$, the division step above applies via `ExtremeQuotient`
+(`Fma` or `Dekker`, bounded by the `Dekker` worst case), and `scale` by
+$E_N - E_D$ is exact for normal results. For a subnormal result the
 second rounding adds half a subnormal ulp to an error of at most
 $(0.5 + 2^{-47})\operatorname{ulp}(Q') 2^{E}$ for the exact scaled quotient
 $Q' = Q 2^{-E}$, where $\operatorname{ulp}(Q') 2^E \le \tfrac12$ subnormal

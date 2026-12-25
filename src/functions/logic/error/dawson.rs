@@ -13,7 +13,7 @@
 //! `dawson.md`, and `dawson.py` generates the tables and certifies the
 //! thresholds and the error sums.
 
-use super::{Dekker, Gaussian, Kernel, Multiplier, Power, Tables};
+use super::{Gaussian, Kernel, Multiplier, Power, Tables};
 
 /// The function a kernel evaluates.
 const DAWSON: u8 = 0;
@@ -110,7 +110,7 @@ impl<const FUNCTION: u8> Kernel for Binary64Dawson<FUNCTION> {
                 Gaussian::product::<M>(Power::reduce_sum::<M>(square, square_low), scaled::<M>(a));
             (high + low).copysign(x)
         } else {
-            extreme_imaginary(x)
+            ExtremeImaginary::evaluate_cold(x, (), ())
         }
     }
 }
@@ -169,6 +169,53 @@ impl<const FUNCTION: u8> Kernel for Binary32Dawson<FUNCTION> {
     }
 }
 
+/// $D$ of the other operands: NaN, $x$ below $2^{-900}$ (the zero $\pm 0$
+/// kept), and $1/(2x)$ rounded once from $2^{900}$ on ($\pm 0$ at $\pm\infty$).
+#[cold]
+#[inline(never)]
+fn extreme_dawson(x: f64) -> f64 {
+    let a = x.abs();
+    if x.is_nan() || a < Gaussian::TINY {
+        x
+    } else {
+        (0.5 / a).copysign(x)
+    }
+}
+
+/// $\operatorname{erfi}$ of the other operands: NaN, $(c_{0} + c_{0,l})x$
+/// rounded once below $2^{-900}$ (the zero $\pm 0$ kept), from 26 to
+/// `OVERFLOW` the exact sum $T(g + \operatorname{RN}(t(g + g_{l}) + g_{l}))$
+/// of two products, scaled by $2^m$ and rounded once, and $\pm\infty$ beyond.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeImaginary;
+
+impl Kernel for ExtremeImaginary {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        let a = x.abs();
+        if x.is_nan() || a == 0.0 {
+            x
+        } else if a < Gaussian::TINY {
+            Gaussian::tiny(x, Tables::ERFI_ODD)
+        } else if a < OVERFLOW {
+            let (square, square_low) = M::two_product(a, a);
+            Gaussian::cold::<M>(Power::reduce_sum::<M>(square, square_low), scaled::<M>(a))
+                .copysign(x)
+        } else {
+            f64::INFINITY.copysign(x)
+        }
+    }
+}
+
 /// $\frac{2}{\sqrt\pi}D(a)$ for $a \in [1/4, 32)$ as a double word $g + g_{l}$:
 /// the exact product of the high words, then the cross terms in one rounding
 /// each.
@@ -216,42 +263,4 @@ fn asymptotic<M: Multiplier>(a: f64) -> f64 {
     let quotient = 0.5 * inverse;
     let remainder = M::exact_mul_add(-quotient, a, 0.5);
     M::mul_add(M::mul_add(0.5 * r, series, remainder), inverse, quotient)
-}
-
-/// $D$ of the other operands: NaN, $x$ below $2^{-900}$ (the zero $\pm 0$
-/// kept), and $1/(2x)$ rounded once from $2^{900}$ on ($\pm 0$ at $\pm\infty$).
-#[cold]
-#[inline(never)]
-fn extreme_dawson(x: f64) -> f64 {
-    let a = x.abs();
-    if x.is_nan() || a < Gaussian::TINY {
-        x
-    } else {
-        (0.5 / a).copysign(x)
-    }
-}
-
-/// $\operatorname{erfi}$ of the other operands, with `Dekker`: NaN,
-/// $(c_{0} + c_{0,l})x$ rounded once below $2^{-900}$ (the zero $\pm 0$ kept),
-/// from 26 to `OVERFLOW` the exact sum
-/// $T(g + \operatorname{RN}(t(g + g_{l}) + g_{l}))$ of two products, scaled
-/// by $2^m$ and rounded once, and $\pm\infty$ beyond.
-#[cold]
-#[inline(never)]
-fn extreme_imaginary(x: f64) -> f64 {
-    let a = x.abs();
-    if x.is_nan() || a == 0.0 {
-        x
-    } else if a < Gaussian::TINY {
-        Gaussian::tiny(x, Tables::ERFI_ODD)
-    } else if a < OVERFLOW {
-        let (square, square_low) = Dekker::two_product(a, a);
-        Gaussian::cold(
-            Power::reduce_sum::<Dekker>(square, square_low),
-            scaled::<Dekker>(a),
-        )
-        .copysign(x)
-    } else {
-        f64::INFINITY.copysign(x)
-    }
 }

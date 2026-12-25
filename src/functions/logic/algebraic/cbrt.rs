@@ -30,7 +30,7 @@ use core::hint::select_unpredictable;
 
 use crate::types::Complex;
 
-use super::{Binary, Dekker, Kernel, Multiplier, SHIFT, Tables};
+use super::{Binary, Kernel, Multiplier, SHIFT, Tables};
 
 /// $2^{-450}$: the least magnitude of the fast path of the complex root, and
 /// the ratio below which a component is negligible.
@@ -129,7 +129,7 @@ impl Kernel for Binary64Cbrt {
             let (root, residual, slope, power) = cube_residual::<M>(value.to_bits());
             M::mul_add(-residual, slope, root) * power
         } else {
-            extreme_cbrt(value)
+            ExtremeCbrt::evaluate_cold(value, (), ())
         }
     }
 }
@@ -168,8 +168,8 @@ impl Kernel for Binary32ComplexCbrt {
             let abs_re = re.abs();
             let abs_im = f64::from(value.im).abs();
             let swapped = abs_im > abs_re;
-            let big = abs_re.max(abs_im);
-            let small = abs_re.min(abs_im);
+            let big = select_unpredictable(swapped, abs_im, abs_re);
+            let small = select_unpredictable(swapped, abs_re, abs_im);
             let t = small / big;
             let (_, big_cbrt, _) = estimate::<M, true>(big.to_bits());
             let [u, v] = octant_rotated::<M>(t, swapped, re < 0.0, big_cbrt);
@@ -207,7 +207,130 @@ impl Kernel for Binary64ComplexCbrt {
         {
             octant_cbrt::<M>(value.re, value.im)
         } else {
-            extreme_complex(value)
+            ExtremeComplexCbrt::evaluate_cold(value, (), ())
+        }
+    }
+}
+
+/// Zeros, infinities, and NaN unchanged; subnormals scaled by $2^{54}$, whose
+/// cube root $2^{18}$ is removed exactly.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeCbrt;
+
+impl Kernel for ExtremeCbrt {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(value: f64, (): (), (): ()) -> f64 {
+        if !value.is_finite() || value == 0.0 {
+            return value + value;
+        }
+        let (root, residual, slope, power) =
+            cube_residual::<M>((value * f64::from_bits(0x4350_0000_0000_0000)).to_bits());
+        M::mul_add(-residual, slope, root) * power * f64::from_bits(0x3ed0_0000_0000_0000)
+    }
+}
+
+/// The binary64 root of the widened operand at infinite and NaN components,
+/// narrowed.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "Narrowing rounds each binary64 component to nearest binary32"
+)]
+#[cold]
+#[inline(never)]
+fn extreme_binary32(value: Complex<f32>) -> Complex<f32> {
+    let wide = ExtremeComplexCbrt::evaluate_cold(
+        Complex {
+            re: f64::from(value.re),
+            im: f64::from(value.im),
+        },
+        (),
+        (),
+    );
+    Complex {
+        re: wide.re as f32,
+        im: wide.im as f32,
+    }
+}
+
+/// Complex operands $a + ib$ outside the fast range. A zero $b$ gives the real
+/// root and is kept; an infinite component gives $+\infty$ with the limit of
+/// the imaginary part ($\pm\infty$, or $\pm 0$ for $a = +\infty$ and finite
+/// $b$; NaN for a NaN $b$); another NaN gives NaN. Finite operands are scaled
+/// by the power of eight that puts the larger in $[1, 8)$. For $a > 0$ and
+/// $|B'| < 2^{-450}$, the root is $(\sqrt[3]{a}, b\sqrt[3]{a}/(3a))$;
+/// otherwise `octant_cbrt` applies directly.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeComplexCbrt;
+
+impl Kernel for ExtremeComplexCbrt {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(value: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let Complex { re, im } = value;
+        if im == 0.0 {
+            return Complex {
+                re: Binary64Cbrt::run::<M>(re, (), ()),
+                im,
+            };
+        }
+        if re.is_infinite() || im.is_infinite() {
+            return Complex {
+                re: f64::INFINITY,
+                im: if im.is_nan() {
+                    im
+                } else if im.is_infinite() || re < 0.0 {
+                    f64::INFINITY.copysign(im)
+                } else {
+                    0.0_f64.copysign(im)
+                },
+            };
+        }
+        if re.is_nan() || im.is_nan() {
+            return Complex {
+                re: f64::NAN,
+                im: f64::NAN,
+            };
+        }
+        let third = re.abs().max(im.abs()).exponent().div_euclid(3);
+        let (real, imaginary) = (re.scale(-3 * third), im.scale(-3 * third));
+        if re > 0.0 && imaginary.abs() < MINIMUM {
+            // b rho/(3a) with b scaled to [1, 2): the quotient of two double
+            // words, then one scaling, which rounds a subnormal result again.
+            let (root, residual, slope, _) = cube_residual::<M>(real.to_bits());
+            let correction = -residual * slope;
+            let exponent = im.abs().exponent();
+            let numerator = im.abs().scale(-exponent);
+            // Fast2Sum: |gamma| <= |y|.
+            let (product, low) = M::scale_double(numerator, root.fast_two_sum(correction));
+            let (triple, triple_error) = M::two_product(3.0, real);
+            let quotient = M::divide((product, low), (triple, triple_error), 1.0 / triple);
+            return Complex {
+                re: M::mul_add(-residual, slope, root).scale(third),
+                im: quotient.scale(exponent - 2 * third).copysign(im),
+            };
+        }
+        let root = octant_cbrt::<M>(real, imaginary);
+        Complex {
+            re: root.re.scale(third),
+            im: root.im.scale(third).copysign(im),
         }
     }
 }
@@ -224,8 +347,7 @@ fn cube_residual<M: Multiplier>(word: u64) -> (f64, f64, f64, f64) {
     let (reduced, root, power) = estimate::<M, false>(word);
     let (square, square_error) = M::two_product(root, root);
     let slope = 1.0 / (3.0 * square);
-    let (cube, cube_error) = M::two_product(root, square);
-    let residual = M::mul_add(root, square_error, (cube - reduced) + cube_error);
+    let residual = M::mul_add(root, square_error, M::exact_mul_add(root, square, -reduced));
     (root, residual, slope, power)
 }
 
@@ -268,10 +390,8 @@ fn octant_cbrt<M: Multiplier>(re: f64, im: f64) -> Complex<f64> {
     // under rounding of W0, so TwoSum guarantees exactness unconditionally.
     let (imag_factor, imag_factor_err) = triple_re.two_sum(-im_sq);
     let imag_low = imag_factor_err + (M::mul_add(3.0, re_sq_err, triple_re_err) - im_sq_err);
-    let (re3_hi, re3_err) = M::two_product(u0, real_factor);
-    let (im3_hi, im3_err) = M::two_product(v0, imag_factor);
-    let res_re = M::mul_add(u0, real_low, (re3_hi - a_scaled) + re3_err);
-    let res_im = M::mul_add(v0, imag_low, (im3_hi - b_scaled) + im3_err);
+    let res_re = M::mul_add(u0, real_low, M::exact_mul_add(u0, real_factor, -a_scaled));
+    let res_im = M::mul_add(v0, imag_low, M::exact_mul_add(v0, imag_factor, -b_scaled));
     let [du, dv] = M::complex_product([res_re, res_im], slope);
     Complex {
         re: (u0 - du) * power,
@@ -376,98 +496,4 @@ fn estimate<M: Multiplier, const APPLY_POWER: bool>(word: u64) -> (f64, f64, f64
     };
     let root = M::mul_add(base * ratio, poly, base);
     (reduced, root, power)
-}
-
-/// Zeros, infinities, and NaN unchanged; subnormals scaled by $2^{54}$, whose
-/// cube root $2^{18}$ is removed exactly.
-#[cold]
-#[inline(never)]
-fn extreme_cbrt(value: f64) -> f64 {
-    if !value.is_finite() || value == 0.0 {
-        return value + value;
-    }
-    let (root, residual, slope, power) =
-        cube_residual::<Dekker>((value * f64::from_bits(0x4350_0000_0000_0000)).to_bits());
-    Dekker::mul_add(-residual, slope, root) * power * f64::from_bits(0x3ed0_0000_0000_0000)
-}
-
-/// The binary64 root of the widened operand at infinite and NaN components,
-/// narrowed.
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "Narrowing rounds each binary64 component to nearest binary32"
-)]
-#[cold]
-#[inline(never)]
-fn extreme_binary32(value: Complex<f32>) -> Complex<f32> {
-    let wide = extreme_complex(Complex {
-        re: f64::from(value.re),
-        im: f64::from(value.im),
-    });
-    Complex {
-        re: wide.re as f32,
-        im: wide.im as f32,
-    }
-}
-
-/// Complex operands $a + ib$ outside the fast range, with `Dekker`. A zero
-/// $b$ gives the real root and is kept; an infinite component gives $+\infty$
-/// with the limit of the imaginary part ($\pm\infty$, or $\pm 0$ for
-/// $a = +\infty$ and finite $b$; NaN for a NaN $b$); another NaN gives NaN.
-/// Finite operands are scaled by the power of eight that puts the larger in
-/// $[1, 8)$. For $a > 0$ and $|B'| < 2^{-450}$, the root is
-/// $(\sqrt[3]{a}, b\sqrt[3]{a}/(3a))$; otherwise `octant_cbrt` applies
-/// directly.
-#[cold]
-#[inline(never)]
-fn extreme_complex(value: Complex<f64>) -> Complex<f64> {
-    let Complex { re, im } = value;
-    if im == 0.0 {
-        return Complex {
-            re: CubeRoot::cbrt(re),
-            im,
-        };
-    }
-    if re.is_infinite() || im.is_infinite() {
-        return Complex {
-            re: f64::INFINITY,
-            im: if im.is_nan() {
-                im
-            } else if im.is_infinite() || re < 0.0 {
-                f64::INFINITY.copysign(im)
-            } else {
-                0.0_f64.copysign(im)
-            },
-        };
-    }
-    if re.is_nan() || im.is_nan() {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NAN,
-        };
-    }
-    let third = re.abs().max(im.abs()).exponent().div_euclid(3);
-    let (real, imaginary) = (re.scale(-3 * third), im.scale(-3 * third));
-    if re > 0.0 && imaginary.abs() < MINIMUM {
-        // b rho/(3a) with b scaled to [1, 2): the quotient of two double
-        // words, then one scaling, which rounds a subnormal result again.
-        let (root, residual, slope, _) = cube_residual::<Dekker>(real.to_bits());
-        let correction = -residual * slope;
-        let exponent = im.abs().exponent();
-        let numerator = im.abs().scale(-exponent);
-        // Fast2Sum: |gamma| <= |y|.
-        let (product, low) = Dekker::scale_double(numerator, root.fast_two_sum(correction));
-        let (triple, triple_error) = Dekker::two_product(3.0, real);
-        let quotient = Dekker::divide((product, low), (triple, triple_error), 1.0 / triple);
-        return Complex {
-            re: CubeRoot::cbrt(re),
-            im: quotient.scale(exponent - 2 * third).copysign(im),
-        };
-    }
-    let root = octant_cbrt::<Dekker>(real, imaginary);
-    Complex {
-        re: root.re.scale(third),
-        im: root.im.scale(third).copysign(im),
-    }
 }

@@ -20,8 +20,8 @@
 use crate::types::Complex;
 
 use super::{
-    Angle, Binary, Circular, ComplexCircular, ComplexQuotient, Dekker, HyperbolicPair, Kernel,
-    Multiplier, NATURAL_BASE, Scaled, Tables, Wide,
+    Angle, Binary, Circular, ComplexCircular, ComplexQuotient, HyperbolicPair, Kernel, Multiplier,
+    NATURAL_BASE, Scaled, Tables, Wide,
 };
 
 /// $2^{-500}$ and $2^{500}$: the outer fast path takes $|b|$ and a nonzero
@@ -88,7 +88,7 @@ impl Kernel for Binary64ComplexSinc {
             if product.abs() < TINY && z.re != 0.0 {
                 return Complex {
                     re,
-                    im: tiny(z.re, z.im),
+                    im: TinyComplexSinc::evaluate_cold(z.re, z.im, (head, head_low)),
                 };
             }
             // Im = s J with s = 2ab exactly; J < 0, so Im has the sign of -s.
@@ -100,7 +100,7 @@ impl Kernel for Binary64ComplexSinc {
                 im: imaginary.copysign(-s),
             }
         } else {
-            outside::<M>(z).unwrap_or_else(|| complete(z))
+            outside::<M>(z).unwrap_or_else(|| CompleteComplexSinc::evaluate_cold(z, (), ()))
         }
     }
 }
@@ -162,6 +162,154 @@ impl Kernel for Binary32ComplexSinc {
             };
         }
         extreme_binary32(z)
+    }
+}
+
+/// The imaginary part in the disk for $|ab| < 2^{-960}$ and $a, b \ne 0$:
+/// $2abJ$ formed at $2^{1200}ab$ and rounded once, reusing `(head, head_low)`
+/// from `Series::disk`.
+#[derive(Clone, Copy, Debug)]
+struct TinyComplexSinc;
+
+impl Kernel for TinyComplexSinc {
+    type First = f64;
+    type Second = f64;
+    type Third = (f64, f64);
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(a: f64, b: f64, (head, head_low): (f64, f64)) -> f64 {
+        let lift = f64::from_bits(0x6570_0000_0000_0000);
+        let (product, product_error) = M::two_product(a * lift, b * lift);
+        let (s, s_low) = (product + product, product_error + product_error);
+        let (im, im_error) = M::two_product(s, head);
+        let low = im_error + M::mul_add(s, head_low, s_low * head);
+        Scaled::float(im)
+            .add(Scaled::float(low))
+            .scale(-1200)
+            .round()
+    }
+}
+
+/// Every operand the fast paths leave: the real axis, infinite and NaN
+/// components, and the formula of `outside` in `Wide` double words:
+/// $\sin|a| = |a|$ and $\sinh|b| = |b|$ below $2^{-500}$,
+/// $\sinh|b| = \cosh|b| = 2\cosh^2(|b|/2)$ from 1400, and from 2800 the
+/// stand-in $2^{4000}$, below both.
+#[derive(Clone, Copy, Debug)]
+struct CompleteComplexSinc;
+
+impl Kernel for CompleteComplexSinc {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let Complex { re: a, im: b } = z;
+        let flip = (a.to_bits() ^ b.to_bits() ^ SIGN) & SIGN;
+        if b == 0.0 {
+            return Complex {
+                re: Circular::sinc(a),
+                im: f64::from_bits(flip),
+            };
+        }
+        if !(a.is_finite() && b.is_finite()) {
+            return ComplexQuotient::quotient(ComplexCircular::sin(z), z);
+        }
+        let (along, across) = (a.abs(), b.abs());
+        let one = Wide::new((1.0, 0.0), 0);
+        let (sine, cosine) = if along < SMALL {
+            (Wide::new((along, 0.0), 0), one)
+        } else {
+            let [sine, cosine] = Angle::reduce::<M, NATURAL_BASE>(along).sine_cosine::<M>();
+            (Wide::new(sine, 0), Wide::new(cosine, 0))
+        };
+        let (hyperbolic_sine, hyperbolic_cosine) = if across < SMALL {
+            (Wide::new((across, 0.0), 0), one)
+        } else if across < 1400.0 {
+            let (exponent, [growth, spread]) = HyperbolicPair::binary64::<M, false>(across, 0.0);
+            (Wide::new(growth, exponent), Wide::new(spread, exponent))
+        } else if across < 2800.0 {
+            let (exponent, [_, spread]) = HyperbolicPair::binary64::<M, false>(0.5 * across, 0.0);
+            let half = Wide::new(spread, exponent);
+            let power = half.times::<M>(half).scale(1);
+            (power, power)
+        } else {
+            let power = Wide::new((1.0, 0.0), 4000);
+            (power, power)
+        };
+        let (first, second) = (Wide::new((along, 0.0), 0), Wide::new((across, 0.0), 0));
+        let rising = sine.times::<M>(hyperbolic_cosine);
+        let falling = cosine.times::<M>(hyperbolic_sine);
+        let terms = [
+            first.times::<M>(rising),
+            second.times::<M>(falling),
+            second.times::<M>(rising),
+            first.times::<M>(falling).negated(),
+        ];
+        let norm = first.times::<M>(first).plus(second.times::<M>(second));
+        let [rising_term, falling_term, cross_term, opposite_term] = terms;
+        let real = rising_term.plus(falling_term);
+        let imaginary = cross_term.plus(opposite_term);
+        let settle = |value: Wide, magnitude: Wide| {
+            if b.abs() < 2800.0 {
+                value.over::<M>(norm).round()
+            } else if value.high() == 0.0 {
+                0.0
+            } else if value.exponent() - magnitude.exponent() >= -50 {
+                // At least 2^-51 of S >= 2^1960: the component overflows.
+                f64::INFINITY.copysign(value.high())
+            } else {
+                f64::NAN
+            }
+        };
+        Complex {
+            re: settle(real, rising_term.size().plus(falling_term.size())),
+            im: f64::from_bits(
+                settle(imaginary, cross_term.size().plus(opposite_term.size())).to_bits() ^ flip,
+            ),
+        }
+    }
+}
+
+/// Binary32 operands the fast paths leave: the real axis (the binary32
+/// `sinc` with the zero of $-ab$), and the binary64 kernel on the widened
+/// operand, narrowed.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "Narrowing rounds each binary64 component to nearest binary32"
+)]
+#[cold]
+#[inline(never)]
+fn extreme_binary32(z: Complex<f32>) -> Complex<f32> {
+    if z.im == 0.0 {
+        return Complex {
+            re: Circular::sinc(z.re),
+            im: f32::from_bits((z.re.to_bits() ^ z.im.to_bits() ^ 0x8000_0000) & 0x8000_0000),
+        };
+    }
+    let wide = Binary64ComplexSinc::evaluate(
+        Complex {
+            re: f64::from(z.re),
+            im: f64::from(z.im),
+        },
+        (),
+        (),
+    );
+    Complex {
+        re: wide.re as f32,
+        im: wide.im as f32,
     }
 }
 
@@ -340,126 +488,4 @@ fn combine<M: Multiplier, const SUBTRACT: bool>(
     );
     let (sum, rest) = f64::double_sum(first, second);
     sum.two_sum(rest)
-}
-
-/// The imaginary part in the disk for $|ab| < 2^{-960}$ and $a, b \ne 0$, with
-/// `Dekker`: $2abJ$ formed at $2^{1200}ab$ and rounded once.
-#[cold]
-#[inline(never)]
-fn tiny(a: f64, b: f64) -> f64 {
-    let (_, (head, head_low), _) = Series::disk::<Dekker>(a, b);
-    let lift = f64::from_bits(0x6570_0000_0000_0000);
-    let (product, product_error) = Dekker::two_product(a * lift, b * lift);
-    let (s, s_low) = (product + product, product_error + product_error);
-    let (im, im_error) = Dekker::two_product(s, head);
-    let low = im_error + Dekker::mul_add(s, head_low, s_low * head);
-    Scaled::float(im)
-        .add(Scaled::float(low))
-        .scale(-1200)
-        .round()
-}
-
-/// Every operand the fast paths leave, with `Dekker`: the real axis,
-/// infinite and NaN components, and the formula of `outside` in `Wide`
-/// double words: $\sin|a| = |a|$ and $\sinh|b| = |b|$ below $2^{-500}$,
-/// $\sinh|b| = \cosh|b| = 2\cosh^2(|b|/2)$ from 1400, and from 2800 the
-/// stand-in $2^{4000}$, below both.
-#[cold]
-#[inline(never)]
-fn complete(z: Complex<f64>) -> Complex<f64> {
-    let Complex { re: a, im: b } = z;
-    let flip = (a.to_bits() ^ b.to_bits() ^ SIGN) & SIGN;
-    if b == 0.0 {
-        return Complex {
-            re: Circular::sinc(a),
-            im: f64::from_bits(flip),
-        };
-    }
-    if !(a.is_finite() && b.is_finite()) {
-        return ComplexQuotient::quotient(ComplexCircular::sin(z), z);
-    }
-    let (along, across) = (a.abs(), b.abs());
-    let one = Wide::new((1.0, 0.0), 0);
-    let (sine, cosine) = if along < SMALL {
-        (Wide::new((along, 0.0), 0), one)
-    } else {
-        let [sine, cosine] = Angle::reduce::<Dekker, NATURAL_BASE>(along).sine_cosine::<Dekker>();
-        (Wide::new(sine, 0), Wide::new(cosine, 0))
-    };
-    let (hyperbolic_sine, hyperbolic_cosine) = if across < SMALL {
-        (Wide::new((across, 0.0), 0), one)
-    } else if across < 1400.0 {
-        let (exponent, [growth, spread]) = HyperbolicPair::binary64::<Dekker, false>(across, 0.0);
-        (Wide::new(growth, exponent), Wide::new(spread, exponent))
-    } else if across < 2800.0 {
-        let (exponent, [_, spread]) = HyperbolicPair::binary64::<Dekker, false>(0.5 * across, 0.0);
-        let half = Wide::new(spread, exponent);
-        let power = half.times(half).scale(1);
-        (power, power)
-    } else {
-        let power = Wide::new((1.0, 0.0), 4000);
-        (power, power)
-    };
-    let (first, second) = (Wide::new((along, 0.0), 0), Wide::new((across, 0.0), 0));
-    let rising = sine.times(hyperbolic_cosine);
-    let falling = cosine.times(hyperbolic_sine);
-    let terms = [
-        first.times(rising),
-        second.times(falling),
-        second.times(rising),
-        first.times(falling).negated(),
-    ];
-    let norm = first.times(first).plus(second.times(second));
-    let [rising_term, falling_term, cross_term, opposite_term] = terms;
-    let real = rising_term.plus(falling_term);
-    let imaginary = cross_term.plus(opposite_term);
-    let settle = |value: Wide, magnitude: Wide| {
-        if b.abs() < 2800.0 {
-            value.over(norm).round()
-        } else if value.high() == 0.0 {
-            0.0
-        } else if value.exponent() - magnitude.exponent() >= -50 {
-            // At least 2^-51 of S >= 2^1960: the component overflows.
-            f64::INFINITY.copysign(value.high())
-        } else {
-            f64::NAN
-        }
-    };
-    Complex {
-        re: settle(real, rising_term.size().plus(falling_term.size())),
-        im: f64::from_bits(
-            settle(imaginary, cross_term.size().plus(opposite_term.size())).to_bits() ^ flip,
-        ),
-    }
-}
-
-/// Binary32 operands the fast paths leave: the real axis (the binary32
-/// `sinc` with the zero of $-ab$), and the binary64 kernel on the widened
-/// operand, narrowed.
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "Narrowing rounds each binary64 component to nearest binary32"
-)]
-#[cold]
-#[inline(never)]
-fn extreme_binary32(z: Complex<f32>) -> Complex<f32> {
-    if z.im == 0.0 {
-        return Complex {
-            re: Circular::sinc(z.re),
-            im: f32::from_bits((z.re.to_bits() ^ z.im.to_bits() ^ 0x8000_0000) & 0x8000_0000),
-        };
-    }
-    let wide = Binary64ComplexSinc::evaluate(
-        Complex {
-            re: f64::from(z.re),
-            im: f64::from(z.im),
-        },
-        (),
-        (),
-    );
-    Complex {
-        re: wide.re as f32,
-        im: wide.im as f32,
-    }
 }

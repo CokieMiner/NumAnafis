@@ -23,10 +23,9 @@ use crate::types::Number;
 /// [NIST DLMF 4.2](https://dlmf.nist.gov/4.2) for the logarithm and the
 /// functions defined from it. `Number` stays real where the result is real and
 /// becomes complex otherwise. Currently `elliptic_k`, `elliptic_e`,
-/// `lambert_w`, `hermite`, and `assoc_legendre` have proved real kernels only
-/// (returning NaN in `Complex<f32>`, `Complex<f64>`, and off-axis `Complex` /
-/// `Number`), and `bessel_j`/`bessel_y`/`bessel_i`/`bessel_k` return NaN in
-/// every format.
+/// `lambert_w`, `hermite`, `assoc_legendre`, `bessel_j`, `bessel_y`,
+/// `bessel_i`, and `bessel_k` have proved real kernels only (returning NaN in
+/// `Complex<f32>`, `Complex<f64>`, and off-axis `Complex` / `Number`).
 ///
 /// **Discrete arguments.** Polygamma and zeta-derivative orders and the Lambert
 /// branch use $\operatorname{round}(\operatorname{Re} z)$, the nearest integer
@@ -460,23 +459,27 @@ pub trait Numeric:
     fn lambert_w(&self, branch: &Self) -> Self;
 
     /// Bessel function of the first kind $J_{\nu}(z)$ for $\nu =$ `order`
-    /// ([NIST DLMF 10.2.2](https://dlmf.nist.gov/10.2.E2)). Unproved; currently
-    /// returns NaN.
+    /// ([NIST DLMF 10.2.2](https://dlmf.nist.gov/10.2.E2)). Complex kernels are
+    /// unproved; `Complex<f32>`, `Complex<f64>`, and off-axis `Complex` /
+    /// `Number` currently return NaN.
     #[must_use]
     fn bessel_j(&self, order: &Self) -> Self;
 
     /// Bessel function of the second kind $Y_{\nu}(z)$ for $\nu =$ `order`.
-    /// Unproved; currently returns NaN.
+    /// Complex kernels are unproved; `Complex<f32>`, `Complex<f64>`, and
+    /// off-axis `Complex` / `Number` currently return NaN.
     #[must_use]
     fn bessel_y(&self, order: &Self) -> Self;
 
     /// Modified Bessel function of the first kind $I_{\nu}(z)$ for $\nu =$
-    /// `order`. Unproved; currently returns NaN.
+    /// `order`. Complex kernels are unproved; `Complex<f32>`, `Complex<f64>`,
+    /// and off-axis `Complex` / `Number` currently return NaN.
     #[must_use]
     fn bessel_i(&self, order: &Self) -> Self;
 
     /// Modified Bessel function of the second kind $K_{\nu}(z)$ for $\nu =$
-    /// `order`. Unproved; currently returns NaN.
+    /// `order`. Complex kernels are unproved; `Complex<f32>`, `Complex<f64>`,
+    /// and off-axis `Complex` / `Number` currently return NaN.
     #[must_use]
     fn bessel_k(&self, order: &Self) -> Self;
 

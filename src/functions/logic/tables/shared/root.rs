@@ -31,11 +31,16 @@ impl Tables {
     /// Goldschmidt product $d_{0} = H(m, r_{0}^2)$ run in parallel with
     /// $s_{0} = H(m, r_{0})$.
     pub const ROOT_RECIPROCAL_SQUARES: &[u32; 128] = {
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "Const loop bounds index strictly within the 128-entry tables"
+        )]
         static SQUARES: [u32; 128] = {
             let mut out = [0_u32; 128];
             let mut index = 0;
             while index < 128 {
-                let word = Tables::ROOT_RECIPROCALS[index] as u32;
+                let [lo, hi] = Tables::ROOT_RECIPROCALS[index].to_le_bytes();
+                let word = u32::from_le_bytes([lo, hi, 0, 0]);
                 out[index] = word * word;
                 index += 1;
             }

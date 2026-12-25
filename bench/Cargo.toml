@@ -2,7 +2,7 @@
 name = "num_anafis_bench"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.97.0"
+rust-version = "1.88.0"
 description = "Time per call of the num_anafis functions against std and textbook formulas"
 license = "Apache-2.0"
 publish = false

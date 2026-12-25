@@ -24,8 +24,9 @@
 use crate::types::Complex;
 
 use super::{
-    Angle, Binary, ComplexGamma, ComplexZetaCold, ComplexZetaF32, ComplexZetaSeries, Dekker,
-    Kernel, Multiplier, Power, RS_T_MAX, Rounding, Tables, Wide, ZetaFunction,
+    Angle, Binary, ComplexGamma, ComplexZetaF32, ComplexZetaSeries, DirichletFixed, FarLhp,
+    FarRhpFixed, Kernel, Multiplier, Power, RS_T_MAX, RiemannSiegel, Rounding, Tables, Wide,
+    ZetaFunction,
 };
 
 /// The sign bit of a binary64 word.
@@ -214,12 +215,12 @@ fn eval_upper<M: Multiplier>(x: f64, y: f64) -> Complex<f64> {
                 im: im.0 + im.1,
             }
         } else {
-            ComplexZetaCold::far_lhp(x, y, ComplexZetaRhp::run::<Dekker>)
+            FarLhp::evaluate_cold(x, y, ComplexZetaRhp::evaluate)
         }
     } else if x > -64.0 && y < TINY_SINE_Y {
-        tiny_y::<M>(x, y)
+        TinyY::evaluate_cold(x, y, ())
     } else {
-        ComplexZetaCold::far_lhp(x, y, ComplexZetaRhp::run::<Dekker>)
+        FarLhp::evaluate_cold(x, y, ComplexZetaRhp::evaluate)
     }
 }
 
@@ -260,7 +261,7 @@ impl Kernel for ComplexZetaRhp {
                 }
                 [(1.0, 0.0), im]
             } else {
-                let Complex { re, im } = ComplexZetaCold::far_rhp_fixed((x, x_low), y);
+                let Complex { re, im } = FarRhpFixed::evaluate_cold((x, x_low), y, ());
                 [(re, 0.0), (im, 0.0)]
             }
         } else if x >= 16.5 && y < PHASE_LIMIT {
@@ -277,17 +278,17 @@ impl Kernel for ComplexZetaRhp {
                 (_, _, true) => (16_usize, 23_usize),
                 _ => (22_usize, 33_usize),
             };
-            euler_maclaurin::<M, 23>(x, x_low, y, n, m_terms)
+            EulerMaclaurin::<23>::run::<M>((x, x_low), y, (n, m_terms))
         } else if y <= 256.0 {
-            euler_maclaurin::<M, 85>(x, x_low, y, 84, 36)
+            EulerMaclaurin::<85>::evaluate_outlined((x, x_low), y, (84, 36))
         } else if x >= 14.0 {
-            ComplexZetaCold::dirichlet_fixed((x, x_low), y)
+            DirichletFixed::evaluate_cold((x, x_low), y, ())
         } else if y <= RS_T_MAX && (x < 7.0 || y <= 262_144.0) {
             // Riemann-Siegel takes -1/2 <= x < 14 (complex_zeta_rs.md); above
             // 2^18 the Dirichlet series is cheaper and stays in the far-RHP tier.
-            ComplexZetaCold::riemann_siegel((x, x_low), y)
+            RiemannSiegel::evaluate_cold((x, x_low), y, ())
         } else if x >= 7.0 {
-            ComplexZetaCold::dirichlet_fixed((x, x_low), y)
+            DirichletFixed::evaluate_cold((x, x_low), y, ())
         } else {
             [(f64::NAN, 0.0), (f64::NAN, 0.0)]
         }
@@ -314,7 +315,7 @@ impl Kernel for ComplexZetaReflect {
         let Some(([(lg_re, lg_re_low), (lg_im, lg_im_low)], _turns)) =
             ComplexGamma::right::<M, false>((w_re, w_re_low), (y, 0.0))
         else {
-            let Complex { re, im } = ComplexZetaCold::far_lhp(x, y, ComplexZetaRhp::run::<Dekker>);
+            let Complex { re, im } = FarLhp::evaluate_cold(x, y, ComplexZetaRhp::evaluate);
             return [(re, 0.0), (im, 0.0)];
         };
         let [log_pi, log_pi_low] = Tables::LOG_PI;
@@ -330,6 +331,140 @@ impl Kernel for ComplexZetaReflect {
         let [chi_re, chi_im] = ComplexZetaSeries::exp_times_sine_dw::<M>(x, y, env_re, env_im);
         let [z_re, z_im] = ComplexZetaRhp::evaluate(w_re, y, w_re_low);
         M::double_complex_product([chi_re, chi_im], [z_re, (-z_im.0, -z_im.1)])
+    }
+}
+
+/// Prime-factored Euler–Maclaurin on $-1/2 \le x < 16.5$, $4 < y \le 256$.
+/// Called inline for `CAP = 23` ($N \le 22$) and outlined for `CAP = 85`
+/// ($N = 84, M = 36$) so the 2.7 KB power buffer stays out of `ComplexZetaRhp`.
+#[derive(Clone, Copy, Debug)]
+struct EulerMaclaurin<const CAP: usize>;
+
+impl<const CAP: usize> Kernel for EulerMaclaurin<CAP> {
+    type First = (f64, f64);
+    type Second = f64;
+    type Third = (usize, usize);
+    type Output = [(f64, f64); 2];
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the FMA-enabled dispatcher (inline for CAP=23, outlined for CAP=85)"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(
+        (x, x_low): (f64, f64),
+        y: f64,
+        (n, m_terms): (usize, usize),
+    ) -> [(f64, f64); 2] {
+        let mut pow = [[(0.0_f64, 0.0_f64); 2]; CAP];
+        pow[1] = [(1.0, 0.0), (0.0, 0.0)];
+        let mut sum_re = (1.0_f64, 0.0_f64);
+        let mut sum_im = (0.0_f64, 0.0_f64);
+        let mut np_re = (0.0_f64, 0.0_f64);
+        let mut np_im = (0.0_f64, 0.0_f64);
+        for k in 2..=n {
+            let [t_re, t_im] = next_dirichlet::<M>(k, x, x_low, y, &pow);
+            if k < n {
+                if let Some(slot) = pow.get_mut(k) {
+                    *slot = [t_re, t_im];
+                }
+                sum_re = f64::double_sum(sum_re, t_re);
+                sum_im = f64::double_sum(sum_im, t_im);
+            } else {
+                np_re = t_re;
+                np_im = t_im;
+            }
+        }
+        sum_re = f64::double_sum(sum_re, (0.5 * np_re.0, 0.5 * np_re.1));
+        sum_im = f64::double_sum(sum_im, (0.5 * np_im.0, 0.5 * np_im.1));
+
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_precision_loss,
+            reason = "n <= 84 converts exactly to f64"
+        )]
+        let nf = n as f64;
+        let inv_n = M::double_reciprocal((nf, 0.0));
+        let inv_n2 = M::double_product_norm(inv_n, inv_n);
+
+        let c1_n = M::double_product_norm(Tables::ZETA_EM_C1.into(), inv_n);
+        let [mut t_re, mut t_im] = M::double_complex_product(
+            [
+                M::double_product_norm(c1_n, (x, x_low)),
+                M::scale_double(y, c1_n),
+            ],
+            [np_re, np_im],
+        );
+        let (mut em_re, mut em_im) = (t_re, t_im);
+        let y2 = M::two_product(y, y);
+        for (idx, &rho) in Tables::ZETA_EM_RATIOS.iter().take(m_terms - 1).enumerate() {
+            #[expect(
+                clippy::as_conversions,
+                clippy::cast_precision_loss,
+                reason = "2*idx + 1 <= 71 converts exactly to f64"
+            )]
+            let k0 = (2 * idx + 1) as f64;
+            let x0_raw = x.two_sum(k0);
+            let x0 = (x0_raw.0, x0_raw.1 + x_low);
+            let x1_raw = x0.0.two_sum(1.0);
+            let x1 = (x1_raw.0, x1_raw.1 + x0.1);
+            let f_re = f64::double_difference(M::double_product_norm(x0, x1), y2);
+            let f_im = M::scale_double(y, f64::double_sum(x0, x1));
+            let scale = M::double_product_norm(rho.into(), inv_n2);
+            [t_re, t_im] = M::double_complex_product(
+                [t_re, t_im],
+                [
+                    M::double_product_norm(f_re, scale),
+                    M::double_product_norm(f_im, scale),
+                ],
+            );
+            em_re = f64::double_sum(em_re, t_re);
+            em_im = f64::double_sum(em_im, t_im);
+        }
+        sum_re = f64::double_sum(sum_re, em_re);
+        sum_im = f64::double_sum(sum_im, em_im);
+
+        let (gap_hi, gap_err) = x.two_sum(-1.0);
+        let gap = gap_hi.two_sum(gap_err + x_low);
+        let (inv_denom, _) = ComplexZetaSeries::inv_norm_dw::<M>(gap, y);
+        let inv_re = M::double_product_norm(gap, inv_denom);
+        let inv_im = M::double_product_norm((-y, 0.0), inv_denom);
+        let [quot_re, quot_im] = M::double_complex_product(
+            [M::scale_double(nf, np_re), M::scale_double(nf, np_im)],
+            [inv_re, inv_im],
+        );
+        [
+            f64::double_sum(sum_re, quot_re),
+            f64::double_sum(sum_im, quot_im),
+        ]
+    }
+}
+
+/// Tiny-$y$ linearization on $(-64, -1.5]$ ($y < 2^{-399}$): exact real part
+/// plus scaled $y \cdot \zeta'(x)$ via probe height $2^{-200}$.
+#[derive(Clone, Copy, Debug)]
+struct TinyY;
+
+impl Kernel for TinyY {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, y: f64, (): ()) -> Complex<f64> {
+        let [_, probe_im] = ComplexZetaSeries::lhp_dw::<M>(x, PROBE_Y)
+            .unwrap_or_else(|| ComplexZetaReflect::evaluate(x, PROBE_Y, ()));
+        Complex {
+            re: x.zeta(),
+            im: Wide::new(probe_im, 200)
+                .times::<M>(Wide::new((y, 0.0), 0))
+                .round(),
+        }
     }
 }
 
@@ -383,117 +518,6 @@ fn dirichlet_sum_fast<M: Multiplier>(x: f64, x_low: f64, y: f64, limit: usize) -
         im = f64::double_sum(im, (ti, 0.0));
     }
     [re, im]
-}
-
-/// Prime-factored Euler-Maclaurin on $-1/2 \le x < 16.5$, $4 < y \le 256$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn euler_maclaurin<M: Multiplier, const CAP: usize>(
-    x: f64,
-    x_low: f64,
-    y: f64,
-    n: usize,
-    m_terms: usize,
-) -> [(f64, f64); 2] {
-    let mut pow = [[(0.0_f64, 0.0_f64); 2]; CAP];
-    pow[1] = [(1.0, 0.0), (0.0, 0.0)];
-    let mut sum_re = (1.0_f64, 0.0_f64);
-    let mut sum_im = (0.0_f64, 0.0_f64);
-    let mut np_re = (0.0_f64, 0.0_f64);
-    let mut np_im = (0.0_f64, 0.0_f64);
-    for k in 2..=n {
-        let [t_re, t_im] = next_dirichlet::<M>(k, x, x_low, y, &pow);
-        if k < n {
-            if let Some(slot) = pow.get_mut(k) {
-                *slot = [t_re, t_im];
-            }
-            sum_re = f64::double_sum(sum_re, t_re);
-            sum_im = f64::double_sum(sum_im, t_im);
-        } else {
-            np_re = t_re;
-            np_im = t_im;
-        }
-    }
-    sum_re = f64::double_sum(sum_re, (0.5 * np_re.0, 0.5 * np_re.1));
-    sum_im = f64::double_sum(sum_im, (0.5 * np_im.0, 0.5 * np_im.1));
-
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_precision_loss,
-        reason = "n <= 84 converts exactly to f64"
-    )]
-    let nf = n as f64;
-    let inv_n = M::double_reciprocal((nf, 0.0));
-    let inv_n2 = M::double_product_norm(inv_n, inv_n);
-
-    let c1_n = M::double_product_norm(Tables::ZETA_EM_C1.into(), inv_n);
-    let [mut t_re, mut t_im] = M::double_complex_product(
-        [
-            M::double_product_norm(c1_n, (x, x_low)),
-            M::scale_double(y, c1_n),
-        ],
-        [np_re, np_im],
-    );
-    let (mut em_re, mut em_im) = (t_re, t_im);
-    let y2 = M::two_product(y, y);
-    for (idx, &rho) in Tables::ZETA_EM_RATIOS.iter().take(m_terms - 1).enumerate() {
-        #[expect(
-            clippy::as_conversions,
-            clippy::cast_precision_loss,
-            reason = "2*idx + 1 <= 71 converts exactly to f64"
-        )]
-        let k0 = (2 * idx + 1) as f64;
-        let x0_raw = x.two_sum(k0);
-        let x0 = (x0_raw.0, x0_raw.1 + x_low);
-        let x1_raw = x0.0.two_sum(1.0);
-        let x1 = (x1_raw.0, x1_raw.1 + x0.1);
-        let f_re = f64::double_difference(M::double_product_norm(x0, x1), y2);
-        let f_im = M::scale_double(y, f64::double_sum(x0, x1));
-        let scale = M::double_product_norm(rho.into(), inv_n2);
-        [t_re, t_im] = M::double_complex_product(
-            [t_re, t_im],
-            [
-                M::double_product_norm(f_re, scale),
-                M::double_product_norm(f_im, scale),
-            ],
-        );
-        em_re = f64::double_sum(em_re, t_re);
-        em_im = f64::double_sum(em_im, t_im);
-    }
-    sum_re = f64::double_sum(sum_re, em_re);
-    sum_im = f64::double_sum(sum_im, em_im);
-
-    let (gap_hi, gap_err) = x.two_sum(-1.0);
-    let gap = gap_hi.two_sum(gap_err + x_low);
-    let (inv_denom, _) = ComplexZetaSeries::inv_norm_dw::<M>(gap, y);
-    let inv_re = M::double_product_norm(gap, inv_denom);
-    let inv_im = M::double_product_norm((-y, 0.0), inv_denom);
-    let [quot_re, quot_im] = M::double_complex_product(
-        [M::scale_double(nf, np_re), M::scale_double(nf, np_im)],
-        [inv_re, inv_im],
-    );
-    [
-        f64::double_sum(sum_re, quot_re),
-        f64::double_sum(sum_im, quot_im),
-    ]
-}
-
-/// Tiny-$y$ linearization on $(-64, -1.5]$ ($y < 2^{-399}$): exact real part
-/// plus scaled $y \cdot \zeta'(x)$ via probe height $2^{-200}$.
-#[cold]
-#[inline(never)]
-fn tiny_y<M: Multiplier>(x: f64, y: f64) -> Complex<f64> {
-    let [_, probe_im] = ComplexZetaSeries::lhp_dw::<M>(x, PROBE_Y)
-        .unwrap_or_else(|| ComplexZetaReflect::run::<M>(x, PROBE_Y, ()));
-    Complex {
-        re: x.zeta(),
-        im: Wide::new(probe_im, 200)
-            .times(Wide::new((y, 0.0), 0))
-            .round(),
-    }
 }
 
 /// Compute $k^{-x - iy}$ for $2 \le k \le 84$: prime-factored multiplication for

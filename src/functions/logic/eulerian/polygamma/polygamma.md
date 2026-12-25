@@ -61,7 +61,7 @@ term and at most its magnitude.
 - Tiny bounds $\tau_{m}$ (`TINY` $= 2^{-995}$, `TINY_SQUARE` $= 2^{-484}$, and `TINY_CUBE`
   $= 2^{-323}$): above them on $[-1/4, 1/2)$, $1/x$, $1/x^2$, and $1/x^3$ and
   their `two_product` remainders are normal and free of overflow; below them
-  (`complete` in `polygamma_reflection.md`), $|\psi^{(m)}(1 + x)|$ is below
+  (`CompletePolygamma` in `polygamma_reflection.md`), $|\psi^{(m)}(1 + x)|$ is below
   $2^{-960}$ of $m!/|x|^{m + 1}$.
 - Large bounds $L_{m}$ (`LARGE` $= 2^{969}$ for $m = 0, 1$ and `LARGE_SQUARE` $= 2^{484}$
   for $m = 2$): below them on $[16, \infty)$, $1/x$ and $1/x^2$ and their

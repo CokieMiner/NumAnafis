@@ -62,6 +62,31 @@ fn native_extensions_and_evaluators_retain_the_product_residual() {
     let complex = c(1.0 + delta64, 2).mul_add(&c(1.0 - delta64, 0), &c(-1, 3));
     assert_eq!(complex.re().to_f64(), -delta64 * delta64);
     assert_eq!(complex.im().to_f64(), (2.0_f64).mul_add(1.0 - delta64, 3.0));
+
+    // Mixed float/int factor delegates to the scaled native ComplexFused kernel.
+    let scaled_mixed = Complex::new(1e300_f64, 0.0).mul_add(
+        &Complex::new(1e100_f64, 0.0),
+        &Complex::new(-f64::INFINITY, 0),
+    );
+    let scaled_native = Numeric::mul_add(
+        &Complex {
+            re: 1e300_f64,
+            im: 0.0,
+        },
+        &Complex {
+            re: 1e100_f64,
+            im: 0.0,
+        },
+        &Complex {
+            re: -f64::INFINITY,
+            im: 0.0,
+        },
+    );
+    assert_eq!(scaled_mixed.re.is_nan(), scaled_native.re.is_nan());
+    assert_eq!(
+        scaled_mixed.im.to_f64().to_bits(),
+        scaled_native.im.to_bits()
+    );
 }
 
 #[test]
@@ -77,17 +102,24 @@ fn exact_mul_add_preserves_reduction_and_wrapping_integer_arithmetic() {
 
 #[test]
 fn rational_capacity_failures_recompute_from_original_operands() {
-    let large = Real::from_rational(RationalType::from_parts(i64::MAX, 2));
+    let large =
+        Real::from_rational(RationalType::from_parts(i64::MAX, 2).expect("nonzero denominator"));
     for (a, b, addend) in [
         (large.clone(), Real::from_int(3), Real::zero()),
         (
             large.clone(),
             Real::one(),
-            Real::from_rational(RationalType::from_parts(i64::MAX, 3)),
+            Real::from_rational(
+                RationalType::from_parts(i64::MAX, 3).expect("nonzero denominator"),
+            ),
         ),
         (
-            Real::from_rational(RationalType::from_parts(1, u64::MAX)),
-            Real::from_rational(RationalType::from_parts(1, u64::MAX - 1)),
+            Real::from_rational(
+                RationalType::from_parts(1, u64::MAX).expect("nonzero denominator"),
+            ),
+            Real::from_rational(
+                RationalType::from_parts(1, u64::MAX - 1).expect("nonzero denominator"),
+            ),
             Real::zero(),
         ),
     ] {

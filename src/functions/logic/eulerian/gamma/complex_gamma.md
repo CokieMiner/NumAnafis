@@ -32,7 +32,7 @@ the two sides $x \pm i0$ of the branch cut $(-\infty, 0]$.
   (integer $x \le 0$). `lgamma` returns $(\ln|\Gamma(x)|, \pm 0)$ for
   $x \ge 0$ and $(\ln|\Gamma(x)|, \pm\pi\lfloor x\rfloor)$ for $x < 0$
   ($-\infty \mp i\infty$ at $x = -\infty$), with $\pi\lfloor x\rfloor$ formed
-  at $2^{-64}\lfloor x\rfloor$ by `Dekker::scale_double` within $2^{-52.5}$ ULP.
+  at $2^{-64}\lfloor x\rfloor$ by `M::scale_double` within $2^{-52.5}$ ULP.
 - **Infinite components off the axis ($y > 0$):** For `gamma`,
   $x = +\infty$ gives $(\mathrm{NaN}, \mathrm{NaN})$ (oscillatory phase with
   unbounded modulus), while $x = -\infty$ or $y = +\infty$ gives $(+0, \pm 0)$
@@ -49,7 +49,7 @@ the two sides $x \pm i0$ of the branch cut $(-\infty, 0]$.
 | $0 < y < 2^{-400}$, $\vert z\vert \ge 2^{-300}$ | `slight`: real/pole expansion | `slight`: real/pole expansion |
 | fast window ($y \ge 2^{-400}$, $\vert x\vert = 0$ or $\ge 2^{-400}$) | $\vert x\vert < 2^{51}$, $y < 2^{400}$: `exponent` | $\vert x\vert < 64$, $y < 64$: `exponent` + `reduce_sum` / `radians_sum` |
 | recurrence component outside $[2^{-500}, 2^{500})$ | `exponent` (`SEPARATE = true`) | `exponent` (`SEPARATE = true`) + `Power::cold_product` |
-| beyond fast window | `huge`: scaled `asymptotic` | `fixed`: `FixedPower::exponential` (or `slight` near real axis) |
+| beyond fast window | `huge`: scaled `asymptotic` | `FixedComplexGamma`: `FixedPower::exponential` (or `slight` near real axis) |
 
 Near zero ($|x|, y < 2^{-300}$), $\ln\Gamma(z) = -\ln z - \gamma z + O(z^2)$
 and $\Gamma(z) = 1/z - \gamma + O(z)$: the omitted $-\gamma z$ and $O(z)$ terms
@@ -114,7 +114,7 @@ $\psi(x) > 5$, the relative error of $y\Gamma(x)\psi(x)$ is below $2^{-115}$.
 
 For $171 < x < 320$, let $e$ be the binade of $y$. The scaled slope
 $2^{-e}y\psi(x)$ normalizes the two words of `Polygamma::asymptotic` by exact
-`TwoSum`, then applies `Dekker::scale_double` ($2^{-e}y$ is exact). The
+`TwoSum`, then applies `M::scale_double` ($2^{-e}y$ is exact). The
 exponent is the double-word sum of `Gamma::lgamma` and $e\ln 2$, adding less
 than $2^{-82}$ of absolute error before exact `TwoSum` normalization. Below
 the overflow guard, the normalized high word lies in $(-40, 710)$, and
@@ -135,7 +135,7 @@ $710$ since the scaled slope exceeds five.
 ### Large coordinates and fixed-point gamma
 
 - **Large `lgamma` ($|x|, y \ge 2^{400}$ or $x \le -2^{51}$):** Evaluates
-  `ComplexGamma::asymptotic` (`Dekker`) with $2^{-64}$ pre-scaling above
+  `ComplexGamma::asymptotic` with $2^{-64}$ pre-scaling above
   $2^{960}$ so intermediate products never overflow; $|\mu(w)| < 2^{-403}$ is
   negligible beside $|w|\ln|w| > 2^{408}$.
 - **Fixed-point `gamma` (outside $(-64, 64)^2$):** Passes

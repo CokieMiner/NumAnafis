@@ -45,8 +45,8 @@ $\ln b \ne 0$, and every other operand gives finite logarithms.
 
 A numerator that the kernel forms as an exact zero gives a zero component
 with the sign of the IEEE numerator, $\lambda_{h}\mu_{h} + \theta_{h}\phi_{h}$
-or $\theta_{h}\mu_{h} - \lambda_{h}\phi_{h}$ with each product rounded
-(`Dekker::mul_add`), on the high words of the computed parts: the rounded
+or $\theta_{h}\mu_{h} - \lambda_{h}\phi_{h}$ with each product rounded, on the
+high words of the computed parts: the rounded
 parts on the fast path, and on the cold path the high words of the `Wide`
 values, which have the same signs and differ from the rounded parts by powers
 of two, so the sign is the same wherever each product has a zero factor or
@@ -142,9 +142,10 @@ $0.5 + \eta/u \le 0.5 + 2^{-5.2}$ ULP.
 
 ## Cold path
 
-Every other operand with finite nonzero $z$ and $b$, $b \ne 1$, takes the
-same formula with `Dekker` in `Wide` double words $(h + l)2^{e}$
-(`scaled.md`), whose products are within $3u^2$, sums within $2u^2$ of the sum
+Every other operand with finite nonzero $z$ and $b$, $b \ne 1$, dispatches via
+`CompleteComplexBaseLogarithm` (`Fma` or `Dekker`, bounded by `Dekker`) and
+takes the same formula in `Wide` double words $(h + l)2^{e}$ (`wide.md`),
+whose products are within $3u^2$, sums within $2u^2$ of the sum
 of the magnitudes (a term below $2^{-900}$ of the other dropped, a relative
 $2^{-899}$), and quotients within $20u^2$. The parts:
 
@@ -158,7 +159,8 @@ $2^{-899}$), and quotients within $20u^2$. The parts:
 - **Inside the window.** For $a \in [2^{-500}, 2^{500})$ and
   $|\operatorname{RN}(D)| > 2^{-20}$, `sum_of_squares` gives $n + l$ within
   $3.2u^2$ with $|l| \le 2.02un$, and `Reduction::evaluate_sum` gives
-  $\lambda$ as **Away from 1** with `Dekker`, within $0.006783u$. A smaller
+  $\lambda$ as **Away from 1** (bounded by `Dekker`), within $0.006783u$. A
+  smaller
   component below $2^{-500}$ loses at most $2^{-1070}$ of $|z|^2 \ge 2^{-1000}$
   in its square, below $2^{-79}$ of $\lambda$.
 - **Beyond.** For $a \notin [2^{-500}, 2^{500})$, with $h$ the exponent of

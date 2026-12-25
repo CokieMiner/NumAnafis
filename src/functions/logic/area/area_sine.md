@@ -114,7 +114,7 @@ before the last rounding is $H + \operatorname{RN}(T + \hat g)$ for `asinh` and
 `acosh`, and its negative with $\operatorname{RN}(T - \hat g)$ otherwise. The clamp
 keeps $\hat t \ge 2^{-64}$ normal and moves $g$ by at most $2^{-66}$.
 `acsch` and `asech` take $\vert x\vert < 2^{-1021}$, where $\vert x\vert/2$ is
-subnormal, through `Reduction::word` with `Dekker`.
+subnormal, through `Reduction::word` in the cold kernel (`Fma` or `Dekker`).
 
 ## Binary64
 

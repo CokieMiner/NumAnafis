@@ -10,7 +10,7 @@ exponential (`exponential/complex.md`).
 
 | Function | binary64 | binary32 |
 |---|---|---|
-| `sinh`, `cosh`, `sin`, `cos` | $\le 0.5 + 2^{-5}$ ULP; subnormal components $\le 0.75 + 2^{-6}$ | $\le 0.5 + 2^{-20}$ ULP |
+| `sinh`, `cosh`, `sinh_cosh`, `sin`, `cos`, `sin_cos` | $\le 0.5 + 2^{-5}$ ULP; subnormal components $\le 0.75 + 2^{-6}$ | $\le 0.5 + 2^{-20}$ ULP |
 | `sin_pi`, `cos_pi` | $\le 0.5 + 2^{-4}$ ULP; subnormal components $\le 0.75 + 2^{-6}$ | $\le 0.5 + 2^{-19}$ ULP |
 
 
@@ -85,8 +85,9 @@ bit. Each component is within $0.5 + 0.00957675 < 0.5 + 2^{-6.7}$ ULP.
 
 ## Binary64 cold path
 
-The operands with $|a| < 2^{-500}$, $|a| \ge 708$, or $|b| < 2^{-500}$ run
-`Dekker`, with the sine and cosine of the exponential's cold path (`exponential/complex.md`): for
+The operands with $|a| < 2^{-500}$, $|a| \ge 708$, or $|b| < 2^{-500}$ dispatch
+via `ExtremeComplexHyperbolic` (`Fma` or `Dekker`, bounded by `Dekker`), with
+the sine and cosine of the exponential's cold path (`exponential/complex.md`): for
 $|b| < 2^{-500}$, $(2^{500}b, 0)$ and $(1, 0)$, exact within $2^{-1000}$,
 the exponent of the sine lowered by 500.
 
@@ -100,7 +101,7 @@ the exponent of the sine lowered by 500.
   the factor $\sinh|a|$ is $(2^{500}|a|, 0)$, exact, and its component's
   exponent is lowered by 500.
 - $2^{-500} \le |a| < 708$ with $|b| < 2^{-500}$: the factors of
-  `sinh.md` with `Dekker`.
+  `sinh.md` in `ExtremeComplexHyperbolic` (`Fma` or `Dekker`).
 
 Each component is $\operatorname{RN}(2^E w)$ by `Binary::scale` for its
 exponent $E$, with $w$ the product above. If $|w| \ge 2^{-1000}$, $w$ is
@@ -195,7 +196,7 @@ $\cosh(\pi|a|)$ (`Dekker`; `Fma` less): within $0.5 + 2^{-6.7}$ ULP.
 
 ### Binary64 cold path
 
-As for $\sinh$ and $\cosh$, with `Dekker`:
+As for $\sinh$ and $\cosh$ (via `ExtremeComplexHyperbolic`, `Fma` or `Dekker`):
 
 - $\pi|a| \ge 706.8$ ($|a| \ge 225$): $\sinh$ and $\cosh$ are $e^{\pi|a|}/2$
   within $e^{-1413} < 2^{-2000}$, evaluated by `Power::cold_product` at the

@@ -98,8 +98,8 @@ is strictly positive.
 ### Negative half-line on $(-64, -1)$
 
 For $1 \le n \le 35$ and $x \in (-64, -1)$, the kernel invokes
-`ZetaDeriv::neg_fast` (`zeta_deriv_neg.md`), falling back to
-`ZetaDeriv::complete` whenever the oscillatory projection cancels past its
+`NegFast` (`zeta_deriv_neg.md`), falling back to
+`CompleteZetaDeriv` whenever the oscillatory projection cancels past its
 separation guard.
 
 ## Final error summary

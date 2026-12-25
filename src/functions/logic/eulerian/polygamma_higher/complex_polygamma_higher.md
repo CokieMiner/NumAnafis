@@ -3,7 +3,7 @@
 Errors are in ulps of the exact value per component (`multiplier.md` notation,
 $u = 2^{-53}$, $u_{32} = 2^{-24}$), for both multipliers; subnormal bounds are
 in ulps of the subnormal grid. Off the real axis both components of
-$\psi^{(n)}(z)$ cancel on phase curves, so the bounds are mixed (`BOUNDS.md`).
+$\psi^{(n)}(z)$ cancel on phase curves, so the bounds are mixed (`docs/BOUNDS.md`).
 For $z = x + iy$ ($y > 0$), $s = n + 1 \ge 4$, $R_{n} = 9 + \tfrac{11}{32}s$,
 and $M = \max\bigl(0, \lceil\sqrt{\max(0, R_{n}^2 - y^2)} - x\rceil\bigr)$:
 
@@ -82,7 +82,7 @@ $|g| \ge 2^{-24}$), evaluation divides into three strips:
 - **Central strip ($-1/2 < x < 1/2$, `shifted_fast`):** Evaluates
   $\psi^{(n)}(1 + z)$ via `positive_fast` and adds
   $(-1)^{n + 1}n!\thinspace z^{-s}$.
-- **Left half-plane ($x \le -1/2$, `reflection_fast`):** Combines
+- **Left half-plane ($x \le -1/2$, `ReflectionFastComplex`):** Combines
   $(-1)^{n}\overline{\psi^{(n)}(1 - x + iy)}$ with $T_{n}(g + iy)$:
   - For $y \ge 2.5 + 0.08 n$ (`q_term_fast`), evaluates the 3-term Fourier
     expansion $(2\pi)^{s}i^{s}(q + 2^{n}q^2 + 3^{n}q^3)$

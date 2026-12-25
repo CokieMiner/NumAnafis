@@ -141,16 +141,6 @@ macro_rules! real_only_binary {
     )* };
 }
 
-/// The complex value unless both of its components are NaN, then the real NaN.
-#[inline]
-fn promote(real: Real, complex: Complex) -> Number {
-    if complex.re.is_nan() && complex.im.is_nan() {
-        real.into()
-    } else {
-        complex.into()
-    }
-}
-
 impl Numeric for Number {
     #[inline]
     fn from_number(value: &Number) -> Option<Self> {
@@ -270,5 +260,15 @@ impl Numeric for Number {
                 order.with_complex(|mu| Numeric::assoc_legendre(value, nu, mu).into())
             })
         })
+    }
+}
+
+/// The complex value unless both of its components are NaN, then the real NaN.
+#[inline]
+fn promote(real: Real, complex: Complex) -> Number {
+    if complex.re.is_nan() && complex.im.is_nan() {
+        real.into()
+    } else {
+        complex.into()
     }
 }

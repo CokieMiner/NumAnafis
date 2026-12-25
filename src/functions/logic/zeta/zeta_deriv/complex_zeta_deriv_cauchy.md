@@ -7,7 +7,7 @@ binary64 and binary32 Cauchy stages.
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ComplexZetaDeriv::cauchy` | $-270 < x < 23.5 + 0.7n$, $0 < y \le 2^{28}$, $1 \le n \le 600$ | $\le 0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$ when all four gates pass; `(NaN, NaN)` otherwise |
+| `CauchyCold` | $-270 < x < 23.5 + 0.7n$, $0 < y \le 2^{28}$, $1 \le n \le 600$ | $\le 0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$ when all four gates pass; `(NaN, NaN)` otherwise |
 | `ComplexZetaDeriv::saddle_radius_and_nodes` | finite $x$, $y > 0$, $1 \le n \le 600$ | radius $R$ with $\vert R - \vert z - 1\vert\vert \ge 0.75$, node count $M$, and pole-subtraction flag $d_{1} \le 2R$ |
 | `ComplexZetaDeriv::cauchy_gates_pass` | precision-tier `CauchyGate` and node-magnitude `CauchyGateState` | returns `true` only when saddle, pole, node-remainder, and alias gates all hold with $4$-bit margin |
 
@@ -136,19 +136,19 @@ of $2^{-90}$. Failure of any gate returns `(NaN, NaN)` (cold) or `None` (fast).
 ## Double-word node accuracy
 
 Every root of unity $e^{2\pi i k/M}$ and rotation $e^{-2\pi i (kn \bmod M)/M}$
-is computed from double-word `Dekker::double_divide(2k, M, 1/M)` via
+is computed from double-word `M::double_divide(2k, M, 1/M)` via
 `ComplexZetaDeriv::unit_half_turn_wide` ($< 2^{-104}$), and each node
-$(w_{x}, w_{y})$ is passed in full double words to `zeta_minus_one_wide`:
+$(w_{x}, w_{y})$ is passed in full double words to `ZetaMinusOneWide`:
 
 | Sub-domain of $w = w_{x} + iw_{y}$ ($w_{y} \ge 0$) | Method | Certified accuracy |
 |---|---|---|
 | $w_{x} \ge 24$ | Direct Dirichlet ($K \in \lbrace 4, 8, 16, 26 \rbrace$, `unit_phase_wide`) | $< 2^{-88}\vert\tilde\zeta(w)\vert$ |
 | $1/2 \le w_{x} < 24$, $w_{y} \le 256$ | Double-word Euler–Maclaurin (DLMF 25.2.9, 5 tiers up to $N = 160, M = 24$) | $< 2^{-84}$ (`complex_zeta_deriv.py`) |
 | $14 \le w_{x} < 24$, $w_{y} > 256$ | Direct `FixedPower` Dirichlet ($K \in \lbrace 45, 104, 190 \rbrace$) | $< 2^{-88}\vert\tilde\zeta(w)\vert$ |
-| $1/2 \le w_{x} < 14$, $w_{y} > 256$ | `ComplexZetaDeriv::value_minus_one_wide` (`complex_zeta_deriv_rs.md`) | $< 2^{-90}\vert\tilde\zeta(w)\vert$ |
+| $1/2 \le w_{x} < 14$, $w_{y} > 256$ | `ValueMinusOneWide` (`complex_zeta_deriv_rs.md`) | $< 2^{-90}\vert\tilde\zeta(w)\vert$ |
 | $w_{x} < 1/2$ | Reflection $\tilde\zeta(w) = \chi(w)\overline{1 + \tilde\zeta(1 - \bar w)} - 1$ (DLMF 25.4.2) | $< 2^{-84}\vert\zeta(w)\vert$ plus $\chi$-phase term bounded in $\delta_{\text{node}}$ |
 
-In `chi_wide_any`, $w_{y} \ge 24$ delegates to `ComplexZetaDeriv::h_minus`
+In `chi_wide_any`, $w_{y} \ge 24$ delegates to `HMinus`
 ($e^{-\pi w_{y}} < 2^{-108.7}$). For $w_{y} < 24$, $1 - w$ is shifted upward
 by $0 \le s \le 12$ so $\operatorname{Re} u \ge 12.5$, using
 `ComplexZetaDeriv::gamma_correction_dw`, `complex_ln_dw_wide`, `exp_wide`,

@@ -107,11 +107,9 @@ impl Faddeeva {
         let (norm, norm_low) = M::sum_of_squares(x, y);
         let inverse = 1.0 / norm;
         let p = x * inverse;
-        let (p_prod, p_err) = M::two_product(p, norm);
-        let p_low = M::mul_add(-p, norm_low, (x - p_prod) - p_err) * inverse;
+        let p_low = M::mul_add(-p, norm_low, M::exact_mul_add(-p, norm, x)) * inverse;
         let q = y * inverse;
-        let (q_prod, q_err) = M::two_product(q, norm);
-        let q_low = M::mul_add(-q, norm_low, (y - q_prod) - q_err) * inverse;
+        let q_low = M::mul_add(-q, norm_low, M::exact_mul_add(-q, norm, y)) * inverse;
         let (first, first_error) = M::two_product(p, p);
         let (second, second_error) = M::two_product(q, q);
         let inverse_square = [

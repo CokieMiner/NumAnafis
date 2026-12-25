@@ -33,7 +33,7 @@ impl RealArithmetic {
         Some(result)
     }
 
-    /// Adds or subtracts one product, fusing native arithmetic before rounding.
+    /// Forms `a * b + addend`, fusing native arithmetic before rounding.
     /// Integer arithmetic wraps; unrepresentable rational intermediates select
     /// native FMA from the original operands instead of a partial result.
     #[expect(
@@ -41,30 +41,20 @@ impl RealArithmetic {
         reason = "Release consumer IR retains three enum temporaries unless this short tier dispatch is inlined; mixed rational arithmetic has a separate kernel"
     )]
     #[inline(always)]
-    pub fn mul_add(a: &Real, b: &Real, addend: &Real, negative: bool) -> Real {
+    pub fn mul_add(a: &Real, b: &Real, addend: &Real) -> Real {
         if let (Real::Float(lhs), Real::Float(rhs), Real::Float(constant)) = (a, b, addend) {
-            let signed = if negative { -*lhs } else { *lhs };
-            return Real::from_float(Numeric::mul_add(&signed, rhs, constant));
+            return Real::from_float(Numeric::mul_add(lhs, rhs, constant));
         }
         if let (Real::Int(lhs), Real::Int(rhs), Real::Int(constant)) = (a, b, addend) {
             let product = IntMath::mul(lhs, rhs);
-            return Real::from_int(if negative {
-                IntMath::sub(constant, &product)
-            } else {
-                IntMath::add(&product, constant)
-            });
+            return Real::from_int(IntMath::add(&product, constant));
         }
-        Self::mixed_mul_add(a, b, addend, negative)
+        Self::mixed_mul_add(a, b, addend)
     }
 
-    /// Forms `a*b +/- c*d + addend`, using two nested native FMAs.
-    /// Exact tiers preserve product, product-combination, then addition order.
-    /// Rational capacity failure projects the five original operands to floats.
-    #[expect(
-        clippy::inline_always,
-        reason = "The component dispatch must expose homogeneous primitive operands to LLVM; mixed rational arithmetic has a separate kernel"
-    )]
-    #[inline(always)]
+    /// Forms `a*b +/- c*d + addend` for exact factors and an optional float addend.
+    /// Exact tiers preserve product, product-combination, then addition order;
+    /// rational capacity failure or a float addend projects the original operands.
     pub fn product_sum<const SUBTRACT: bool>(
         a: &Real,
         b: &Real,
@@ -72,18 +62,6 @@ impl RealArithmetic {
         d: &Real,
         addend: &Real,
     ) -> Real {
-        if let (
-            Real::Float(lhs),
-            Real::Float(rhs),
-            Real::Float(third),
-            Real::Float(fourth),
-            Real::Float(constant),
-        ) = (a, b, c, d, addend)
-        {
-            let signed = if SUBTRACT { -*third } else { *third };
-            let tail = Numeric::mul_add(&signed, fourth, constant);
-            return Real::from_float(Numeric::mul_add(lhs, rhs, &tail));
-        }
         if let (
             Real::Int(lhs),
             Real::Int(rhs),
@@ -101,42 +79,6 @@ impl RealArithmetic {
             };
             return Real::from_int(IntMath::add(&product, constant));
         }
-        Self::mixed_product_sum::<SUBTRACT>(a, b, c, d, addend)
-    }
-
-    /// Computes mixed-tier signed accumulation, including exact capacity recovery.
-    /// This kernel keeps rational work outside the homogeneous native dispatch.
-    fn mixed_mul_add(a: &Real, b: &Real, addend: &Real, negative: bool) -> Real {
-        if !a.is_float() && !b.is_float() && !addend.is_float() {
-            let exact = Self::exact_binary::<true, false>(a, b).and_then(|product| {
-                if negative {
-                    Self::exact_binary::<false, true>(addend, &product)
-                } else {
-                    Self::exact_binary::<false, false>(&product, addend)
-                }
-            });
-            if let Some(result) = exact {
-                return result;
-            }
-        }
-        let first = a.float_value();
-        let signed = if negative { -first } else { first };
-        Real::from_float(Numeric::mul_add(
-            &signed,
-            &b.float_value(),
-            &addend.float_value(),
-        ))
-    }
-
-    /// Computes a mixed-tier Cartesian component, recovering from rational capacity loss.
-    /// Accepted exact intermediates retain their existing operation order.
-    fn mixed_product_sum<const SUBTRACT: bool>(
-        a: &Real,
-        b: &Real,
-        c: &Real,
-        d: &Real,
-        addend: &Real,
-    ) -> Real {
         if ![a, b, c, d, addend].iter().any(|value| value.is_float()) {
             let exact = Self::exact_binary::<true, false>(a, b).and_then(|first| {
                 let second = Self::exact_binary::<true, false>(c, d)?;
@@ -151,6 +93,23 @@ impl RealArithmetic {
         let signed = if SUBTRACT { -third } else { third };
         let tail = Numeric::mul_add(&signed, &d.float_value(), &addend.float_value());
         Real::from_float(Numeric::mul_add(&a.float_value(), &b.float_value(), &tail))
+    }
+
+    /// Computes mixed-tier accumulation, including exact capacity recovery.
+    /// This kernel keeps rational work outside the homogeneous native dispatch.
+    fn mixed_mul_add(a: &Real, b: &Real, addend: &Real) -> Real {
+        if !a.is_float() && !b.is_float() && !addend.is_float() {
+            let exact = Self::exact_binary::<true, false>(a, b)
+                .and_then(|product| Self::exact_binary::<false, false>(&product, addend));
+            if let Some(result) = exact {
+                return result;
+            }
+        }
+        Real::from_float(Numeric::mul_add(
+            &a.float_value(),
+            &b.float_value(),
+            &addend.float_value(),
+        ))
     }
 
     /// Exact product (`PRODUCT`), difference (`SUBTRACT`), or sum, with

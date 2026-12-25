@@ -25,12 +25,11 @@ pub use binary::{BINARY_BASE, Binary, NATURAL_BASE, SHIFT};
 pub use complex_fused::ComplexFused;
 pub use dispatch::Kernel;
 pub use fused::Fused;
-#[cfg(all(
-    feature = "std",
-    any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(not(all(hw_fma, any(feature = "std", not(test)))))]
+pub use multiplier::Dekker;
+#[cfg(any(hw_fma_runtime, all(hw_fma, any(feature = "std", not(test)))))]
 pub use multiplier::Fma;
-pub use multiplier::{Dekker, Multiplier};
+pub use multiplier::Multiplier;
 pub use product::ComplexProduct;
 pub use quad::Quad;
 pub use quotient::ComplexQuotient;

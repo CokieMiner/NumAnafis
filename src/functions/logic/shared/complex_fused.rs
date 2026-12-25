@@ -12,7 +12,7 @@
 
 use crate::types::Complex;
 
-use super::{Binary, ComplexProduct, Dekker, Kernel, Multiplier, Scaled};
+use super::{Binary, ComplexProduct, Kernel, Multiplier, Scaled};
 
 /// $2^{1000}$: upper bound on $|re| + |im|$ for the fast path (keeps
 /// $|re| \cdot 2^{16}$ and $|im| \cdot 2^{16}$ finite and propagates NaN).
@@ -180,7 +180,7 @@ impl Kernel for Binary64Fused {
         if (abs_re + abs_im) <= HI_OUT && abs_re * scale > floor_re && abs_im * scale > floor_im {
             Complex { re, im }
         } else {
-            fallback_binary64(value, multiplier, addend)
+            FallbackBinary64::evaluate_cold(value, multiplier, addend)
         }
     }
 }
@@ -188,53 +188,71 @@ impl Kernel for Binary64Fused {
 /// Cold handler for binary64 `mul_add`: exact zeros, Level-2 cancellation
 /// refinement (down to $2^{-66}$ of the larger product), exact `Scaled::sum`
 /// rounding, and nonfinite recovery.
-#[cold]
-#[inline(never)]
-fn fallback_binary64(
-    value: Complex<f64>,
-    multiplier: Complex<f64>,
-    addend: Complex<f64>,
-) -> Complex<f64> {
-    let Complex { re: a, im: b } = value;
-    let Complex { re: c, im: d } = multiplier;
-    if ![a, b, c, d].iter().all(|component| component.is_finite()) {
-        return ComplexProduct::product(value, multiplier) + addend;
-    }
-    let [first, second, third, fourth, fifth, sixth] = [a, b, c, d, addend.re, addend.im]
-        .map(|component| component.to_bits() & 0x7fff_ffff_ffff_ffff);
-    let largest = first
-        .max(second)
-        .max(third.max(fourth))
-        .max(fifth.max(sixth));
-    let smallest = first
-        .wrapping_sub(1)
-        .min(second.wrapping_sub(1))
-        .min(third.wrapping_sub(1).min(fourth.wrapping_sub(1)))
-        .min(fifth.wrapping_sub(1).min(sixth.wrapping_sub(1)));
-    let moderate = largest <= 0x58f0_0000_0000_0000 && smallest >= 0x26ef_ffff_ffff_ffff;
-    Complex {
-        re: if !addend.re.is_finite() {
-            addend.re
-        } else if moderate {
-            refine_or_exact(a, c, -b, d, addend.re)
-        } else {
-            exact_component(a, c, -b, d, addend.re)
-        },
-        im: if !addend.im.is_finite() {
-            addend.im
-        } else if moderate {
-            refine_or_exact(a, d, b, c, addend.im)
-        } else {
-            exact_component(a, d, b, c, addend.im)
-        },
+#[derive(Clone, Copy, Debug)]
+struct FallbackBinary64;
+
+impl Kernel for FallbackBinary64 {
+    type First = Complex<f64>;
+    type Second = Complex<f64>;
+    type Third = Complex<f64>;
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(
+        value: Complex<f64>,
+        multiplier: Complex<f64>,
+        addend: Complex<f64>,
+    ) -> Complex<f64> {
+        let Complex { re: a, im: b } = value;
+        let Complex { re: c, im: d } = multiplier;
+        if ![a, b, c, d].iter().all(|component| component.is_finite()) {
+            return ComplexProduct::product(value, multiplier) + addend;
+        }
+        let [first, second, third, fourth, fifth, sixth] = [a, b, c, d, addend.re, addend.im]
+            .map(|component| component.to_bits() & 0x7fff_ffff_ffff_ffff);
+        let largest = first
+            .max(second)
+            .max(third.max(fourth))
+            .max(fifth.max(sixth));
+        let smallest = first
+            .wrapping_sub(1)
+            .min(second.wrapping_sub(1))
+            .min(third.wrapping_sub(1).min(fourth.wrapping_sub(1)))
+            .min(fifth.wrapping_sub(1).min(sixth.wrapping_sub(1)));
+        let moderate = largest <= 0x58f0_0000_0000_0000 && smallest >= 0x26ef_ffff_ffff_ffff;
+        Complex {
+            re: if !addend.re.is_finite() {
+                addend.re
+            } else if moderate {
+                refine_or_exact::<M>(a, c, -b, d, addend.re)
+            } else {
+                exact_component(a, c, -b, d, addend.re)
+            },
+            im: if !addend.im.is_finite() {
+                addend.im
+            } else if moderate {
+                refine_or_exact::<M>(a, d, b, c, addend.im)
+            } else {
+                exact_component(a, d, b, c, addend.im)
+            },
+        }
     }
 }
 
 /// Level-1, Level-2, and exact `Scaled` fallback for one moderate component
 /// $ab + cd + e$ (including exact zero factors or addends).
-fn refine_or_exact(a: f64, b: f64, c: f64, d: f64, addend: f64) -> f64 {
-    let (first, first_error) = Dekker::two_product(a, b);
-    let (second, second_error) = Dekker::two_product(c, d);
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn refine_or_exact<M: Multiplier>(a: f64, b: f64, c: f64, d: f64, addend: f64) -> f64 {
+    let (first, first_error) = M::two_product(a, b);
+    let (second, second_error) = M::two_product(c, d);
     let (sum, sum_error) = first.two_sum(second);
     let (high, high_error) = sum.two_sum(addend);
     let result = high + ((high_error + sum_error) + (first_error + second_error));

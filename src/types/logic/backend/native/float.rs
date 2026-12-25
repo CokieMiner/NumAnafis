@@ -253,8 +253,8 @@ impl FloatMath {
         // n/d lies in (2^(bits(n)-bits(d)-1), 2^(bits(n)-bits(d)+1)), so the
         // quotient scaled by 2^shift lies in [2^BITS, 2^(BITS+2)). The scaled
         // dividend has at most (BITS + 1) + 64 <= 118 bits.
-        let shift = BITS.cast_signed() + 1 + divisor.bit_width().cast_signed()
-            - magnitude.bit_width().cast_signed();
+        let shift = BITS.cast_signed() + 1 + magnitude.leading_zeros().cast_signed()
+            - divisor.leading_zeros().cast_signed();
         let (dividend, scaled_divisor) = if shift >= 0 {
             (
                 u128::from(magnitude) << shift.cast_unsigned(),

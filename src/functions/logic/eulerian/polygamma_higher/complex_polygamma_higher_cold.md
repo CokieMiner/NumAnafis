@@ -13,13 +13,13 @@ and error sums (`complex_polygamma_higher.md`).
 
 | Component | Scope | Accuracy |
 |---|---|---|
-| `rhp_high` | $x \ge 1/2$, $321 \le n \le 2^{63} - 1$ | $\le 0.5$ ULP $+ 2^{-4}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
+| `RhpHigh` | $x \ge 1/2$, $321 \le n \le 2^{63} - 1$ | $\le 0.5$ ULP $+ 2^{-4}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
 | `pole_line_high`, `half_line_high` | $g = 0$ or $\vert g\vert = 1/2$, $x \le 0$, $0 < y \le \tfrac{1}{2}\sqrt{s}$, $n \ge 321$ | $\le 0.5$ ULP $+ 2^{-4}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
-| `complex_complete` | $y > 0$, all finite $x$, $3 \le n \le 2^{63} - 1$, outside the wedge | $\le 0.5$ ULP $+ 2^{-3}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
-| `complex_complete`, near the positive real axis | $x \ge 1/2$, $n \ge 321$, $y \le 2^{-59}x/(n + 1)$ (rounded cutoff) | Both coordinates: $\le 0.5 + 2^{-3}$ ULP in binary64 and $\le 0.5 + 2^{-28}$ ULP in binary32, including subnormals |
+| `CompleteComplexHigherPolygamma` | $y > 0$, all finite $x$, $3 \le n \le 2^{63} - 1$, outside the wedge | $\le 0.5$ ULP $+ 2^{-3}$ ULP($S_{n}$); subnormal $\le 0.75$ ULP $+ 2^{-4}$ ULP($S_{n}$) |
+| `CompleteComplexHigherPolygamma`, near the positive real axis | $x \ge 1/2$, $n \ge 321$, $y \le 2^{-59}x/(n + 1)$ (rounded cutoff) | Both coordinates: $\le 0.5 + 2^{-3}$ ULP in binary64 and $\le 0.5 + 2^{-28}$ ULP in binary32, including subnormals |
 | `lhp_high`, near a nonpositive integer or negative half-integer | $n \ge 321$, $0 < y \le 2^{-60}/(n + 1)$ (rounded cutoff) | The same bounds for the reflected coordinate; exact signed overflow for the pole coordinate |
 | `lhp_high`, near the negative real axis off integers and half-integers | $n \ge 321$, $x < 1/2$, $0 < \vert g\vert < 1/2$, $0 < y < 1$, $(n + 1)2^{24}y \le \vert g\vert$ | Exact signed overflow on both coordinates |
-| `half_line_fourier` | $x = 1/2$, $y \ge n/8 + 9$ for $n \ge 3$ or $y \ge 9$ for $n = 1, 2$, real coordinate for odd $n$ and imaginary for even $n$ | At most $0.5 + 2^{-5}$ ULP in binary64 (also subnormal), $0.5 + 2^{-28}$ ULP in binary32 |
+| `HalfLineFourier` | $x = 1/2$, $y \ge n/8 + 9$ for $n \ge 3$ or $y \ge 9$ for $n = 1, 2$, real coordinate for odd $n$ and imaginary for even $n$ | At most $0.5 + 2^{-5}$ ULP in binary64 (also subnormal), $0.5 + 2^{-28}$ ULP in binary32 |
 
 ## Right-half-plane high-order evaluation ($x \ge 1/2$, $y > 0$, $n \ge 321$)
 
@@ -29,33 +29,36 @@ $1$ and $-st$ respectively within relative error $2^{-113}$. In the
 binomial series consecutive absolute terms have ratio at most $(s+1)t$,
 and the first omitted terms have degree two and three respectively. The
 leading contribution to each coordinate has the same sign for every $k$,
-so the summed relative errors obey the same bound. Thus `complex_complete`
-uses $\psi^{(n)}(x)$ for the real coordinate and $y\psi^{(n+1)}(x)$ for the
-imaginary coordinate. `scaled_positive_complete` applies $y$ before rounding
-or overflow (`polygamma_higher_cold.md`). The Taylor correction costs less
-than $2^{-60}$ ULP in addition to the binary64 real-kernel bound; narrowing
-contributes less than $2^{-28}$ binary32 ULP before the final rounding.
+so the summed relative errors obey the same bound. Thus
+`CompleteComplexHigherPolygamma` uses $\psi^{(n)}(x)$ for the real coordinate
+and $y\psi^{(n+1)}(x)$ for the imaginary coordinate. `scaled_positive_complete`
+applies $y$ before rounding or overflow (`polygamma_higher_cold.md`). The
+Taylor correction costs less than $2^{-60}$ ULP in addition to the binary64
+real-kernel bound; narrowing contributes less than $2^{-28}$ binary32 ULP
+before the final rounding.
 
 1. **Asymptotic region ($|z| \ge R_{n} = 9 + \tfrac{11}{32}s$):**
-    `ComplexHigherPolygamma::complex_em::<32>` (`complex_polygamma_higher_wide.md`) and
-   `fixed_complex_scale` (`FixedPower::exponential_wide`, `complex_power_fixed.md`)
+   `ComplexEm::<32>` (`complex_polygamma_higher_wide.md`) and
+   `FixedComplexScale` (`FixedPower::exponential_wide`, `complex_power_fixed.md`)
    evaluate $(-1)^{n + 1}\Gamma(n)z^{-n}E_{32}(n, z)$ in 1216-bit fixed point
    (including `near_quarter_wide` when one component is finite while the other
    overflows).
 2. **Bridged region ($321 \le n < 16384$, $|z| < R_{n}$):**
-   `ComplexHigherPolygamma::bridged_complex_unit` supplies $> 85$ bits of the unit factor $U$
-   in `[Wide; 2]` to `fixed_complex_scale` for $(-1)^{n + 1}\Gamma(s)z^{-s}U$.
+   `BridgedComplexUnit` supplies $> 85$ bits of the unit factor $U$
+   in `[Wide; 2]` to `FixedComplexScale` for $(-1)^{n + 1}\Gamma(s)z^{-s}U$.
 3. **High-order direct Hurwitz window ($n \ge 16384$, $|z| \le \tfrac{1}{2}\sqrt{s}$):**
    Since $x \ge 1/2$ implies $|z + k|^2 \ge |z|^2 + k + k^2$,
    $\sum_{k \ge 1}|z/(z + k)|^{s} < 0.0186$ ($|U| > 0.981$) and the $k \ge 6$
    tail is below $2^{-120}$ (`complex_polygamma_higher.py`), evaluated by at
-   most 5 `FixedPower::exponential_wide` ratios (0 when $64|z|^2 < s$, where
-   $\sum_{k \ge 1}|z/(z + k)|^{s} < 2^{-91}$). On the remaining wedge
-    $\tfrac{1}{2}\sqrt{s} < |z| < R_{n}$, $S_{n}(z) \ge 16384!\thinspace R_{16384}^{-16385} > 2^{1130} \gg \Omega$
-     and `rhp_high` returns `None`. For a direct right-half-plane input,
-     `complex_complete` resolves the near-real strip, and `complex_wedge_overflow` resolves components that
-     pass the Hurwitz sign tests (`complex_polygamma_overflow.md`). The upper
-     half-line Fourier formula also applies inside the wedge.
+   most 5 `FixedPower::exponential_wide` ratios in `DirectHurwitzUnit` (0 when
+   $64|z|^2 < s$, where $\sum_{k \ge 1}|z/(z + k)|^{s} < 2^{-91}$). On the
+   remaining wedge $\tfrac{1}{2}\sqrt{s} < |z| < R_{n}$,
+   $S_{n}(z) \ge 16384!\thinspace R_{16384}^{-16385} > 2^{1130} \gg \Omega$
+   and `RhpHigh` returns `None`. For a direct right-half-plane input,
+   `CompleteComplexHigherPolygamma` resolves the near-real strip, and
+   `ComplexWedgeOverflow` resolves components that pass the Hurwitz sign tests
+   (`complex_polygamma_overflow.md`). The upper half-line Fourier formula also
+   applies inside the wedge.
 
 In the bridged and direct regions, when $x = y$ and $n$ is odd, the first
 Hurwitz term has phase $-s\pi/4$, a multiple of $\pi/2$. The component where
@@ -77,7 +80,7 @@ leading term fit the existing mixed allowance for $z$.
 On $x = 1/2$ in the upper Fourier region $y \ge n/8 + 9$ ($y \ge 9$ for
 $n = 1, 2$), the reflection coordinate ($2\operatorname{Re}\psi^{(n)}$ for odd
 $n$, $2i\operatorname{Im}\psi^{(n)}$ for even $n$) is evaluated independently
-by `half_line_fourier` (`complex_polygamma_fourier.md`).
+by `HalfLineFourier` (`complex_polygamma_fourier.md`).
 
 ## Reflection, exact pole lines, and common-exponent scaling ($x < 1/2$, $y > 0$, $n \ge 321$)
 
@@ -121,10 +124,10 @@ so both coordinates overflow with the sign of the nearest pole.
 
 ### Upper and bridged Fourier windows
 
-For $y \ge \tfrac{1}{8}n + 9$ (`fourier_lhp_high`) and for $321 \le n < 16384$
-with $\tfrac{1}{2}\sqrt{s} < y < \tfrac{1}{8}n + 9$ (`bridged_fourier_lhp`),
+For $y \ge \tfrac{1}{8}n + 9$ (`FourierLhpHigh`) and for $321 \le n < 16384$
+with $\tfrac{1}{2}\sqrt{s} < y < \tfrac{1}{8}n + 9$ (`BridgedFourierLhp`),
 evaluation dispatches to `complex_polygamma_fourier.md`, combining
-$(-1)^{n}\overline{\psi^{(n)}(1 - x + iy)}$ with `q_term_fixed` or
+$(-1)^{n}\overline{\psi^{(n)}(1 - x + iy)}$ with `QTermFixed` or
 `q_window_wide` (`complex_polygamma_higher_wide.md`). Below
 $y \le \tfrac{1}{2}\sqrt{s}$, evaluation stays on the Hurwitz split where
 $|T_{n}(g + iy)| \ge 0.089\thinspace n!|g + iy|^{-s}$; bases $(x, y)$ pass at
@@ -142,7 +145,7 @@ $$
 \operatorname{Re}\psi^{(n)}(z) = \operatorname{Re}\psi^{(n)}(1 - x + iy) \quad (\text{even } n).
 $$
 
-This component is evaluated directly by a single unshifted `rhp_high` call,
+This component is evaluated directly by a single unshifted `RhpHigh` call,
 preserving full relative precision down to $y = 2^{-1074}$ even when the
 orthogonal pole-scaled component overflows or requires negative exponent shifts.
 At $y \le 2^{-60}/s$, the pole-free coordinate instead uses the near-real

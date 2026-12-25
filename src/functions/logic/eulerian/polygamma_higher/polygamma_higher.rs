@@ -16,7 +16,7 @@
 //! once. The proof is in `polygamma_higher.md`, certified by
 //! `polygamma_higher.py`.
 
-use super::{Binary, Kernel, Multiplier, SHIFT, Tables};
+use super::{Binary, CompleteHigherPolygamma, Kernel, Multiplier, SHIFT, Tables};
 
 /// Fast-path order and domain bounds (`polygamma_higher.py`).
 const FAST_ORDER: u64 = 35;
@@ -50,7 +50,7 @@ impl Kernel for Binary32HigherPolygamma {
         {
             return val;
         }
-        Binary64HigherPolygamma::run::<M>(wide, order, ()) as f32
+        Binary64HigherPolygamma::evaluate(wide, order, ()) as f32
     }
 }
 
@@ -83,7 +83,7 @@ impl Kernel for Binary64HigherPolygamma {
                 }
             }
         }
-        HigherPolygamma::complete(x, order)
+        CompleteHigherPolygamma::evaluate_cold(x, order, ())
     }
 }
 

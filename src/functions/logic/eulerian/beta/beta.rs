@@ -18,7 +18,10 @@
 //! binary64 value once elsewhere. The proofs are in `beta.md`, and `beta.py`
 //! certifies the constants and the error sums.
 
-use super::{Binary, Gamma, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Reduction, Tables};
+use super::{
+    Binary, CompleteBeta, FastReflectedBeta, Gamma, Kernel, Multiplier, NATURAL_LOGARITHM, Power,
+    Reduction, Tables,
+};
 
 /// 8: from it Stirling's series.
 const STIRLING: f64 = 8.0;
@@ -88,7 +91,7 @@ impl Kernel for Binary32Beta {
         {
             return value;
         }
-        Binary64Beta::run::<M>(f64::from(a), f64::from(b), ()) as f32
+        Binary64Beta::evaluate(f64::from(a), f64::from(b), ()) as f32
     }
 }
 
@@ -113,10 +116,15 @@ impl Kernel for Binary64Beta {
             let (high, low) = Beta::positive::<M>((p, 0.0), (q, 0.0));
             let (sum, tail) = high.two_sum(low);
             Power::exponential_wide::<M>(sum, tail)
-        } else if p > -HALVES && p <= -TINY && q.abs() >= TINY && q < HALVES {
-            Beta::fast_reflected::<M>(p, q)
+        } else if p > -HALVES
+            && p <= -TINY
+            && q.abs() >= TINY
+            && q < HALVES
+            && let Some(value) = FastReflectedBeta::evaluate_outlined(p, q, ())
+        {
+            value
         } else {
-            Beta::complete(a, b)
+            CompleteBeta::evaluate_cold(a, b, ())
         }
     }
 }
@@ -172,8 +180,11 @@ impl Beta {
         (v, v_low): (f64, f64),
         (w, w_low): (f64, f64),
     ) -> (f64, f64) {
-        let (first, first_low) =
-            Self::weighted::<M>((v, v_low), Self::growth::<M>((u, u_low), (v, v_low)));
+        let (half_v, half_v_err) = v.fast_two_sum(-0.5);
+        let (first, first_low) = M::double_product(
+            (half_v, half_v_err + v_low),
+            Self::growth::<M>((u, u_low), (v, v_low)),
+        );
         let (logarithm, logarithm_low) =
             Reduction::new::<M, NATURAL_LOGARITHM>(w.to_bits()).extended_sum::<M>(w_low);
         let reduced = logarithm - 1.0;
@@ -204,10 +215,16 @@ impl Beta {
         (v, v_low): (f64, f64),
         (w, w_low): (f64, f64),
     ) -> (f64, f64) {
-        let (first, first_low) =
-            Self::weighted::<M>((u, u_low), Self::growth::<M>((v, v_low), (u, u_low)));
-        let (second, second_low) =
-            Self::weighted::<M>((v, v_low), Self::growth::<M>((u, u_low), (v, v_low)));
+        let (u_half, u_half_err) = u.fast_two_sum(-0.5);
+        let (first, first_low) = M::double_product(
+            (u_half, u_half_err + u_low),
+            Self::growth::<M>((v, v_low), (u, u_low)),
+        );
+        let (v_half, v_half_err) = v.fast_two_sum(-0.5);
+        let (second, second_low) = M::double_product(
+            (v_half, v_half_err + v_low),
+            Self::growth::<M>((u, u_low), (v, v_low)),
+        );
         let (logarithm, logarithm_low) =
             Reduction::new::<M, NATURAL_LOGARITHM>(w.to_bits()).extended_sum::<M>(w_low);
         let (head, head_error) = first.two_sum(second);
@@ -229,21 +246,6 @@ impl Beta {
             high,
             ((-negative - high) + positive) + (positive_low - negative_low),
         )
-    }
-
-    /// $(x - 1/2)g$ for $x \ge 8$ and the double word $g$, with $x - 1/2$ by
-    /// `Fast2Sum`.
-    #[expect(
-        clippy::inline_always,
-        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-    )]
-    #[inline(always)]
-    fn weighted<M: Multiplier>(
-        (x, x_low): (f64, f64),
-        (growth, growth_low): (f64, f64),
-    ) -> (f64, f64) {
-        let (half, half_err) = x.fast_two_sum(-0.5);
-        M::double_product((half, half_err + x_low), (growth, growth_low))
     }
 
     /// $\ln(1 + n/d)$ for positive double words: the quotient of the high

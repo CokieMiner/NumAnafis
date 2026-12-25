@@ -64,14 +64,14 @@ impl_complex_operators!(f64);
 
 /// Bind every function to its native complex kernel.
 macro_rules! impl_numeric_complex {
-    ($float:ty) => {
+    ($float:ty, $projection:ident) => {
         impl Numeric for Complex<$float> {
             #[inline]
             fn from_number(value: &Number) -> Option<Self> {
                 let (re, im) = value.components();
                 Some(Self {
-                    re: <$float as Numeric>::from_number(&re.clone().into())?,
-                    im: <$float as Numeric>::from_number(&im.clone().into())?,
+                    re: re.$projection(),
+                    im: im.$projection(),
                 })
             }
 
@@ -123,6 +123,16 @@ macro_rules! impl_numeric_complex {
             #[inline]
             fn clamp(&self, min: &Self, max: &Self) -> Self {
                 Numeric::min(&Numeric::max(self, min), max)
+            }
+
+            #[inline]
+            fn sin_cos(&self) -> (Self, Self) {
+                ComplexCircular::sin_cos(*self)
+            }
+
+            #[inline]
+            fn sinh_cosh(&self) -> (Self, Self) {
+                ComplexHyperbolic::sinh_cosh(*self)
             }
 
             impl_numeric_complex!(@unary
@@ -214,5 +224,5 @@ macro_rules! impl_numeric_complex {
     };
 }
 
-impl_numeric_complex!(f32);
-impl_numeric_complex!(f64);
+impl_numeric_complex!(f32, to_f32);
+impl_numeric_complex!(f64, to_f64);

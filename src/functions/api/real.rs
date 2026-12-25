@@ -6,10 +6,10 @@
 use crate::{traits::Numeric, types::Number};
 
 use super::{
-    Arcsine, Arctangent, AreaSine, AreaTangent, BetaFunction, Circular, CubeRoot, DawsonIntegral,
-    EllipticIntegral, ErrorFunction, Exponential, Exponentiation, Fused, GammaFunction,
-    HermiteFunction, Hyperbolic, Hypotenuse, LambertFunction, LegendreFunction, Logarithm,
-    PolygammaFunction, Root, Rounding, ZetaDerivFunction, ZetaFunction,
+    Arcsine, Arctangent, AreaSine, AreaTangent, BesselFunction, BetaFunction, Circular, CubeRoot,
+    DawsonIntegral, EllipticIntegral, ErrorFunction, Exponential, Exponentiation, Fused,
+    GammaFunction, HermiteFunction, Hyperbolic, Hypotenuse, LambertFunction, LegendreFunction,
+    Logarithm, PolygammaFunction, Root, Rounding, ZetaDerivFunction, ZetaFunction,
 };
 
 /// Bind every function to its native real kernel.
@@ -18,7 +18,8 @@ macro_rules! impl_numeric_real {
         impl Numeric for $float {
             #[inline]
             fn from_number(value: &Number) -> Option<Self> {
-                value.is_real().then(|| value.$projection())
+                let (re, im) = value.components();
+                im.is_zero().then(|| re.$projection())
             }
 
             #[inline]
@@ -76,9 +77,13 @@ macro_rules! impl_numeric_real {
 
             #[inline]
             fn max(&self, other: &Self) -> Self {
-                if self.is_nan() || other.is_nan() {
+                if *self > *other {
+                    *self
+                } else if *other > *self {
+                    *other
+                } else if self.is_nan() || other.is_nan() {
                     <$float>::NAN
-                } else if self.total_cmp(other).is_lt() {
+                } else if self.is_sign_negative() {
                     *other
                 } else {
                     *self
@@ -87,12 +92,16 @@ macro_rules! impl_numeric_real {
 
             #[inline]
             fn min(&self, other: &Self) -> Self {
-                if self.is_nan() || other.is_nan() {
-                    <$float>::NAN
-                } else if self.total_cmp(other).is_gt() {
-                    *other
-                } else {
+                if *self < *other {
                     *self
+                } else if *other < *self {
+                    *other
+                } else if self.is_nan() || other.is_nan() {
+                    <$float>::NAN
+                } else if self.is_sign_negative() {
+                    *self
+                } else {
+                    *other
                 }
             }
 
@@ -147,6 +156,7 @@ macro_rules! impl_numeric_real {
                 GammaFunction: gamma lgamma;
                 PolygammaFunction: digamma trigamma tetragamma;
                 ZetaFunction: zeta;
+                EllipticIntegral: elliptic_k elliptic_e;
             );
 
             /// $w(x) = e^{-x^2} + \frac{2i}{\sqrt\pi}D(x)$ is real only at 0.
@@ -165,13 +175,10 @@ macro_rules! impl_numeric_real {
                 ZetaDerivFunction: zeta_deriv;
                 LambertFunction: lambert_w;
                 HermiteFunction: hermite;
+                BesselFunction: bessel_j bessel_y bessel_i bessel_k;
             );
             impl_numeric_real!(@pair Circular: sin_cos; Hyperbolic: sinh_cosh;);
-            impl_numeric_real!(@unary EllipticIntegral: elliptic_k elliptic_e;);
             impl_numeric_real!(@ternary LegendreFunction: assoc_legendre;);
-            impl_numeric_real!(@nan <$float>::NAN;
-                binary: bessel_j bessel_y bessel_i bessel_k;
-            );
         }
     };
     (@unary $($family:ident: $($name:ident)+;)+) => { $($(
@@ -198,9 +205,6 @@ macro_rules! impl_numeric_real {
             $family::$name(*self, *first, *second)
         }
     )+ };
-    (@nan $nan:expr; binary: $($b:ident)+;) => {
-        $( #[inline] fn $b(&self, _other: &Self) -> Self { $nan } )+
-    };
 }
 
 impl_numeric_real!(f32, to_f32);

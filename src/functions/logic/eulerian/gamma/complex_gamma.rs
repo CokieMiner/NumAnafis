@@ -15,10 +15,9 @@
 use crate::types::Complex;
 
 use super::{
-    Angle, Beta, Binary, ComplexGamma, ComplexLogarithm, ComplexQuotient, DIGAMMA, Dekker,
-    FixedPower, GAMMA, Gamma, GammaFunction, Kernel, LOGARITHM, Multiplier, NATURAL_BASE,
-    NATURAL_LOGARITHM, Polygamma, PolygammaFunction, Power, Reduction, Rounding, SHIFT, Scaled,
-    Tables,
+    Angle, Beta, Binary, ComplexGamma, ComplexLogarithm, ComplexQuotient, DIGAMMA, FixedPower,
+    GAMMA, Gamma, GammaFunction, Kernel, LOGARITHM, Multiplier, NATURAL_BASE, NATURAL_LOGARITHM,
+    Polygamma, PolygammaFunction, Power, Reduction, Rounding, SHIFT, Scaled, Tables,
 };
 
 /// The sign bit.
@@ -129,11 +128,153 @@ impl<const FUNCTION: u8> Kernel for Binary64ComplexGamma<FUNCTION> {
     fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
         let sign = z.im.to_bits() & SIGN;
         let (x, y) = (z.re, z.im.abs());
-        let Complex { re, im } =
-            fast::<M, FUNCTION>(x, y).unwrap_or_else(|| complete::<FUNCTION>(x, y));
+        let Complex { re, im } = fast::<M, FUNCTION>(x, y)
+            .unwrap_or_else(|| CompleteComplexGamma::<FUNCTION>::evaluate_cold(x, y, ()));
         Complex {
             re,
             im: f64::from_bits(im.to_bits() ^ sign),
+        }
+    }
+}
+
+/// Cold binary64 complex $\Gamma$ or $\ln\Gamma$ for $y \ge +0$, dispatched
+/// out of line via `Kernel::evaluate_cold`.
+#[derive(Clone, Copy, Debug)]
+struct CompleteComplexGamma<const FUNCTION: u8>;
+
+impl<const FUNCTION: u8> Kernel for CompleteComplexGamma<FUNCTION> {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, y: f64, (): ()) -> Complex<f64> {
+        if x.is_nan() || y.is_nan() {
+            return Complex {
+                re: f64::NAN,
+                im: f64::NAN,
+            };
+        }
+        if y == 0.0 {
+            return axis::<M, FUNCTION>(x);
+        }
+        if x.is_infinite() || y.is_infinite() {
+            return infinite::<FUNCTION>(x, y);
+        }
+        let magnitude = x.abs();
+        if magnitude < SMALL && y < SMALL {
+            let z = Complex { re: x, im: y };
+            return if FUNCTION == GAMMA {
+                let Complex { re, im } = ComplexQuotient::reciprocal(z);
+                Complex {
+                    re: re + PolygammaFunction::digamma(1.0),
+                    im,
+                }
+            } else {
+                let Complex { re, im } = ComplexLogarithm::ln(z);
+                Complex { re: -re, im: -im }
+            };
+        }
+        if y < TINY {
+            return slight::<M, FUNCTION>(x, y);
+        }
+        let along = if magnitude < TINY { 0.0 } else { x };
+        if FUNCTION == LOGARITHM {
+            if along > -HALVES && along < LARGE && y < LARGE {
+                let ([real, imaginary], _) =
+                    ComplexGamma::exponent::<M, LOGARITHM, true, false>((along, 0.0), (y, 0.0))
+                        .unwrap_or_default();
+                Complex {
+                    re: real.0 + real.1,
+                    im: imaginary.0 + imaginary.1,
+                }
+            } else {
+                huge::<M>(along, y)
+            }
+        } else if along > -LIMIT && along < LIMIT && y < LIMIT {
+            let ([real, imaginary], parity) =
+                ComplexGamma::exponent::<M, GAMMA, true, false>((along, 0.0), (y, 0.0))
+                    .unwrap_or_default();
+            let (a, a_low) = real.0.two_sum(real.1);
+            let (b, b_low) = imaginary.0.two_sum(imaginary.1);
+            let pairs = Angle::radians_sum::<M>(b, b_low).sine_cosine::<M>();
+            let [sine, cosine] = Power::cold_product::<M, NATURAL_BASE>(a, a_low, pairs, [0, 0]);
+            let [(sine_high, _), (cosine_high, _)] = pairs;
+            Complex {
+                re: f64::from_bits(
+                    if cosine_high == 0.0 { 0.0 } else { cosine }.to_bits() ^ parity,
+                ),
+                im: f64::from_bits(if sine_high == 0.0 { 0.0 } else { sine }.to_bits() ^ parity),
+            }
+        } else if y * (PolygammaFunction::digamma(along).abs() + 1.0)
+            < f64::from_bits(0x3c30_0000_0000_0000)
+        {
+            slight::<M, GAMMA>(along, y)
+        } else {
+            FixedComplexGamma::evaluate_cold(along, y, ())
+        }
+    }
+}
+
+/// $\Gamma$ for $y \ge 2^{-400}$ beyond magnitude 64, outlined as a cold
+/// `Kernel` to keep its 3 KB `FixedPower` buffer off `CompleteComplexGamma`.
+#[derive(Clone, Copy, Debug)]
+struct FixedComplexGamma;
+
+impl Kernel for FixedComplexGamma {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, y: f64, (): ()) -> Complex<f64> {
+        let [constant, constant_low] = Tables::LOG_ROOT_TWO_PI;
+        if x >= -y || y >= 12.0 {
+            let [(mu, mu_low), (nu, nu_low)] = ComplexGamma::correction::<M>(x, 0.0, y);
+            return FixedPower::exponential::<M>(
+                &[((x, 0.0), (y, 0.0), 0, &[(x, y), (-0.5, 0.0)])],
+                &[
+                    (-x, -y, 0),
+                    (constant, 0.0, 0),
+                    (constant_low, 0.0, 0),
+                    (mu, nu, 0),
+                    (mu_low, nu_low, 0),
+                ],
+            );
+        }
+        let shifted = Rounding::round(x);
+        let ([(sine, sine_low), (angle, angle_low)], sine_parity) =
+            ComplexGamma::sine::<M, false>((x - shifted, 0.0), (y, 0.0));
+        let parity = Beta::parity(shifted) ^ sine_parity;
+        let [(mu, mu_low), (nu, nu_low)] = ComplexGamma::correction::<M>(-x, 0.0, y);
+        let [log_pi, log_pi_low] = Tables::LOG_PI;
+        let Complex { re, im } = FixedPower::exponential::<M>(
+            &[((-x, 0.0), (y, 0.0), 0, &[(x, -y), (-0.5, 0.0)])],
+            &[
+                (-x, y, 0),
+                (-constant, 0.0, 0),
+                (-constant_low, 0.0, 0),
+                (-mu, -nu, 0),
+                (-mu_low, -nu_low, 0),
+                (log_pi, 0.0, 0),
+                (log_pi_low, 0.0, 0),
+                (-sine, angle, 0),
+                (-sine_low, angle_low, 0),
+            ],
+        );
+        Complex {
+            re: f64::from_bits(re.to_bits() ^ parity),
+            im: f64::from_bits((-im).to_bits() ^ parity),
         }
     }
 }
@@ -248,12 +389,16 @@ impl ComplexGamma {
     }
 
     /// $2^s((w + h)\ln w - w + \ln\sqrt{2\pi})$ for $w = a + iy$,
-    /// $y \ge 2^{-400}$, and $h = \pm 1/2$, as double words and $s$, with
-    /// `Dekker`: $s = -64$ from $\max(|a|, y) \ge 2^{960}$ on and $0$ below.
-    #[cold]
-    pub fn asymptotic(a: f64, y: f64, h: f64) -> ([(f64, f64); 2], i64) {
+    /// $y \ge 2^{-400}$, and $h = \pm 1/2$, as double words and $s$:
+    /// $s = -64$ from $\max(|a|, y) \ge 2^{960}$ on and $0$ below.
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    pub fn asymptotic<M: Multiplier>(a: f64, y: f64, h: f64) -> ([(f64, f64); 2], i64) {
         let [(radius, radius_low), (angle, angle_low)] =
-            Self::asymptotic_logarithm::<false>((a, 0.0), (y, 0.0));
+            Self::asymptotic_logarithm::<M, false>((a, 0.0), (y, 0.0));
         let shrink = if a.abs().max(y) >= f64::from_bits(0x7bf0_0000_0000_0000) {
             -64
         } else {
@@ -261,25 +406,25 @@ impl ComplexGamma {
         };
         let (along, across) = (a.scale(shrink), y.scale(shrink));
         let (half, half_error) = along.two_sum(h.scale(shrink));
-        let (first, first_error) = Dekker::two_product(half, radius);
-        let (second, second_error) = Dekker::two_product(across, angle);
+        let (first, first_error) = M::two_product(half, radius);
+        let (second, second_error) = M::two_product(across, angle);
         let (re, re_error) = first.two_sum(-second);
-        let (third, third_error) = Dekker::two_product(half, angle);
-        let (fourth, fourth_error) = Dekker::two_product(across, radius);
+        let (third, third_error) = M::two_product(half, angle);
+        let (fourth, fourth_error) = M::two_product(across, radius);
         let (im, im_error) = third.two_sum(fourth);
         let [constant, constant_low] = Tables::LOG_ROOT_TWO_PI;
         let (shift, shift_error) = constant.scale(shrink).two_sum(-along);
         let (real, real_error) = re.two_sum(shift);
         let (imaginary, imaginary_error) = im.two_sum(-across);
-        let re_tail = Dekker::mul_add(
+        let re_tail = M::mul_add(
             half,
             radius_low,
-            Dekker::mul_add(half_error, radius, -across * angle_low),
+            M::mul_add(half_error, radius, -across * angle_low),
         ) + (shift_error + constant_low.scale(shrink));
-        let im_tail = Dekker::mul_add(
+        let im_tail = M::mul_add(
             half,
             angle_low,
-            Dekker::mul_add(half_error, angle, across * radius_low),
+            M::mul_add(half_error, angle, across * radius_low),
         );
         (
             [
@@ -297,79 +442,15 @@ impl ComplexGamma {
     }
 }
 
-/// Every operand the fast path leaves, for $y \ge +0$, with `Dekker`.
-#[cold]
-#[inline(never)]
-fn complete<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
-    if x.is_nan() || y.is_nan() {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NAN,
-        };
-    }
-    if y == 0.0 {
-        return axis::<FUNCTION>(x);
-    }
-    if x.is_infinite() || y.is_infinite() {
-        return infinite::<FUNCTION>(x, y);
-    }
-    let magnitude = x.abs();
-    if magnitude < SMALL && y < SMALL {
-        let z = Complex { re: x, im: y };
-        return if FUNCTION == GAMMA {
-            let Complex { re, im } = ComplexQuotient::reciprocal(z);
-            Complex {
-                re: re + PolygammaFunction::digamma(1.0),
-                im,
-            }
-        } else {
-            let Complex { re, im } = ComplexLogarithm::ln(z);
-            Complex { re: -re, im: -im }
-        };
-    }
-    if y < TINY {
-        return slight::<FUNCTION>(x, y);
-    }
-    let along = if magnitude < TINY { 0.0 } else { x };
-    if FUNCTION == LOGARITHM {
-        if along > -HALVES && along < LARGE && y < LARGE {
-            let ([real, imaginary], _) =
-                ComplexGamma::exponent::<Dekker, LOGARITHM, true, false>((along, 0.0), (y, 0.0))
-                    .unwrap_or_default();
-            Complex {
-                re: real.0 + real.1,
-                im: imaginary.0 + imaginary.1,
-            }
-        } else {
-            huge(along, y)
-        }
-    } else if along > -LIMIT && along < LIMIT && y < LIMIT {
-        let ([real, imaginary], parity) =
-            ComplexGamma::exponent::<Dekker, GAMMA, true, false>((along, 0.0), (y, 0.0))
-                .unwrap_or_default();
-        let (a, a_low) = real.0.two_sum(real.1);
-        let (b, b_low) = imaginary.0.two_sum(imaginary.1);
-        let pairs = Angle::radians_sum::<Dekker>(b, b_low).sine_cosine::<Dekker>();
-        let [sine, cosine] = Power::cold_product::<NATURAL_BASE>(a, a_low, pairs, [0, 0]);
-        let [(sine_high, _), (cosine_high, _)] = pairs;
-        Complex {
-            re: f64::from_bits(if cosine_high == 0.0 { 0.0 } else { cosine }.to_bits() ^ parity),
-            im: f64::from_bits(if sine_high == 0.0 { 0.0 } else { sine }.to_bits() ^ parity),
-        }
-    } else if y * (PolygammaFunction::digamma(along).abs() + 1.0)
-        < f64::from_bits(0x3c30_0000_0000_0000)
-    {
-        slight::<GAMMA>(along, y)
-    } else {
-        fixed(along, y)
-    }
-}
-
 /// The real axis, $y = +0$: the real kernels, with $\pi\lfloor x\rfloor$ as
 /// the imaginary part of $\ln\Gamma$ for $x < 0$ ($-\infty$ at $x = -\infty$)
 /// and NaN for $\Gamma$ at the poles.
-#[cold]
-fn axis<const FUNCTION: u8>(x: f64) -> Complex<f64> {
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn axis<M: Multiplier, const FUNCTION: u8>(x: f64) -> Complex<f64> {
     if FUNCTION == GAMMA {
         let re = GammaFunction::gamma(x);
         return Complex {
@@ -381,7 +462,7 @@ fn axis<const FUNCTION: u8>(x: f64) -> Complex<f64> {
         x
     } else if x < 0.0 {
         let whole = Rounding::floor(x).scale(-64);
-        let (product, low) = Dekker::scale_double(whole, Tables::PI.into());
+        let (product, low) = M::scale_double(whole, Tables::PI.into());
         (product + low).scale(64)
     } else {
         0.0
@@ -413,21 +494,23 @@ const fn infinite<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
 }
 
 /// $0 < y < 2^{-400}$ and $|x| \ge 2^{-300}$: $\ln\Gamma(x + iy) = \ln\Gamma(x) + iy\psi(x) + O(y^2\psi'(x))$
-/// off the poles, and Laurent
-/// expansions at the poles $-n$.
-#[cold]
-fn slight<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
+/// off the poles, and Laurent expansions at the poles $-n$.
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn slight<M: Multiplier, const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
     let [pi, pi_low] = Tables::PI;
     if x < 0.0 && Rounding::fract(x) == 0.0 {
         let (next, next_low) = 1.0_f64.two_sum(-x);
         let (factorial, factorial_low) = if next < f64::from_bits(0x7830_0000_0000_0000) {
-            Gamma::lgamma::<Dekker, true>(next, next_low)
+            Gamma::lgamma::<M, true>(next, next_low)
         } else {
             (GammaFunction::lgamma(next), 0.0)
         };
         let (logarithm, logarithm_low) =
-            Reduction::new::<Dekker, NATURAL_LOGARITHM>(Reduction::word(y))
-                .extended::<Dekker>(-0.0);
+            Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(y)).extended::<M>(-0.0);
         let (sum, error) = factorial.two_sum(logarithm);
         let (total, total_low) = if sum.is_finite() {
             (-sum, -(error + (factorial_low + logarithm_low)))
@@ -437,7 +520,7 @@ fn slight<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
         let flip = Beta::parity(x);
         if FUNCTION == GAMMA {
             let (exp_high, exp_low) = total.two_sum(total_low);
-            let magnitude = Power::exponential_wide::<Dekker>(exp_high, exp_low);
+            let magnitude = Power::exponential_wide::<M>(exp_high, exp_low);
             let real = PolygammaFunction::digamma(next) / GammaFunction::gamma(next);
             return Complex {
                 re: f64::from_bits(real.to_bits() ^ flip),
@@ -445,7 +528,7 @@ fn slight<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
             };
         }
         let half = (-x).scale(-64).two_sum(0.5_f64.scale(-64));
-        let (product, low) = Dekker::double_product((pi, pi_low), half);
+        let (product, low) = M::double_product((pi, pi_low), half);
         return Complex {
             re: total + total_low,
             im: -(product + low).scale(64),
@@ -457,27 +540,31 @@ fn slight<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
             let slope = y.scale(128) * PolygammaFunction::digamma(x);
             Scaled::product(slope, value).scale(-128).round()
         } else {
-            slight_overflow(x, y)
+            slight_overflow::<M>(x, y)
         };
         return Complex { re: value, im };
     }
     let whole = if x < 0.0 { Rounding::floor(x) } else { 0.0 };
-    let (product, error) = Dekker::two_product(pi, whole);
+    let (product, error) = M::two_product(pi, whole);
     Complex {
         re: GammaFunction::lgamma(x),
         im: product
-            + Dekker::mul_add(
+            + M::mul_add(
                 pi_low,
                 whole,
-                Dekker::mul_add(y, PolygammaFunction::digamma(x), error),
+                M::mul_add(y, PolygammaFunction::digamma(x), error),
             ),
     }
 }
 
 /// $y\Gamma(x)\psi(x)$ when the real part overflows. Fold the binade of $y$
 /// into the exponent and multiply by the double-word slope before rounding.
-#[cold]
-fn slight_overflow(x: f64, y: f64) -> f64 {
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn slight_overflow<M: Multiplier>(x: f64, y: f64) -> f64 {
     if x >= SLIGHT_LIMIT {
         return f64::INFINITY;
     }
@@ -488,95 +575,51 @@ fn slight_overflow(x: f64, y: f64) -> f64 {
         reason = "The binade of a positive finite binary64 is in [-1074, 1023]"
     )]
     let count = binade as f64;
-    let shift = Dekker::scale_double(count, Tables::LN_2.into());
-    let logarithm = Gamma::lgamma::<Dekker, false>(x, 0.0);
+    let shift = M::scale_double(count, Tables::LN_2.into());
+    let logarithm = Gamma::lgamma::<M, false>(x, 0.0);
     let (sum, sum_low) = f64::double_sum(logarithm, shift);
     let (high, low) = sum.two_sum(sum_low);
     if high >= 710.0 {
         return f64::INFINITY;
     }
-    let (psi, psi_low) = Polygamma::asymptotic::<Dekker, DIGAMMA, false>(x, 0.0);
-    let slope = Dekker::scale_double(y.scale(-binade), psi.two_sum(psi_low));
-    let power = Power::reduce_sum::<Dekker>(high, low);
-    let [mantissa] = power.product::<Dekker, 1>([slope]);
+    let (psi, psi_low) = Polygamma::asymptotic::<M, DIGAMMA, false>(x, 0.0);
+    let slope = M::scale_double(y.scale(-binade), psi.two_sum(psi_low));
+    let power = Power::reduce_sum::<M>(high, low);
+    let [mantissa] = power.product::<M, 1>([slope]);
     mantissa.scale(power.exponent)
 }
 
 /// $\ln\Gamma$ for $y \ge 2^{-400}$ with $x \ge 2^{400}$, $y \ge 2^{400}$, or
 /// $x \le -2^{51}$.
-#[cold]
-fn huge(x: f64, y: f64) -> Complex<f64> {
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn huge<M: Multiplier>(x: f64, y: f64) -> Complex<f64> {
     if x >= -y || y >= 2.0 {
-        let ([real, imaginary], shrink) = ComplexGamma::asymptotic(x, y, -0.5);
+        let ([real, imaginary], shrink) = ComplexGamma::asymptotic::<M>(x, y, -0.5);
         return Complex {
             re: (real.0 + real.1).scale(-shrink),
             im: (imaginary.0 + imaginary.1).scale(-shrink),
         };
     }
     let nearest = Rounding::round(x);
-    let ([real, imaginary], shrink) = ComplexGamma::asymptotic(-x, y, 0.5);
+    let ([real, imaginary], shrink) = ComplexGamma::asymptotic::<M>(-x, y, 0.5);
     let unit = 1.0_f64.scale(shrink);
     let ([sine_real, sine_imaginary], sine_parity) =
-        ComplexGamma::sine::<Dekker, false>((x - nearest, 0.0), (y, 0.0));
+        ComplexGamma::sine::<M, false>((x - nearest, 0.0), (y, 0.0));
     let [log_pi, log_pi_low] = Tables::LOG_PI;
-    let count = Dekker::mul_add(nearest, unit, if sine_parity != 0 { -unit } else { 0.0 });
+    let count = M::mul_add(nearest, unit, if sine_parity != 0 { -unit } else { 0.0 });
     let (first, first_error) = (log_pi * unit).two_sum(-real.0);
     let (re, re_error) = first.two_sum(-sine_real.0 * unit);
     let (im, im_error) = imaginary.0.two_sum(-sine_imaginary.0 * unit);
-    let (product, product_low) = Dekker::scale_double(count, Tables::PI.into());
+    let (product, product_low) = M::scale_double(count, Tables::PI.into());
     let (sum, sum_error) = im.two_sum(product);
-    let re_tail = Dekker::mul_add(
-        -sine_real.1,
-        unit,
-        Dekker::mul_add(log_pi_low, unit, -real.1),
-    );
-    let im_tail = (im_error + Dekker::mul_add(-sine_imaginary.1, unit, imaginary.1)) + product_low;
+    let re_tail = M::mul_add(-sine_real.1, unit, M::mul_add(log_pi_low, unit, -real.1));
+    let im_tail = (im_error + M::mul_add(-sine_imaginary.1, unit, imaginary.1)) + product_low;
     Complex {
         re: (re + (re_error + (first_error + re_tail))).scale(-shrink),
         im: (sum + (sum_error + im_tail)).scale(-shrink),
-    }
-}
-
-/// $\Gamma$ for $y \ge 2^{-400}$ beyond the magnitude 64, by the exponential
-/// in fixed point of `complex_power_fixed.rs`.
-#[cold]
-fn fixed(x: f64, y: f64) -> Complex<f64> {
-    let [constant, constant_low] = Tables::LOG_ROOT_TWO_PI;
-    if x >= -y || y >= 12.0 {
-        let [(mu, mu_low), (nu, nu_low)] = ComplexGamma::correction::<Dekker>(x, 0.0, y);
-        return FixedPower::exponential(
-            &[((x, 0.0), (y, 0.0), 0, &[(x, y), (-0.5, 0.0)])],
-            &[
-                (-x, -y, 0),
-                (constant, 0.0, 0),
-                (constant_low, 0.0, 0),
-                (mu, nu, 0),
-                (mu_low, nu_low, 0),
-            ],
-        );
-    }
-    let shifted = Rounding::round(x);
-    let ([(sine, sine_low), (angle, angle_low)], sine_parity) =
-        ComplexGamma::sine::<Dekker, false>((x - shifted, 0.0), (y, 0.0));
-    let parity = Beta::parity(shifted) ^ sine_parity;
-    let [(mu, mu_low), (nu, nu_low)] = ComplexGamma::correction::<Dekker>(-x, 0.0, y);
-    let [log_pi, log_pi_low] = Tables::LOG_PI;
-    let Complex { re, im } = FixedPower::exponential(
-        &[((-x, 0.0), (y, 0.0), 0, &[(x, -y), (-0.5, 0.0)])],
-        &[
-            (-x, y, 0),
-            (-constant, 0.0, 0),
-            (-constant_low, 0.0, 0),
-            (-mu, -nu, 0),
-            (-mu_low, -nu_low, 0),
-            (log_pi, 0.0, 0),
-            (log_pi_low, 0.0, 0),
-            (-sine, angle, 0),
-            (-sine_low, angle_low, 0),
-        ],
-    );
-    Complex {
-        re: f64::from_bits(re.to_bits() ^ parity),
-        im: f64::from_bits((-im).to_bits() ^ parity),
     }
 }

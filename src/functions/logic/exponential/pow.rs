@@ -9,7 +9,7 @@
 //! `Power::exponential32`. The proofs are in `pow.md`, and `pow.py` certifies
 //! the polynomial of the double-word logarithm and the error sums.
 
-use super::{Dekker, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Reduction, Rounding};
+use super::{Kernel, Multiplier, NATURAL_LOGARITHM, Power, Reduction, Rounding};
 
 /// Powers of one native format.
 pub trait Exponentiation: Sized {
@@ -56,9 +56,12 @@ impl Kernel for Binary64Exponentiation {
             && (y.to_bits() & 0x7fff_ffff_ffff_ffff).wrapping_sub(0x3be0_0000_0000_0000)
                 < 0x43e0_0000_0000_0000 - 0x3be0_0000_0000_0000
         {
-            positive::<M>(word, y)
+            let (logarithm, logarithm_low) =
+                Reduction::new::<M, NATURAL_LOGARITHM>(word).extended::<M>(-0.0);
+            let (exponent, exponent_low) = M::scale_double(y, (logarithm, logarithm_low));
+            Power::exponential_wide::<M>(exponent, exponent_low)
         } else {
-            extreme(x, y)
+            ExtremePow::evaluate_cold(x, y, ())
         }
     }
 }
@@ -100,76 +103,78 @@ impl Kernel for Binary32Exponentiation {
                 0.0
             }
         } else {
-            extreme(f64::from(x), f64::from(y)) as f32
+            ExtremePow::evaluate_cold(f64::from(x), f64::from(y), ()) as f32
         }
     }
-}
-
-/// $x^y$ for the word of a positive $x$ accepted by `Reduction::new` and
-/// $2^{-65} \le |y| < 2^{63}$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn positive<M: Multiplier>(word: u64, y: f64) -> f64 {
-    let (logarithm, logarithm_low) =
-        Reduction::new::<M, NATURAL_LOGARITHM>(word).extended::<M>(-0.0);
-    let (exponent, exponent_low) = M::scale_double(y, (logarithm, logarithm_low));
-    Power::exponential_wide::<M>(exponent, exponent_low)
 }
 
 /// The special values of IEEE 754-2019 `pow`, negative and subnormal $x$,
 /// and $|y|$ outside $[2^{-65}, 2^{63})$.
-#[cold]
-#[inline(never)]
-fn extreme(x: f64, y: f64) -> f64 {
-    if y == 0.0 || x.to_bits() == 0x3ff0_0000_0000_0000 {
-        return 1.0;
-    }
-    if x.is_nan() || y.is_nan() {
-        return x + y;
-    }
-    let magnitude = x.abs();
-    if y.is_infinite() {
-        return if magnitude.to_bits() == 0x3ff0_0000_0000_0000 {
+#[derive(Clone, Copy, Debug)]
+struct ExtremePow;
+
+impl Kernel for ExtremePow {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, y: f64, (): ()) -> f64 {
+        if y == 0.0 || x.to_bits() == 0x3ff0_0000_0000_0000 {
+            return 1.0;
+        }
+        if x.is_nan() || y.is_nan() {
+            return x + y;
+        }
+        let magnitude = x.abs();
+        if y.is_infinite() {
+            return if magnitude.to_bits() == 0x3ff0_0000_0000_0000 {
+                1.0
+            } else if (magnitude < 1.0) == (y < 0.0) {
+                f64::INFINITY
+            } else {
+                0.0
+            };
+        }
+        // An integer y is odd when y/2 is not an integer; from 2^53 every y is even.
+        let integer = Rounding::fract(y) == 0.0;
+        let odd = integer && Rounding::fract(0.5 * y) != 0.0;
+        if magnitude == 0.0 || magnitude == f64::INFINITY {
+            let power = if (magnitude == 0.0) == (y < 0.0) {
+                f64::INFINITY
+            } else {
+                0.0
+            };
+            return if odd { power.copysign(x) } else { power };
+        }
+        if x < 0.0 {
+            if !integer {
+                return f64::NAN;
+            }
+            let power = Binary64Exponentiation::evaluate(magnitude, y, ());
+            return if odd { -power } else { power };
+        }
+        let size = y.abs();
+        if size < f64::from_bits(0x3be0_0000_0000_0000) {
+            // |y ln x| < 2^-55: the power rounds to 1.
             1.0
-        } else if (magnitude < 1.0) == (y < 0.0) {
-            f64::INFINITY
+        } else if size >= f64::from_bits(0x43e0_0000_0000_0000) {
+            // |y ln x| >= 2^10: the power overflows or rounds to zero.
+            if (x > 1.0) == (y > 0.0) {
+                f64::INFINITY
+            } else {
+                0.0
+            }
         } else {
-            0.0
-        };
-    }
-    // An integer y is odd when y/2 is not an integer; from 2^53 every y is even.
-    let integer = Rounding::fract(y) == 0.0;
-    let odd = integer && Rounding::fract(0.5 * y) != 0.0;
-    if magnitude == 0.0 || magnitude == f64::INFINITY {
-        let power = if (magnitude == 0.0) == (y < 0.0) {
-            f64::INFINITY
-        } else {
-            0.0
-        };
-        return if odd { power.copysign(x) } else { power };
-    }
-    if x < 0.0 {
-        if !integer {
-            return f64::NAN;
+            let (logarithm, logarithm_low) =
+                Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(x)).extended::<M>(-0.0);
+            let (exponent, exponent_low) = M::scale_double(y, (logarithm, logarithm_low));
+            Power::exponential_wide::<M>(exponent, exponent_low)
         }
-        let power = Binary64Exponentiation::evaluate(magnitude, y, ());
-        return if odd { -power } else { power };
-    }
-    let size = y.abs();
-    if size < f64::from_bits(0x3be0_0000_0000_0000) {
-        // |y ln x| < 2^-55: the power rounds to 1.
-        1.0
-    } else if size >= f64::from_bits(0x43e0_0000_0000_0000) {
-        // |y ln x| >= 2^10: the power overflows or rounds to zero.
-        if (x > 1.0) == (y > 0.0) {
-            f64::INFINITY
-        } else {
-            0.0
-        }
-    } else {
-        positive::<Dekker>(Reduction::word(x), y)
     }
 }

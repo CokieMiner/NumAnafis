@@ -3,7 +3,7 @@
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
 use super::{
-    Angle, Bearing, Beta, Binary, ComplexGamma, ComplexQuotient, Dekker, FixedPower, Gamma, Kernel,
+    Angle, Bearing, Beta, Binary, ComplexGamma, ComplexQuotient, FixedPower, Gamma, Kernel,
     Multiplier, NATURAL_LOGARITHM, Power, Quad, Reduction, Root, Rounding, SHIFT, Tables, Wide,
 };
 

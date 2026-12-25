@@ -230,7 +230,12 @@ fn special_values_follow_the_real_root_and_the_limits() {
         (2.0, 11.0, 2.0, 1.0),
         (2.0, -11.0, 2.0, -1.0),
         // Infinities.
-        (f64::NAN, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY),
+        (
+            f64::NAN,
+            f64::NEG_INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ),
         (-3.0, f64::INFINITY, f64::INFINITY, f64::INFINITY),
         (f64::INFINITY, -1.0, f64::INFINITY, -0.0),
         (f64::NEG_INFINITY, -1.0, f64::INFINITY, f64::NEG_INFINITY),

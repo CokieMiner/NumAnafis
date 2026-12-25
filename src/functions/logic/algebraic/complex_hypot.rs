@@ -17,9 +17,7 @@ use core::hint::select_unpredictable;
 
 use crate::types::Complex;
 
-use super::{
-    Accumulator, Binary, ComplexNorm, Dekker, Hypotenuse, Kernel, Multiplier, Root, SquareRoot,
-};
+use super::{Accumulator, Binary, ComplexNorm, Hypotenuse, Kernel, Multiplier, Root, SquareRoot};
 
 /// $2^{-190}$ and $2^{190}$ as words: the fast path takes components zero or
 /// between them.
@@ -58,6 +56,10 @@ impl ComplexHypotenuse for Complex<f32> {
 }
 
 /// Binary64 complex `hypot`, instantiated per `Multiplier`.
+///
+/// The fast path handles components zero or in $[2^{-190}, 2^{190}]$, off the
+/// real axis, where neither $X$ nor $Y$ cancels beyond $2^{-12}$; everything
+/// else dispatches to `CompleteComplexHypot`.
 #[derive(Clone, Copy, Debug)]
 struct Binary64ComplexHypot;
 
@@ -73,151 +75,58 @@ impl Kernel for Binary64ComplexHypot {
     )]
     #[inline(always)]
     fn run<M: Multiplier>(left: Complex<f64>, right: Complex<f64>, (): ()) -> Complex<f64> {
-        fast::<M>(left, right).unwrap_or_else(|| complete(left, right))
-    }
-}
-
-/// The root for components zero or in $[2^{-190}, 2^{190}]$, off the real
-/// axis, or `None` where $X$ or $Y$ must be formed exactly.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn fast<M: Multiplier>(left: Complex<f64>, right: Complex<f64>) -> Option<Complex<f64>> {
-    let [a, b, c, d] = [left.re, left.im, right.re, right.im];
-    let ab = a.to_bits() & 0x7fff_ffff_ffff_ffff;
-    let bb = b.to_bits() & 0x7fff_ffff_ffff_ffff;
-    let cb = c.to_bits() & 0x7fff_ffff_ffff_ffff;
-    let db = d.to_bits() & 0x7fff_ffff_ffff_ffff;
-    let largest = ab.max(bb).max(cb.max(db));
-    let smallest = ab
-        .wrapping_sub(1)
-        .min(bb.wrapping_sub(1))
-        .min(cb.wrapping_sub(1).min(db.wrapping_sub(1)));
-    if largest > LEAST + SPAN || smallest < LEAST - 1 || (bb | db) == 0 {
-        return None;
-    }
-    // Y/2 = ab + cd: the rounded products' sum, its TwoSum error, and the
-    // products' errors.
-    let (first, first_error) = M::two_product(a, b);
-    let (second, second_error) = M::two_product(c, d);
-    let (imaginary, imaginary_error) = first.two_sum(second);
-    let imaginary_rest = imaginary_error + (first_error + second_error);
-    // X = (a^2 + c^2) - (b^2 + d^2) from the two double-word sums of squares.
-    let (positive, positive_low) = M::sum_of_squares(a, c);
-    let (negative, negative_low) = M::sum_of_squares(b, d);
-    let (real, real_error) = positive.two_sum(-negative);
-    let real_rest = real_error + (positive_low - negative_low);
-    let terms = CANCELLATION * (positive + negative);
-    let accepted = (imaginary.abs() >= CANCELLATION * (first.abs() + second.abs()))
-        & ((real.abs() >= terms) | (imaginary.abs() >= terms));
-    if !accepted
-        && !(imaginary_error == 0.0
-            && first_error == 0.0
-            && second_error == 0.0
-            && (real.abs() >= terms || imaginary.abs() >= terms))
-    {
-        return None;
-    }
-    // Fast2Sum for Y (|imaginary| dominates its rest, or the rest is zero, so
-    // `half_low` is already within 0.5 ulp <= u of `half` for `SquareRoot::parts`),
-    // TwoSum for X, which may be small against Y.
-    let (half, half_low) = imaginary.fast_two_sum(imaginary_rest);
-    let (real_high, real_low) = real.two_sum(real_rest);
-    let (doubled, doubled_low) = (half + half, half_low + half_low);
-    let modulus = (
-        doubled.abs(),
-        select_unpredictable(doubled < 0.0, -doubled_low, doubled_low),
-    );
-    let along = (
-        real_high.abs(),
-        select_unpredictable(real_high < 0.0, -real_low, real_low),
-    );
-    let ([large, small, _], _) = SquareRoot::parts::<M, true>(along, modulus, modulus);
-    Some(SquareRoot::orient(
-        real_high,
-        imaginary,
-        large.0 + large.1,
-        small.0 + small.1,
-    ))
-}
-
-/// Every operand `fast` leaves, with `Dekker`: the real axis, infinite and NaN
-/// components, and otherwise $X$ and $Y$ formed exactly and scaled by
-/// $4^{-h}$ so that the larger lies in $[1, 4)$.
-#[cold]
-#[inline(never)]
-fn complete(left: Complex<f64>, right: Complex<f64>) -> Complex<f64> {
-    let [a, b, c, d] = [left.re, left.im, right.re, right.im];
-    if b == 0.0 && d == 0.0 {
-        return Complex {
-            re: Hypotenuse::hypot(a, c),
-            im: Dekker::mul_add(0.0_f64.copysign(c), d, 0.0_f64.copysign(a) * b),
-        };
-    }
-    if !(a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite()) {
-        return ComplexNorm::sqrt(left * left + right * right);
-    }
-    let mut real = Accumulator::new();
-    real.add(a, a, 0);
-    real.add(-b, b, 0);
-    real.add(c, c, 0);
-    real.add(-d, d, 0);
-    let mut imaginary = Accumulator::new();
-    imaginary.add(a, b, 1);
-    imaginary.add(c, d, 1);
-    // The IEEE sum RN(ab) + RN(cd) of an exact zero Y: +0 unless both
-    // products are -0 (and +0 when they overflow to opposite infinities).
-    let (first, second) = (a * b, c * d);
-    let zero = if first == 0.0 { first + second } else { 0.0 };
-    let Some(exponent) = real.exponent().max(imaginary.exponent()) else {
-        return Complex { re: 0.0, im: zero };
-    };
-    let half = exponent.div_euclid(2);
-    let (along, along_low) = real.pair(-2 * half);
-    let kept = if along.abs() < NEGLIGIBLE {
-        (0.0, 0.0)
-    } else if along < 0.0 {
-        (-along, -along_low)
-    } else {
-        (along, along_low)
-    };
-    // A part below 2^-450 of the larger moves |Q| and T by less than 2^-899
-    // of them and is dropped from the norm; Y still divides 2T, scaled to
-    // [1, 2) by its own exponent, which also gives its sign.
-    let magnitude = |high: f64, low: f64| {
-        if high < 0.0 {
-            (-high, -low)
-        } else {
-            (high, low)
+        let [a, b, c, d] = [left.re, left.im, right.re, right.im];
+        let ab = a.to_bits() & 0x7fff_ffff_ffff_ffff;
+        let bb = b.to_bits() & 0x7fff_ffff_ffff_ffff;
+        let cb = c.to_bits() & 0x7fff_ffff_ffff_ffff;
+        let db = d.to_bits() & 0x7fff_ffff_ffff_ffff;
+        let largest = ab.max(bb).max(cb.max(db));
+        let smallest = ab
+            .wrapping_sub(1)
+            .min(bb.wrapping_sub(1))
+            .min(cb.wrapping_sub(1).min(db.wrapping_sub(1)));
+        if largest > LEAST + SPAN || smallest < LEAST - 1 || (bb | db) == 0 {
+            return CompleteComplexHypot::evaluate_cold(left, right, ());
         }
-    };
-    let (norm, numerator, sign, shift) =
-        imaginary
-            .exponent()
-            .map_or(((0.0, 0.0), (0.0, 0.0), zero, half), |own| {
-                let (across, across_low) = imaginary.pair(-2 * half);
-                let (scaled, scaled_low) = imaginary.pair(-own);
-                if across.abs() < NEGLIGIBLE {
-                    (
-                        (0.0, 0.0),
-                        magnitude(scaled, scaled_low),
-                        scaled,
-                        own - half,
-                    )
-                } else {
-                    let modulus = magnitude(across, across_low);
-                    (modulus, modulus, across, half)
-                }
-            });
-    let ([large, small, _], _) = SquareRoot::parts::<Dekker, true>(kept, norm, numerator);
-    SquareRoot::orient(
-        along,
-        sign,
-        (large.0 + large.1).scale(half),
-        (small.0 + small.1).scale(shift),
-    )
+        // Y/2 = ab + cd: the rounded products' sum, its TwoSum error, and the
+        // products' errors.
+        let (first, first_error) = M::two_product(a, b);
+        let (second, second_error) = M::two_product(c, d);
+        let (imaginary, imaginary_error) = first.two_sum(second);
+        let imaginary_rest = imaginary_error + (first_error + second_error);
+        // X = (a^2 + c^2) - (b^2 + d^2) from the two double-word sums of squares.
+        let (positive, positive_low) = M::sum_of_squares(a, c);
+        let (negative, negative_low) = M::sum_of_squares(b, d);
+        let (real, real_error) = positive.two_sum(-negative);
+        let real_rest = real_error + (positive_low - negative_low);
+        let terms = CANCELLATION * (positive + negative);
+        let accepted = (imaginary.abs() >= CANCELLATION * (first.abs() + second.abs()))
+            & ((real.abs() >= terms) | (imaginary.abs() >= terms));
+        if !accepted
+            && !(imaginary_error == 0.0
+                && first_error == 0.0
+                && second_error == 0.0
+                && (real.abs() >= terms || imaginary.abs() >= terms))
+        {
+            return CompleteComplexHypot::evaluate_cold(left, right, ());
+        }
+        // Fast2Sum for Y (|imaginary| dominates its rest, or the rest is zero, so
+        // `half_low` is already within 0.5 ulp <= u of `half` for `SquareRoot::parts`),
+        // TwoSum for X, which may be small against Y.
+        let (half, half_low) = imaginary.fast_two_sum(imaginary_rest);
+        let (real_high, real_low) = real.two_sum(real_rest);
+        let (doubled, doubled_low) = (half + half, half_low + half_low);
+        let modulus = (
+            doubled.abs(),
+            select_unpredictable(doubled < 0.0, -doubled_low, doubled_low),
+        );
+        let along = (
+            real_high.abs(),
+            select_unpredictable(real_high < 0.0, -real_low, real_low),
+        );
+        let ([large, small, _], _) = SquareRoot::parts::<M, true>(along, modulus, modulus);
+        SquareRoot::orient(real_high, imaginary, large.0 + large.1, small.0 + small.1)
+    }
 }
 
 /// Binary32 complex `hypot` in binary64, instantiated per `Multiplier`.
@@ -272,6 +181,96 @@ impl Kernel for Binary32ComplexHypot {
     }
 }
 
+/// Every operand the fast path leaves: the real axis, infinite and NaN
+/// components, and otherwise $X$ and $Y$ formed exactly and scaled by $4^{-h}$
+/// so that the larger lies in $[1, 4)$.
+#[derive(Clone, Copy, Debug)]
+struct CompleteComplexHypot;
+
+impl Kernel for CompleteComplexHypot {
+    type First = Complex<f64>;
+    type Second = Complex<f64>;
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(left: Complex<f64>, right: Complex<f64>, (): ()) -> Complex<f64> {
+        let [a, b, c, d] = [left.re, left.im, right.re, right.im];
+        if b == 0.0 && d == 0.0 {
+            let first = 0.0_f64.copysign(c) * d;
+            let second = 0.0_f64.copysign(a) * b;
+            return Complex {
+                re: Hypotenuse::hypot(a, c),
+                im: first + second,
+            };
+        }
+        if !(a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite()) {
+            return ComplexNorm::sqrt(left * left + right * right);
+        }
+        let mut real = Accumulator::new();
+        real.add(a, a, 0);
+        real.add(-b, b, 0);
+        real.add(c, c, 0);
+        real.add(-d, d, 0);
+        let mut imaginary = Accumulator::new();
+        imaginary.add(a, b, 1);
+        imaginary.add(c, d, 1);
+        // The IEEE sum RN(ab) + RN(cd) of an exact zero Y: +0 unless both
+        // products are -0 (and +0 when they overflow to opposite infinities).
+        let (first, second) = (a * b, c * d);
+        let zero = if first == 0.0 { first + second } else { 0.0 };
+        let Some(exponent) = real.exponent().max(imaginary.exponent()) else {
+            return Complex { re: 0.0, im: zero };
+        };
+        let half = exponent.div_euclid(2);
+        let magnitude = |high: f64, low: f64| {
+            if high < 0.0 {
+                (-high, -low)
+            } else {
+                (high, low)
+            }
+        };
+        let (along, along_low) = real.pair(-2 * half);
+        let kept = if along.abs() < NEGLIGIBLE {
+            (0.0, 0.0)
+        } else {
+            magnitude(along, along_low)
+        };
+        // A part below 2^-450 of the larger moves |Q| and T by less than 2^-899
+        // of them and is dropped from the norm; Y still divides 2T, scaled to
+        // [1, 2) by its own exponent, which also gives its sign.
+        let (norm, numerator, sign, shift) =
+            imaginary
+                .exponent()
+                .map_or(((0.0, 0.0), (0.0, 0.0), zero, half), |own| {
+                    let (across, across_low) = imaginary.pair(-2 * half);
+                    let (scaled, scaled_low) = imaginary.pair(-own);
+                    if across.abs() < NEGLIGIBLE {
+                        (
+                            (0.0, 0.0),
+                            magnitude(scaled, scaled_low),
+                            scaled,
+                            own - half,
+                        )
+                    } else {
+                        let modulus = magnitude(across, across_low);
+                        (modulus, modulus, across, half)
+                    }
+                });
+        let ([large, small, _], _) = SquareRoot::parts::<M, true>(kept, norm, numerator);
+        SquareRoot::orient(
+            along,
+            sign,
+            (large.0 + large.1).scale(half),
+            (small.0 + small.1).scale(shift),
+        )
+    }
+}
+
 /// Binary32 operands the fast path leaves: the real axis (the binary32
 /// `hypot`), the branch points, and infinite or NaN components (the binary64
 /// kernel, narrowed).
@@ -284,13 +283,11 @@ impl Kernel for Binary32ComplexHypot {
 #[inline(never)]
 fn extreme_binary32(left: Complex<f32>, right: Complex<f32>) -> Complex<f32> {
     if left.im == 0.0 && right.im == 0.0 {
+        let first = 0.0_f32.copysign(right.re) * right.im;
+        let second = 0.0_f32.copysign(left.re) * left.im;
         return Complex {
             re: Hypotenuse::hypot(left.re, right.re),
-            im: Dekker::mul_add(
-                0.0_f32.copysign(right.re),
-                right.im,
-                0.0_f32.copysign(left.re) * left.im,
-            ),
+            im: first + second,
         };
     }
     let wide = Binary64ComplexHypot::evaluate(

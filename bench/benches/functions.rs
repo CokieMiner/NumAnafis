@@ -254,6 +254,10 @@ binary! {
     beta(Moderate, Moderate) [f32, f64, crate::C32, crate::C64];
     lambert_w(Positive, Zero) [f32, f64];
     hermite(Moderate, Order) [f32, f64];
+    bessel_j(Positive, SmallOrder) [f32, f64];
+    bessel_y(Positive, SmallOrder) [f32, f64];
+    bessel_i(Positive, SmallOrder) [f32, f64];
+    bessel_k(Positive, SmallOrder) [f32, f64];
 }
 
 ternary! {

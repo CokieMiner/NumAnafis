@@ -9,6 +9,7 @@ table and polynomial reconstruction, and `sine.py` certifies every bound below.
 |---|---|---|
 | `sin_pi`, `cos_pi` | $\le 0.5 + 2^{-7}$ ULP; subnormal results $\le 0.75 + 2^{-52}$ | $\le 0.5 + 2^{-21}$ ULP |
 | `Angle::sine_cosine_double` | relative error $\le 2^{-72}$ per normalized double-word component | — |
+| `Angle::sin_cos_pi_double` | component error $\le 2^{-72}$ (relative $< 2^{-100}$ for $\vert z\vert < 2^{-480}$) | — |
 
 ## Half turns (`sin_pi`, `cos_pi`)
 
@@ -29,8 +30,8 @@ sine.
   $0.5 + 2^{-21}$ ULP).
 - **Large domain ($2^{45} \le a < 2^{53}$):** $r = a - 2\lfloor a/2\rfloor$ is
   exact (a multiple of $2^{-7}$ in $[0, 2)$) with
-  $\sin(\pi a) = \sin(\pi r)$ and $\cos(\pi a) = \cos(\pi r)$, evaluated with
-  `Dekker`.
+  $\sin(\pi a) = \sin(\pi r)$ and $\cos(\pi a) = \cos(\pi r)$, evaluated in
+  `ExtremeHalfTurns` (`Fma` or `Dekker`, bounded by `Dekker`).
 - **Tiny domain ($a < 2^{-960}$):** $\cos(\pi a)$ rounds to 1. For the sine,
   $s = 2^{200}x$ is exact and normal, $\pi_h + \pi_l = 64(H + L)$ is exact,
   the product $s\pi_h$ is exact, and the low term rounds twice:
@@ -71,3 +72,20 @@ $t = (y^\ast)^2$ within $2\epsilon_r + 6u^2$ relative (`multiplier.md`).
   $S = 0$ and $C = 0$). Weighting by $W, D, V$ from `sine.md`, `sine.py`
   certifies that both returned double words have relative error below $2^{-72}$
   for both multipliers.
+
+## Double-word half-turn evaluation (`Angle::sin_cos_pi_double`)
+
+Given a finite normalized double word $z = z_{h} + z_{l}$, each word is
+reduced modulo $2$ exactly (`0` above $2^{53}$, `hi - 2*round(hi/2)` on
+$[1, 2^{53})$) and combined by `TwoSum` into $r_{h} + r_{l} \in [-1, 1]$ with
+$|r_{l}| \le u|r_{h}|$.
+
+- For $|r_{h}| < 2^{-480}$, $\cos(\pi r) = 1$ to $> 950$ bits and
+  $\sin(\pi r) = \pi r$ is scaled by $2^{\pm 200}$ around `double_product_norm`
+  so subnormal inputs remain exact without underflow.
+- Otherwise, `Angle::half_turns(r_h).sine_cosine_double` computes
+  $(\sin(\pi r_{h}), \cos(\pi r_{h}))$ within $2^{-72}$ relative per component,
+  and when $r_{l} \ne 0$ the linear angle-addition correction
+  $d = \pi r_{l}$ ($\vert d\vert \le \pi u$, omitted $O(d^{2}) < 2^{-102}$)
+  updates $(\sin(\pi r_{h}) + \cos(\pi r_{h}) d, \cos(\pi r_{h}) - \sin(\pi r_{h}) d)$
+  via `double_sum_norm` and `double_difference_norm`.

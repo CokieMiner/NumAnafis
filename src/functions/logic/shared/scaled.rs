@@ -6,7 +6,7 @@
 
 use core::mem::swap;
 
-use super::{Dekker, Multiplier, Wide};
+use super::{Multiplier, Wide};
 
 /// $\pm (M + \delta) 2^g$ with the integer `magnitude` $M$ on the grid
 /// $2^g$ (`exponent`), where $\delta = 0$ when `sticky` is clear and
@@ -37,10 +37,19 @@ impl Scaled {
     /// exact remainder, and the sum of the two words. The value before the
     /// rounding is within a relative $2^{-101}$ of the exact one when $p$ and
     /// $p/q$ are at least $2^{-969}$ (`scaled.md`).
-    pub fn quotient(numerator: f64, (denominator, denominator_low): (f64, f64), shift: i64) -> f64 {
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helper stays inside the caller's FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    pub fn quotient<M: Multiplier>(
+        numerator: f64,
+        (denominator, denominator_low): (f64, f64),
+        shift: i64,
+    ) -> f64 {
         let quotient = numerator / denominator;
-        let remainder = Dekker::exact_mul_add(-quotient, denominator, numerator);
-        let quotient_low = Dekker::mul_add(-quotient, denominator_low, remainder) / denominator;
+        let remainder = M::exact_mul_add(-quotient, denominator, numerator);
+        let quotient_low = M::mul_add(-quotient, denominator_low, remainder) / denominator;
         Self::float(quotient)
             .add(Self::float(quotient_low))
             .scale(shift)

@@ -175,7 +175,8 @@ the component with $S$. It is normal, and by the binade argument of
 
 ## Binary64 cold path
 
-The remaining operands run `Dekker`. The factors $\sin b$ and $\cos b$ come
+The remaining operands dispatch via `ExtremeComplexTangent` (`Fma` or `Dekker`,
+bounded by `Dekker`). The factors $\sin b$ and $\cos b$ come
 from the exponential's cold path (`exponential/complex.md`): for
 $|b| < 2^{-500}$, the pairs $(2^{500}b, 0)$ and $(1, 0)$, exact within a
 relative $2^{-1000}$, with the exponent of the sine lowered by 500.

@@ -17,7 +17,7 @@
 
 use core::hint::select_unpredictable;
 
-use super::{Binary, Dekker, Kernel, Multiplier, SHIFT, Tables};
+use super::{Binary, Kernel, Multiplier, SHIFT, Tables};
 
 /// Inverse tangent functions of one native format.
 pub trait Arctangent: Sized {
@@ -189,8 +189,78 @@ impl Kernel for Binary32Atan2 {
         {
             (Bearing::inside32::<M>(f64::from(y.abs()), f64::from(x)) as f32).copysign(y)
         } else {
-            let [high, low] = extreme_atan2(f64::from(y.abs()), f64::from(x));
+            let [high, low] = ExtremeAtan2::evaluate_cold(f64::from(y.abs()), f64::from(x), ());
             ((high + low) as f32).copysign(y)
+        }
+    }
+}
+
+/// NaN and $|x| \ge 2^{500}$, where $\arctan(1/x)$ is $1/x$ and
+/// $\arctan x$ is $\pm\pi/2$ to a relative $2^{-500}$.
+#[cold]
+#[inline(never)]
+fn extreme<const RECIPROCAL: bool>(x: f64) -> f64 {
+    if x.is_nan() {
+        x + x
+    } else if RECIPROCAL {
+        1.0 / x
+    } else {
+        Tables::HALF_PI[0].copysign(x)
+    }
+}
+
+/// The angle of $(x, y)$, $y \ge 0$, as an unevaluated sum, for NaN, zero, or
+/// infinite operands, or a magnitude outside $[2^{-500}, 2^{500})$.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeAtan2;
+
+impl Kernel for ExtremeAtan2 {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = [f64; 2];
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(y: f64, x: f64, (): ()) -> [f64; 2] {
+        if x.is_nan() || y.is_nan() {
+            [x + y, 0.0]
+        } else if y == 0.0 {
+            if x.is_sign_negative() {
+                Tables::PI
+            } else {
+                [y, 0.0]
+            }
+        } else if x == 0.0 {
+            Tables::HALF_PI
+        } else if y.is_infinite() {
+            if !x.is_infinite() {
+                Tables::HALF_PI
+            } else if x > 0.0 {
+                Tables::PI.map(|word| 0.25 * word)
+            } else {
+                Tables::THREE_QUARTERS_PI
+            }
+        } else if x.is_infinite() {
+            if x > 0.0 { [0.0, 0.0] } else { Tables::PI }
+        } else {
+            // Finite and nonzero: scale so that the larger magnitude is in
+            // [1, 2), exactly unless the smaller one falls below 2^-500 of it.
+            let exponent = y.max(x.abs()).exponent();
+            if y.min(x.abs()).exponent() - exponent > -500 {
+                Bearing::inside::<M, false, false>(y.scale(-exponent), 0.0, x.scale(-exponent), 0.0)
+                    .into()
+            } else if y >= x.abs() {
+                Tables::HALF_PI
+            } else if x > 0.0 {
+                // The angle is y/x to a relative 2^-1000.
+                [y / x, 0.0]
+            } else {
+                Tables::PI
+            }
         }
     }
 }
@@ -217,7 +287,7 @@ impl Bearing {
         {
             Self::inside::<M, false, false>(across, 0.0, x, 0.0)
         } else {
-            extreme_atan2(across, x).into()
+            ExtremeAtan2::evaluate_cold(across, x, ()).into()
         }
     }
 
@@ -236,7 +306,7 @@ impl Bearing {
         {
             Self::inside::<M, true, false>(across, 0.0, x, x_low)
         } else {
-            extreme_atan2(across, x).into()
+            ExtremeAtan2::evaluate_cold(across, x, ()).into()
         }
     }
 
@@ -484,67 +554,5 @@ impl Slope {
             M::mul_add(h, a2, slope),
         );
         M::mul_add(f64::from_bits(h.to_bits() ^ flip), series, base)
-    }
-}
-
-/// NaN and $|x| \ge 2^{500}$, where $\arctan(1/x)$ is $1/x$ and
-/// $\arctan x$ is $\pm\pi/2$ to a relative $2^{-500}$.
-#[cold]
-#[inline(never)]
-fn extreme<const RECIPROCAL: bool>(x: f64) -> f64 {
-    if x.is_nan() {
-        x + x
-    } else if RECIPROCAL {
-        1.0 / x
-    } else {
-        Tables::HALF_PI[0].copysign(x)
-    }
-}
-
-/// The angle of $(x, y)$, $y \ge 0$, as an unevaluated sum, for NaN, zero, or
-/// infinite operands, or a magnitude outside $[2^{-500}, 2^{500})$.
-#[cold]
-#[inline(never)]
-fn extreme_atan2(y: f64, x: f64) -> [f64; 2] {
-    if x.is_nan() || y.is_nan() {
-        [x + y, 0.0]
-    } else if y == 0.0 {
-        if x.is_sign_negative() {
-            Tables::PI
-        } else {
-            [y, 0.0]
-        }
-    } else if x == 0.0 {
-        Tables::HALF_PI
-    } else if y.is_infinite() {
-        if !x.is_infinite() {
-            Tables::HALF_PI
-        } else if x > 0.0 {
-            Tables::PI.map(|word| 0.25 * word)
-        } else {
-            Tables::THREE_QUARTERS_PI
-        }
-    } else if x.is_infinite() {
-        if x > 0.0 { [0.0, 0.0] } else { Tables::PI }
-    } else {
-        // Finite and nonzero: scale so that the larger magnitude is in
-        // [1, 2), exactly unless the smaller one falls below 2^-500 of it.
-        let exponent = y.max(x.abs()).exponent();
-        if y.min(x.abs()).exponent() - exponent > -500 {
-            Bearing::inside::<Dekker, false, false>(
-                y.scale(-exponent),
-                0.0,
-                x.scale(-exponent),
-                0.0,
-            )
-            .into()
-        } else if y >= x.abs() {
-            Tables::HALF_PI
-        } else if x > 0.0 {
-            // The angle is y/x to a relative 2^-1000.
-            [y / x, 0.0]
-        } else {
-            Tables::PI
-        }
     }
 }

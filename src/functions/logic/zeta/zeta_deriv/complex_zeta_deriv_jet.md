@@ -2,12 +2,12 @@
 
 Internal left and right half-plane `Wide` jet evaluators for
 $\zeta^{(n)}(x + iy)$ ($y > 0$, $1 \le n \le 600$) and shared `[Wide; 2]`
-Taylor-jet primitives reused by `ComplexZetaDeriv::rs_eval`.
+Taylor-jet primitives reused by `RsEval`.
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ComplexZetaDeriv::lhp_jet` | $x < -1/2$, $y > 0$, $1 \le n \le 600$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$ (or certified overflow), or `None` when augmented envelope exceeds result by $> 2^{26}$ or outside EM/Dirichlet regime |
-| `ComplexZetaDeriv::rhp_jet` | $x \ge -1/2$, $0 < y \le 256$, $1 \le n \le 35$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$, or `None` when augmented envelope exceeds result by $> 2^{26}$ |
+| `LhpJet` | $x < -1/2$, $y > 0$, $1 \le n \le 600$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$ (or certified overflow), or `None` when augmented envelope exceeds result by $> 2^{26}$ or outside EM/Dirichlet regime |
+| `RhpJet` | $x \ge -1/2$, $0 < y \le 256$, $1 \le n \le 35$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$, or `None` when augmented envelope exceeds result by $> 2^{26}$ |
 | `ComplexZetaDeriv::stirling_log_jet` | $w = w_{\text{re}} + iw_{\text{im}}$, $w_{\text{re}} > -6$, $1 \le n \le 600$ | $l_{1} = \ln(2\pi) + \Delta - i\pi/2 - \psi(w)$ with $\delta_{1} \le 2^{-92}$; $l_{k} = \zeta(k, w)/k$ ($k \ge 2$) with $\delta_{k} \le 2^{-93}S_{k}$ |
 | `ComplexZetaDeriv::exp_jet` | $l_{1\dots n}$ with certified errors $\delta_{1\dots n}$, exact step $s = 2^{-\text{shift}}$ | $f_{k} = [t^{k}]\exp(\sum_{j} l_{j}(st)^{j})$ and Euclidean envelope $g_{k}$ built from $\vert l_{j}\vert + \delta_{j}$ |
 | `ComplexZetaDeriv::convolve` | jets $(f, g)$ and $z$ of degree $n \le 600$ with per-order envelopes $\operatorname{Zav_{k}} \ge \vert z_{k}\vert$ | $\sum_{j = 0}^{n} f_{j} z_{n - j}$ and running bound $\sum_{j = 0}^{n} g_{j}(\vert z_{n - j}\vert + 2^{-88}\operatorname{Zav_{n - j}})$ |
@@ -125,7 +125,7 @@ into $z_{k}$) across two regimes:
   $\operatorname{exponent}(E_{n}^{\text{aug}}) \le \operatorname{exponent}(|z_{n}|) + 26$
   ($26 = 88 - 62$) keeps pre-rounding error $\le 2^{-62}S$ ($> 64\times$ below
   the mixed allowance), delegating strongly cancelling operands to
-  `ComplexZetaDeriv::cauchy`.
+  `CauchyCold`.
 - **`lhp_jet` ($x < -1/2$, $y > 0$, $1 \le n \le 600$):** Accepting only when
   $\operatorname{exponent}(G_{\text{comb}}^{\text{aug}}) \le \operatorname{exponent}(|h_{\text{comb}}|) + 26$
   ($26 = 88 - 62$, with $\delta_{1} \le 2^{-92}$ and $\delta_{k}^{z} \le 2^{-88}$)

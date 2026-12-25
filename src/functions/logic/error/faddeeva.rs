@@ -25,7 +25,7 @@
 //! in `faddeeva.md`, and `faddeeva.py` generates the tables and certifies the
 //! error sums.
 
-use super::{Angle, Binary, Dekker, Gaussian, Multiplier, Power, Tables};
+use super::{Angle, Binary, Gaussian, Kernel, Multiplier, Power, Tables};
 
 /// $2^{-15}$: below it the far series adds $e^{-z^2}$ to the real part of
 /// $w$, and above it that term is below $2^{-70}$ of the real part, with
@@ -120,7 +120,8 @@ impl Faddeeva {
             let real_part = if y < GAUSSIAN && x < Self::FADED {
                 let phase = 2.0 * x * y;
                 let square = phase * phase;
-                let (diff, diff_low) = Self::difference_of_squares::<M>(y, x);
+                let (diff, diff_low) =
+                    f64::double_difference_norm(M::two_product(y, y), M::two_product(x, x));
                 let gaussian = Gaussian::product::<M>(
                     Power::reduce_sum::<M>(diff, diff_low),
                     (1.0, square * M::mul_add(square, 1.0 / 24.0, -0.5)),
@@ -286,7 +287,8 @@ impl Faddeeva {
         y: f64,
         factor: Option<(f64, f64)>,
     ) -> ([(f64, f64); 2], i64) {
-        let (diff, diff_low) = Self::difference_of_squares::<M>(y, x);
+        let (diff, diff_low) =
+            f64::double_difference_norm(M::two_product(y, y), M::two_product(x, x));
         let power = Power::reduce_sum::<M>(diff, diff_low);
         let [sine, cosine] = Self::phase_trig::<M>(x, y);
         let table = f64::from_bits(power.table);
@@ -302,18 +304,6 @@ impl Faddeeva {
         ([real, (-imag, -imag_low)], power.exponent)
     }
 
-    /// Renormalized double word of $a^2 - b^2$ from exact squares.
-    #[expect(
-        clippy::inline_always,
-        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-    )]
-    #[inline(always)]
-    pub fn difference_of_squares<M: Multiplier>(first: f64, second: f64) -> (f64, f64) {
-        let (diff, low) =
-            f64::double_difference(M::two_product(first, first), M::two_product(second, second));
-        diff.two_sum(low)
-    }
-
     /// $\sin 2xy$ and $\cos 2xy$ for $0 \le x, y < 2^{20}$.
     #[expect(
         clippy::inline_always,
@@ -325,20 +315,31 @@ impl Faddeeva {
         if phase < Self::TURN {
             Angle::radians_sum::<M>(phase, phase_low).sine_cosine::<M>()
         } else {
-            Self::turns(x, y)
+            PhaseTurns::evaluate_cold(x, y, ())
         }
     }
+}
 
-    /// $\sin 2ab$ and $\cos 2ab$ for finite $a, b > 0$ with $2ab \ge 2^{16}$,
-    /// with `Dekker` (Payne–Hanek over `FADDEEVA_TURNS`).
+/// $\sin 2ab$ and $\cos 2ab$ for finite $a, b > 0$ with $2ab \ge 2^{16}$
+/// (Payne–Hanek over `FADDEEVA_TURNS`), dispatched out of line with hardware
+/// FMA when available.
+#[derive(Clone, Copy, Debug)]
+pub struct PhaseTurns;
+
+impl Kernel for PhaseTurns {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = [(f64, f64); 2];
+
     #[expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        reason = "Words are cut from wider products"
+        clippy::inline_always,
+        reason = "Words are cut from wider products; dispatched inside the cold FMA entry point"
     )]
-    #[cold]
-    #[inline(never)]
-    pub fn turns(a: f64, b: f64) -> [(f64, f64); 2] {
+    #[inline(always)]
+    fn run<M: Multiplier>(a: f64, b: f64, (): ()) -> [(f64, f64); 2] {
         let decode = |x: f64| {
             let bits = x.to_bits();
             let field = (bits >> 52) & 0x7ff;
@@ -374,6 +375,6 @@ impl Faddeeva {
             times([window(3), window(2), window(1), window(0)], second),
             first,
         );
-        Angle::fraction([low | (1 << 57), middle, high], 0).sine_cosine::<Dekker>()
+        Angle::fraction::<M>([low | (1 << 57), middle, high], 0).sine_cosine::<M>()
     }
 }

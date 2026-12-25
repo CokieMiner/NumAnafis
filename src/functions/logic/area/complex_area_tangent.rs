@@ -25,8 +25,8 @@ use core::{hint::select_unpredictable, ops::Neg};
 use crate::types::Complex;
 
 use super::{
-    Arctangent, AreaTangent, Bearing, Binary, Dekker, Kernel, Multiplier, NATURAL_LOGARITHM,
-    Reduction, Scaled, Tables,
+    Arctangent, AreaTangent, Bearing, Binary, Kernel, Multiplier, NATURAL_LOGARITHM, Reduction,
+    Scaled, Tables,
 };
 
 /// $2^{-248}$ and $2^{248}$: the complex fast path takes components between
@@ -187,7 +187,7 @@ impl<const FUNCTION: u8> Kernel for Binary64ComplexAreaTangent<FUNCTION> {
                 };
             }
         }
-        extreme_complex::<FUNCTION>(z)
+        ExtremeComplexAreaTangent::<FUNCTION>::evaluate_cold(z, (), ())
     }
 }
 
@@ -241,14 +241,95 @@ impl<const FUNCTION: u8> Kernel for Binary32ComplexAreaTangent<FUNCTION> {
                 im: ((0.5 * angle) as f32).copysign(if FUNCTION == TANGENT { z.im } else { -z.im }),
             }
         } else {
-            let value = extreme_complex::<FUNCTION>(Complex {
-                re: f64::from(z.re),
-                im: f64::from(z.im),
-            });
+            let value = ExtremeComplexAreaTangent::<FUNCTION>::evaluate_cold(
+                Complex {
+                    re: f64::from(z.re),
+                    im: f64::from(z.im),
+                },
+                (),
+                (),
+            );
             Complex {
                 re: value.re as f32,
                 im: value.im as f32,
             }
+        }
+    }
+}
+
+/// The complex functions for every operand the fast path leaves: special
+/// values and the axes here, other operands in `off_axes`.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeComplexAreaTangent<const FUNCTION: u8>;
+
+impl<const FUNCTION: u8> Kernel for ExtremeComplexAreaTangent<FUNCTION> {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let (along, across) = (z.re.abs(), z.im.abs());
+        let [half_pi, _] = Tables::HALF_PI;
+        let tangent = FUNCTION == TANGENT;
+        let (re, im) = if along.is_infinite() || across.is_infinite() {
+            // The limits 0 + i pi/2 (NaN for a NaN b) and 0.
+            (
+                0.0,
+                if !tangent {
+                    0.0
+                } else if across.is_nan() {
+                    across
+                } else {
+                    half_pi
+                },
+            )
+        } else if along.is_nan() || across.is_nan() {
+            (
+                if tangent && along == 0.0 {
+                    0.0
+                } else {
+                    f64::NAN
+                },
+                f64::NAN,
+            )
+        } else if across == 0.0 {
+            // On the real axis: the real functions, bit for bit, and the angle 0
+            // or pi/2.
+            if along.to_bits() == ONE {
+                (f64::INFINITY, 0.0)
+            } else if along < 1.0 {
+                (
+                    AreaTangent::atanh(along),
+                    if tangent { 0.0 } else { half_pi },
+                )
+            } else {
+                (
+                    AreaTangent::acoth(along),
+                    if tangent { half_pi } else { 0.0 },
+                )
+            }
+        } else if along == 0.0 {
+            // On the imaginary axis: i atan b and -i acot b.
+            (
+                0.0,
+                if tangent {
+                    Arctangent::atan(across)
+                } else {
+                    Arctangent::acot(across)
+                },
+            )
+        } else {
+            off_axes::<M, FUNCTION>(along, across)
+        };
+        Complex {
+            re: re.copysign(z.re),
+            im: im.copysign(if tangent { z.im } else { -z.im }),
         }
     }
 }
@@ -305,76 +386,16 @@ fn parts<M: Multiplier, const FUNCTION: u8>(
     (0.25 * logarithm, 0.5 * angle)
 }
 
-/// The complex functions for every operand the fast path leaves, with
-/// `Dekker`: special values and the axes here, other operands in
-/// `off_axes`.
-#[cold]
-#[inline(never)]
-fn extreme_complex<const FUNCTION: u8>(z: Complex<f64>) -> Complex<f64> {
-    let (along, across) = (z.re.abs(), z.im.abs());
-    let [half_pi, _] = Tables::HALF_PI;
-    let tangent = FUNCTION == TANGENT;
-    let (re, im) = if along.is_infinite() || across.is_infinite() {
-        // The limits 0 + i pi/2 (NaN for a NaN b) and 0.
-        (
-            0.0,
-            if !tangent {
-                0.0
-            } else if across.is_nan() {
-                across
-            } else {
-                half_pi
-            },
-        )
-    } else if along.is_nan() || across.is_nan() {
-        (
-            if tangent && along == 0.0 {
-                0.0
-            } else {
-                f64::NAN
-            },
-            f64::NAN,
-        )
-    } else if across == 0.0 {
-        // On the real axis: the real functions, bit for bit, and the angle 0
-        // or pi/2.
-        if along.to_bits() == ONE {
-            (f64::INFINITY, 0.0)
-        } else if along < 1.0 {
-            (
-                AreaTangent::atanh(along),
-                if tangent { 0.0 } else { half_pi },
-            )
-        } else {
-            (
-                AreaTangent::acoth(along),
-                if tangent { half_pi } else { 0.0 },
-            )
-        }
-    } else if along == 0.0 {
-        // On the imaginary axis: i atan b and -i acot b.
-        (
-            0.0,
-            if tangent {
-                Arctangent::atan(across)
-            } else {
-                Arctangent::acot(across)
-            },
-        )
-    } else {
-        off_axes::<FUNCTION>(along, across)
-    };
-    Complex {
-        re: re.copysign(z.re),
-        im: im.copysign(if tangent { z.im } else { -z.im }),
-    }
-}
-
 /// The magnitudes of the parts for finite nonzero components outside the
 /// fast path: components outside $[2^{-248}, 2^{248})$, where the functions are
 /// $1/z$, $z$, or the real functions of the larger component to a relative
 /// $2^{-390}$, and $1 - a^2 - b^2$ formed exactly.
-fn off_axes<const FUNCTION: u8>(along: f64, across: f64) -> (f64, f64) {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn off_axes<M: Multiplier, const FUNCTION: u8>(along: f64, across: f64) -> (f64, f64) {
     let [half_pi, _] = Tables::HALF_PI;
     let tangent = FUNCTION == TANGENT;
     if along.max(across) >= LARGE {
@@ -382,13 +403,13 @@ fn off_axes<const FUNCTION: u8>(along: f64, across: f64) -> (f64, f64) {
         // scaled so that the larger component is in [1, 2).
         let exponent = along.max(across).exponent();
         let (real, imaginary) = (along.scale(-exponent), across.scale(-exponent));
-        let norm = Dekker::sum_of_squares(real, imaginary);
+        let norm = M::sum_of_squares(real, imaginary);
         (
-            Scaled::quotient(real, norm, -exponent),
+            Scaled::quotient::<M>(real, norm, -exponent),
             if tangent {
                 half_pi
             } else {
-                Scaled::quotient(imaginary, norm, -exponent)
+                Scaled::quotient::<M>(imaginary, norm, -exponent)
             },
         )
     } else if along.max(across) < SMALL {
@@ -399,8 +420,8 @@ fn off_axes<const FUNCTION: u8>(along: f64, across: f64) -> (f64, f64) {
         // of b/2 at the pole, and b/|1 - a^2|, pi/2, or pi/4.
         if along.to_bits() == ONE {
             let (high, tail) =
-                Reduction::new::<Dekker, NATURAL_LOGARITHM>(Reduction::word(across) - (1 << 52))
-                    .evaluate::<Dekker, NATURAL_LOGARITHM>(-0.0);
+                Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(across) - (1 << 52))
+                    .evaluate::<M, NATURAL_LOGARITHM>(-0.0);
             (-0.5 * (high + tail), 0.5 * half_pi)
         } else {
             let re = if along < 1.0 {
@@ -412,7 +433,7 @@ fn off_axes<const FUNCTION: u8>(along: f64, across: f64) -> (f64, f64) {
                 // |1 - a^2| as a double word from the exact square,
                 // renormalized by Fast2Sum (the low terms are below 2^-27 of
                 // the difference).
-                let (square, square_error) = Dekker::two_product(along, along);
+                let (square, square_error) = M::two_product(along, along);
                 let (difference, difference_error) = 1.0.two_sum(-square);
                 let low = difference_error - square_error;
                 let (high, rest) = difference.fast_two_sum(low);
@@ -421,17 +442,17 @@ fn off_axes<const FUNCTION: u8>(along: f64, across: f64) -> (f64, f64) {
                 } else {
                     (-high, -rest)
                 };
-                (re, Scaled::quotient(across.scale(LIFT), norm, -LIFT))
+                (re, Scaled::quotient::<M>(across.scale(LIFT), norm, -LIFT))
             } else {
                 (re, half_pi)
             }
         }
     } else if along < SMALL {
         // Next to the imaginary axis: a/(1 + b^2), and atan b or acot b.
-        let (square, square_error) = Dekker::two_product(across, across);
+        let (square, square_error) = M::two_product(across, across);
         let (sum, sum_error) = 1.0.two_sum(square);
         (
-            Scaled::quotient(along.scale(LIFT), (sum, sum_error + square_error), -LIFT),
+            Scaled::quotient::<M>(along.scale(LIFT), (sum, sum_error + square_error), -LIFT),
             if tangent {
                 Arctangent::atan(across)
             } else {
@@ -446,12 +467,6 @@ fn off_axes<const FUNCTION: u8>(along: f64, across: f64) -> (f64, f64) {
             Scaled::product(-across, across),
         ]);
         let (high, low) = exact.pair();
-        parts::<Dekker, FUNCTION>(
-            along,
-            across,
-            Dekker::two_product(across, across),
-            high,
-            low,
-        )
+        parts::<M, FUNCTION>(along, across, M::two_product(across, across), high, low)
     }
 }

@@ -142,11 +142,12 @@ For $|z| \ge 8$, `far` computes the double word $N + N_{l} = |z|^2$ by
 `multiplier.md`) and one reciprocal $r = \operatorname{RN}(1/N)$. With
 $p = \operatorname{RN}(xr)$, we have $pN = x(1 + e_{p})$ with
 $|e_{p}| \le 2.01u$, so $x - \operatorname{RN}(pN)$ is exact by Sterbenz's
-lemma; `two_product(p, N)` yields the exact remainder $x - pN$ up to one
-subtraction rounding, and
+lemma; `exact_mul_add(-p, N, x)` yields the remainder $x - pN$ in one rounding
+(a single fused operation under `Fma`, or `two_product` followed by
+$(x - p_{\mathrm{hi}}) - p_{\mathrm{err}}$ under `Dekker`), and
 
 $$
-p_{l} = \operatorname{RN}\bigl(\operatorname{RN}(-p N_{l} + ((x - p_{\mathrm{hi}}) - p_{\mathrm{err}})) \cdot r\bigr)
+p_{l} = \operatorname{RN}\bigl(\operatorname{RN}(-p N_{l} + \operatorname{RN}(x - pN)) \cdot r\bigr)
 $$
 
 (likewise $q, q_{l}$ for $y$) satisfies $|p_{l}| \le 4.04u|p|$ and

@@ -10,16 +10,17 @@
 //!   $x \ge 23.5 + 0.7n$, and differentiated Euler–Maclaurin ($N = 20, M = 14$)
 //!   otherwise; all Dirichlet terms share sign $(-1)^{n}$.
 //! - $(-64, -1)$: merged complex-exponential double-word functional-equation
-//!   jet (`ZetaDeriv::neg_fast`), falling back to `ZetaDeriv::complete`
-//!   (256-bit `ZetaDeriv::quad_riemann` near zeros).
+//!   jet (`NegFast`), falling back to `CompleteZetaDeriv`
+//!   (256-bit `QuadRiemann` near zeros).
 //!
-//! All other inputs delegate to `ZetaDeriv::complete`. Binary32 uses
+//! All other inputs delegate to `CompleteZetaDeriv`. Binary32 uses
 //! single-word binary64 fast paths on $[-1, 64)$ ($1 \le n \le 35$) and narrows
 //! binary64 elsewhere. The proof is in `zeta_deriv.md`, certified by
 //! `zeta_deriv.py`.
 
 use super::{
-    Binary, Binary32ZetaDeriv, Kernel, Multiplier, Power, Root, Rounding, Tables, ZetaFunction,
+    Binary, Binary32ZetaDeriv, CompleteZetaDeriv, Kernel, Multiplier, NegFast, Power, Root,
+    Rounding, Tables, ZetaFunction,
 };
 
 /// Sign bit of a binary64 word.
@@ -124,12 +125,12 @@ impl Kernel for Binary64ZetaDeriv {
                 return positive_fast::<M>(x, order);
             }
             if x < -1.0
-                && let Some(val) = ZetaDeriv::neg_fast::<M>(x, order)
+                && let Some(val) = NegFast::evaluate_outlined(x, order, ())
             {
                 return val;
             }
         }
-        ZetaDeriv::complete(x, order)
+        CompleteZetaDeriv::evaluate_cold(x, order, ())
     }
 }
 
@@ -147,7 +148,7 @@ fn stieltjes_fast<M: Multiplier>(x: f64, order: u64) -> Option<f64> {
     }
     let n_ord = usize::try_from(order).unwrap_or(0);
     let inv_delta = M::double_reciprocal(delta);
-    let pole_base = ZetaDeriv::dw_pow::<M>(inv_delta, order + 1);
+    let pole_base = M::double_power(inv_delta, order + 1);
     if !pole_base.0.is_finite() || pole_base.0.abs() > f64::from_bits(0x7000_0000_0000_0000) {
         return None;
     }
@@ -233,7 +234,7 @@ fn dirichlet_fast<M: Multiplier>(x: f64, order: u64, limit: usize) -> f64 {
             .into();
         let (eh, el) = M::scale_double(-x, log_k);
         let k_pow = Power::reduce_sum::<M>(eh, el).pair();
-        let ln_pow = ZetaDeriv::dw_pow::<M>(log_k, order);
+        let ln_pow = M::double_power(log_k, order);
         sum = f64::double_sum(sum, M::double_product_norm(ln_pow, k_pow));
     }
     sum.0 + sum.1
@@ -256,7 +257,7 @@ fn em_fast<M: Multiplier>(x: f64, order: u64) -> f64 {
             .into();
         let (eh, el) = M::scale_double(-x, log_k);
         let k_pow = Power::reduce_sum::<M>(eh, el).pair();
-        let ln_pow = ZetaDeriv::dw_pow::<M>(log_k, order);
+        let ln_pow = M::double_power(log_k, order);
         sum = f64::double_sum(sum, M::double_product_norm(ln_pow, k_pow));
     }
 
@@ -271,7 +272,7 @@ fn em_fast<M: Multiplier>(x: f64, order: u64) -> f64 {
         isum = f64::double_sum(isum, term);
     }
     let n_1mx = Power::reduce_sum::<M>(-width.0, -width.1).pair();
-    let inv_delta_pow = ZetaDeriv::dw_pow::<M>(M::double_reciprocal(delta), order + 1);
+    let inv_delta_pow = M::double_power(M::double_reciprocal(delta), order + 1);
     let fac: (f64, f64) = Tables::ZETA_DERIV_FACTORIALS
         .get(n_ord)
         .copied()
@@ -283,7 +284,7 @@ fn em_fast<M: Multiplier>(x: f64, order: u64) -> f64 {
     );
     sum = f64::double_sum(sum, integral);
 
-    let base_n = M::double_product_norm(ZetaDeriv::dw_pow::<M>(log_cut, order), n_1mx);
+    let base_n = M::double_product_norm(M::double_power(log_cut, order), n_1mx);
     sum = f64::double_sum(sum, M::scale_double(0.025, base_n));
     let b_acc =
         ZetaDeriv::em_bernoulli_f64::<M>(x, n_ord, base_n.0 + base_n.1, 1.0 / 400.0, log_cut.0, 14);
@@ -348,26 +349,6 @@ impl ZetaDeriv {
         acc
     }
 
-    /// Double-word integer power $(a_{h} + a_{l})^{p}$ by binary exponentiation.
-    #[expect(
-        clippy::inline_always,
-        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-    )]
-    #[inline(always)]
-    pub fn dw_pow<M: Multiplier>(mut base: (f64, f64), mut power: u64) -> (f64, f64) {
-        let mut acc = (1.0_f64, 0.0_f64);
-        while power != 0 {
-            if power & 1 != 0 {
-                acc = M::double_product_norm(acc, base);
-            }
-            power >>= 1;
-            if power != 0 {
-                base = M::double_product_norm(base, base);
-            }
-        }
-        acc
-    }
-
     /// Single-word integer power $a^{p}$ by binary exponentiation.
     #[expect(
         clippy::inline_always,
@@ -401,12 +382,5 @@ impl ZetaDeriv {
         }
         let ratio = a.abs().min(b.abs()) / hi;
         hi * Root::sqrt(M::mul_add(ratio, ratio, 1.0))
-    }
-
-    /// Whether an exact integer `val` stored in `f64` is odd.
-    #[inline]
-    pub fn is_odd_int(val: f64) -> bool {
-        let half = 0.5 * val;
-        (half - Rounding::trunc(half)).abs() > 0.25
     }
 }

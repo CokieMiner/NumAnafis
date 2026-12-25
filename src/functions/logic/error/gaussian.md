@@ -5,7 +5,7 @@
 | `Gaussian::odd` | $a \in [2^{-900}, 1/4)$, degree-7 $p(a^2)$ with $\vert c_{1}\vert/16 < c_{0}$ | Double word $h + l \approx a\thinspace p(a^2)$; underflow adds $\le 2^{-1069}$ for $a < 2^{-485}$ |
 | `Gaussian::binade`, `Gaussian::row` | $x \ge 0$ in binade $[2^e, 2^{e+1})$, $\vert t\vert \le h = 2^{e-5}$, $\vert b_{1}\vert h < b_{0}$ | Exact $t = x - c$ and degree-10 double word $h + l \approx p(t)$ |
 | `Gaussian::product` | $e^y = s(1 + T^\ast)$ (`reduce_sum`), $h + l$ within $\delta_{G}$ of $G$, normal $sh$ | Two-word product $P + \operatorname{RN}(sw + P_{e})$ for $sG(1 + T^\ast)$ |
-| `Gaussian::cold` | Same as `product`, subnormal or overflow exponent | Exact `Dekker` sum $T_{h}h + T_{h}w$ scaled by $2^m$, single final rounding |
+| `Gaussian::cold` | Same as `product`, subnormal or overflow exponent | Exact sum $T_{h}h + T_{h}w$ (`Scaled`) scaled by $2^m$, single final rounding |
 | `Gaussian::tiny` | $\vert x\vert < 2^{-900}$ | Single rounding of $(c_{0} + c_{0,l})x$; tail $\vert\delta\vert < 2^{-1799}$ |
 | `Gaussian::odd32`, `binade32`, `row32` | Binary32 operand widened to binary64 | Exact $a^2$ / exact $t$ ($\vert t\vert \le 2^{e-4}$), single-word degree-5 / degree-8 evaluation |
 
@@ -92,10 +92,10 @@ $\operatorname{RN}(sw + P_{e})$ add $s\tau u|h + l| + su|w|$ and
 $u|sw + P_{e}|$, with $|P_{e}| \le us|h|$; `Dekker` adds $su\tau|\sigma|$ and
 $su|w|$ for the products.
 
-`Gaussian::cold` forms the exact sum $T_{h}h + T_{h}w$ of two products with
-`Dekker`, scales it by $2^m$, and rounds once (`scaled.md`), into the
-subnormal range or to $\pm\infty$ as the exact sum does. Its error is the sum
-above without the rounding of $\operatorname{RN}(sw + P_{e})$.
+`Gaussian::cold` forms the exact sum $T_{h}h + T_{h}w$ of two products
+(`Fma` or `Dekker` for $w$), scales it by $2^m$, and rounds once (`scaled.md`),
+into the subnormal range or to $\pm\infty$ as the exact sum does. Its error is
+the sum above without the rounding of $\operatorname{RN}(sw + P_{e})$.
 
 ## Tiny operands
 

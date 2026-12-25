@@ -2,9 +2,7 @@
 //!
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
-use super::{
-    BINARY_BASE, Binary, Dekker, Kernel, Multiplier, NATURAL_BASE, Root, Rounding, SHIFT, Tables,
-};
+use super::{BINARY_BASE, Binary, Kernel, Multiplier, NATURAL_BASE, Root, Rounding, SHIFT, Tables};
 
 mod arcsine;
 mod arctangent;

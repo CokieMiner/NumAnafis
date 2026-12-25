@@ -95,7 +95,7 @@ the exact $|b^2 - a^2| \ge 749.999$ since $a^2, b^2 < 2^{40}$):
   components exceed $2^{1051}$ and overflow with those signs, and for
   $b^2 - a^2 \le -750$ the exponential term lies below $2^{-1087} < 2^{-1075}$
   and underflows to signed zero (or leaves $\pm 1$ and $2$ unchanged).
-  Operands failing the margin fall through to `extreme`.
+  Operands failing the margin fall through to `ExtremeComplexError`.
 
 ## Special values and the cold path
 

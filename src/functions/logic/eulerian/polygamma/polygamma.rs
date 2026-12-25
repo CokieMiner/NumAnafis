@@ -17,8 +17,8 @@
 //! certifies the thresholds and the error sums.
 
 use super::{
-    Binary, Binary32HigherPolygamma, Binary64HigherPolygamma, Kernel, Multiplier,
-    NATURAL_LOGARITHM, Reduction, Rounding, SHIFT, Tables,
+    Binary, Binary32HigherPolygamma, Binary64HigherPolygamma, CompletePolygamma, Kernel,
+    Multiplier, NATURAL_LOGARITHM, Reduction, Rounding, SHIFT, Tables,
 };
 
 /// The order $m$ of a polygamma kernel.
@@ -232,13 +232,13 @@ impl<const ORDER: u8> Kernel for Binary64Polygamma<ORDER> {
                 let (high, low) = Polygamma::asymptotic::<M, ORDER, false>(x, 0.0);
                 high + low
             } else {
-                Polygamma::complete::<ORDER>(x)
+                CompletePolygamma::<ORDER>::evaluate_cold(x, (), ())
             }
         } else if x >= NEGATIVE {
             if x.abs() >= tiny {
                 Polygamma::shifted::<M, ORDER>(x)
             } else {
-                Polygamma::complete::<ORDER>(x)
+                CompletePolygamma::<ORDER>::evaluate_cold(x, (), ())
             }
         } else if x > HALVES {
             let fraction = x - ((x + SHIFT) - SHIFT);
@@ -252,7 +252,7 @@ impl<const ORDER: u8> Kernel for Binary64Polygamma<ORDER> {
                 Polygamma::reflection::<M, ORDER>(x, fraction)
             }
         } else {
-            Polygamma::complete::<ORDER>(x)
+            CompletePolygamma::<ORDER>::evaluate_cold(x, (), ())
         }
     }
 }

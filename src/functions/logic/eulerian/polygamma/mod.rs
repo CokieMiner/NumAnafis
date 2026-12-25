@@ -3,9 +3,9 @@
 
 use super::{
     Angle, Bearing, Binary, Binary32ComplexHigherPolygamma, Binary32HigherPolygamma,
-    Binary64ComplexHigherPolygamma, Binary64HigherPolygamma, ComplexGamma, ComplexHigherPolygamma,
-    ComplexLogarithm, Dekker, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Quad, Reduction,
-    Rounding, SHIFT, Tables, Wide,
+    Binary64ComplexHigherPolygamma, Binary64HigherPolygamma, ComplexGamma, ComplexLogarithm,
+    HalfLineFourier, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Quad, Reduction, Rounding,
+    SHIFT, Tables, Wide,
 };
 
 mod complex_polygamma;
@@ -19,3 +19,4 @@ mod polygamma_reflection;
 
 pub use complex_polygamma::ComplexPolygammaFunction;
 pub use polygamma::{DIGAMMA, Polygamma, PolygammaFunction, TETRAGAMMA, TRIGAMMA};
+pub use polygamma_reflection::CompletePolygamma;

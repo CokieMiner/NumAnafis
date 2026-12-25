@@ -7,9 +7,9 @@ $\zeta(w) - 1$ (`value_minus_one_wide`), fixed-point $H_{-}(w)$ (`h_minus`),
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ComplexZetaDeriv::rs_eval` | $-13 < x < 14$, $256 < y \le 2^{28}$, $1 \le n \le 600$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$, or `None` when jet or sum loss $> 24$ bits |
-| `ComplexZetaDeriv::value_minus_one_wide` | $1/2 \le w_{x} < 14$, $256 < w_{y} \le 2^{28} + 600$ | $\zeta(w) - 1$ to $> 90$ bits relative to $\vert\zeta(w) - 1\vert$ |
-| `ComplexZetaDeriv::h_minus` | double-word $(w_{x}, w_{y})$, $w_{x} < 1/2$ or $w_{y} \ge 12$, $w_{y} \ge 0$ | $H_{-}(w) = i(2\pi)^{w - 1}e^{-i\pi w/2}\Gamma(1 - w)$ to $> 100$ bits |
+| `RsEval` | $-13 < x < 14$, $256 < y \le 2^{28}$, $1 \le n \le 600$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$, or `None` when jet or sum loss $> 24$ bits |
+| `ValueMinusOneWide` | $1/2 \le w_{x} < 14$, $256 < w_{y} \le 2^{28} + 600$ | $\zeta(w) - 1$ to $> 90$ bits relative to $\vert\zeta(w) - 1\vert$ |
+| `HMinus` | double-word $(w_{x}, w_{y})$, $w_{x} < 1/2$ or $w_{y} \ge 12$, $w_{y} \ge 0$ | $H_{-}(w) = i(2\pi)^{w - 1}e^{-i\pi w/2}\Gamma(1 - w)$ to $> 100$ bits |
 | `ComplexZetaDeriv::finish_fixed_wide` | accumulated `FixedPower` window | $\exp(A + iB)$ in `[Wide; 2]` to $> 100$ bits via `real_exponent_wide` and `phase_quadrant` |
 | `ComplexZetaDeriv::gamma_correction_dw` | $\max(u_{\text{re}}, y_{h}) \ge 12$, $y \ge 0$ | normalized $\mu(u_{\text{re}} - iy)$ to $> 95$ bits |
 
@@ -42,7 +42,7 @@ With $s = 2^{-\text{shift}}$ ($\text{shift} = \operatorname{exponent}(\ln w_{0})
   $\delta_{k} \le 2^{-93}S_{k}$), and the convolution uses
   $\operatorname{Zav_{k}} = |r_{2, k}|(1 + 2^{-90})$. If the augmented
   Euclidean envelope exceeds $2^{24}|f_{n}|$, `rs_eval` returns `None` and
-  delegates to `ComplexZetaDeriv::cauchy`.
+  delegates to `CauchyCold`.
 - **Shifted main sums (`rs_main_sums_jet`):** Each $m \in \lbrace 2, \dots, N \rbrace$
   contributes $(-s\ln m)^{k}/k!$ to $r_{1}[k]$ and $(s\ln(m/w_{0}))^{k}/k!$ to
   $r_{2}[k]$ (with $m = 1$ contributing $(-s\ln w_{0})^{k}/k!$ to $r_{2}[k]$),

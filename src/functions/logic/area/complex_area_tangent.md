@@ -130,7 +130,8 @@ $\theta \ge \arctan(2b/|D|) \ge 2^{-745}$.
 
 ## Other operands
 
-The cold path uses `Dekker`. Beyond the special values and the axes:
+The cold path dispatches via `Kernel::evaluate_cold` (`Fma` or `Dekker`,
+bounded by the `Dekker` worst case). Beyond the special values and the axes:
 
 ### $\max(a, b) \ge 2^{248}$
 
@@ -169,7 +170,7 @@ of the high word), and the quotient of $2^{900}b$ by it is rounded once with
 the scale $2^{-900}$.
 
 At $a = 1$, $t = 4/b^2$ and the real part is
-$\ln(2/b)/2 + \ln(1 + b^2/4)/4$: `Reduction` with `Dekker` evaluates
+$\ln(2/b)/2 + \ln(1 + b^2/4)/4$: `Reduction` evaluates
 $\ln(b/2)$ from the word of $b$ less $2^{52}$ (`Reduction::word` for a
 subnormal $b$), within a relative $2.8 \cdot 10^{-7}u$ for $|k| \ge 249$, and
 the result is $-\operatorname{RN}(H + T)/2$; the angle is
@@ -198,7 +199,7 @@ point with dyadic components other than $\pm 1$ and $\pm i$ lies on the unit
 circle). For $a = 1$, $D = -b^2$; otherwise $1 - a^2$ is a nonzero multiple of
 $2^{-106}$, and $D$ is a multiple of $2^{-212}$ when $b \ge 2^{-54}$ and
 exceeds $2^{-107}$ in magnitude when $b < 2^{-54}$. So $|D_{h}| \ge 2^{-496}$,
-and the fast path's evaluation follows with `Dekker`.
+and the fast path's evaluation follows (bounded by `Dekker`).
 
 **Scaled quotients.** For $p \ge 0$ and $q > 0$ with $|q_{l}| \le 2.1uq$,
 `Scaled::quotient` (`scaled.md`) gives $2^{n}p/(q + q_{l})$ within a relative

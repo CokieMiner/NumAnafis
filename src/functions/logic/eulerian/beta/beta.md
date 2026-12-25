@@ -103,7 +103,7 @@ regimes and `Power::exponential_wide`:
 | Path | `Fma` | `Dekker` |
 |---|---|---|
 | positive binary64 (`Beta::positive` + `exponential_wide`) | $2^{-57.44}$ | $2^{-57.11}$ |
-| cold positive (`sorted` / `tiny`) | — | $2^{-56.40}$ |
+| cold positive (`sorted` / `tiny`) | $2^{-56.40}$ | $2^{-56.40}$ |
 | positive binary32 (`positive32` + `exponential32`) | $2^{-35.30}$ | $2^{-35.30}$ |
 
 On positive operands the binary64 result is within $0.5 + 2^{53} \cdot 2^{-57.11} < 0.5 + 2^{-4}$ ULP,

@@ -84,11 +84,13 @@ binary32 ULP. Binary32 results are normal and finite.
 ## Binary64 correction
 
 With $y = t^{1/3}(1 + d) \in [1, 2]$, the residual $R = y^3 - t$ is formed
-from the exact products $y^2 = q + q'$ and $yq = c + c'$:
-$y^3 = c + c' + yq'$. Since $c$ lies within a factor $1 \pm 3.1|d|$ of
-$t$, $c - t$ is exact (Sterbenz). The kernel forms
-$\hat R = \operatorname{RN}(yq' + \operatorname{RN}((c - t) + c'))$, with one
-more rounding of $yq'$ under `Dekker`. From $|yq'| \le u y^3 \le 1.01ut$ and
+from the exact square $y^2 = q + q'$ and $y q - t$ via
+`exact_mul_add(y, q, -t)`: $y^3 - t = (yq - t) + yq'$. Under `Dekker`,
+$yq = c + c'$ has $c$ within $1 \pm 3.1|d|$ of $t$, so $c - t$ is exact
+(Sterbenz) and `exact_mul_add` forms $\operatorname{RN}((c - t) + c')$; under
+`Fma`, it is the single fused rounding $\operatorname{RN}(yq - t)$ (strictly
+tighter). Adding $yq'$ via `mul_add` yields $\hat R$ with one more rounding
+of $yq'$ under `Dekker`. From $|yq'| \le u y^3 \le 1.01ut$ and
 $|R| = t|(1 + d)^3 - 1| \le 2^{-48.62}t$:
 
 $$
@@ -209,7 +211,8 @@ and $t \in [2^{-900}, 1]$ are exact and normal, $|W| \in [1, 2^{7/6}]$,
 $u \in [1/2, 2.25]$, and $v \ge 2^{-902}$.
 
 **Exact cubic residual.** The kernel computes $W_0^3 - (a' + iB')$ in factored
-form using four `two_product`s and two exact `Fast2Sum` triples:
+form using two `two_product`s, two exact `Fast2Sum` triples, and two
+`exact_mul_add`s:
 
 $$
 W_0^3 = u_0(u_0^2 - 3v_0^2) + i\thinspace v_0(3u_0^2 - v_0^2).
@@ -220,18 +223,20 @@ $3 q_u = t_u + t_u'$ and $3 q_v = t_v + t_v'$ via
 $\operatorname{Fast2Sum}(2q, q)$, `TwoSum` forms $p_h + p_e = q_u - t_v$
 and $q_h + q_e = t_u - q_v$ unconditionally (avoiding any ordering assumption
 on $3u_0^2$ versus $v_0^2$ near $\arg W = \pi/3$). Collecting low terms
-gives $p_l$ and $q_l$, and two exact products $u_0 p_h = r_h + r_e$,
-$v_0 q_h = s_h + s_e$ yield
+gives $p_l$ and $q_l$, and `exact_mul_add` forms $e_r \approx u_0 p_h - a'$ and
+$e_i \approx v_0 q_h - B'$ so that
 
 $$
-\hat R_r = \operatorname{RN}\bigl(u_0 p_l + \operatorname{RN}(\operatorname{RN}(r_h - a') + r_e)\bigr),
+\hat R_r = \operatorname{RN}(u_0 p_l + e_r),
 \qquad
-\hat R_i = \operatorname{RN}\bigl(v_0 q_l + \operatorname{RN}(\operatorname{RN}(s_h - B') + s_e)\bigr).
+\hat R_i = \operatorname{RN}(v_0 q_l + e_i).
 $$
 
-For $|a'| \ge 2|W_0^3 - Z|$, $r_h - a'$ is exact by Sterbenz's lemma; for
+Under `Fma`, `exact_mul_add` rounds $u_0 p_h - a'$ once (error at
+most $u|u_0 p_h - a'|$). Under `Dekker`, with $u_0 p_h = r_h + r_e$, for
+$|a'| \ge 2|W_0^3 - Z|$, $r_h - a'$ is exact by Sterbenz's lemma; for
 smaller $|a'|$, $|r_h - a'| \le 5.01|W_0^3 - Z|$, so its rounding adds at most
-$5.01 u |W_0^3 - Z|$. The same holds for $s_h - B'$ (always exact in octant
+$5.01 u |W_0^3 - Z|$. The same holds for $v_0 q_h - B'$ (always exact in octant
 $0$, where $B' = v(3u^2 - v^2) \ge 2.928 u^2 v$). If $v_0 < 2^{-485}$,
 $v_0^2 < 2^{-970}$ loses exactness in `Dekker::two_product(v0, v0)` (the error
 term underflows below $2^{-1022}$) with error at
@@ -270,7 +275,7 @@ $|\operatorname{Im} w| \ge 0.27 B |z|^{-2/3} \ge 2^{-753}$.
 A finite $z$ with $b \ne 0$ outside the fast path is scaled by $8^{-m}$, with
 $m = \lfloor \operatorname{exponent}(\max(|a|, B)) / 3 \rfloor$: the larger
 scaled magnitude lies in $[1, 8)$ exactly, and $w$ is scaled by $2^m$ at the
-end under `Dekker`.
+end in `ExtremeComplexCbrt` (`Fma` or `Dekker`, bounded by `Dekker`).
 
 #### $a > 0$ and $|B'| < 2^{-450}$
 
@@ -300,7 +305,8 @@ $\operatorname{Re} w \ge |w|/2$.
 
 Either both scaled magnitudes are at least $2^{-450}$, or $|a'| < 2^{-450}$,
 or $a < 0$ and $|B'| < 2^{-450}$. In all three cases `octant_cbrt` applies to
-$(a', B')$ with `Dekker`: if the tiny coordinate underflows during scaling by
+$(a', B')$ in `ExtremeComplexCbrt` (`Fma` or `Dekker`, bounded by `Dekker`): if
+the tiny coordinate underflows during scaling by
 $8^{-m}$, the perturbation is at most $2^{-1075}$ against a result whose
 components are both at least $0.49$ (since $a > 0, |B'| < 2^{-450}$ was
 already handled). Scaling by $2^m$ ($m \ge -358$) is exact, preserving the

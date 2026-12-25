@@ -226,9 +226,7 @@ fn ref_ln_1p(z: &Mpc, precision: u32) -> Mpc {
 /// $\ln z / \ln b$ (complex `log`).
 fn ref_base_logarithm(z: &Mpc, base: &Mpc, precision: u32) -> Mpc {
     let regular = |w: &Mpc| {
-        w.real().is_finite()
-            && w.imag().is_finite()
-            && !(w.real().is_zero() && w.imag().is_zero())
+        w.real().is_finite() && w.imag().is_finite() && !(w.real().is_zero() && w.imag().is_zero())
     };
     let unit = base.real() == &1 && base.imag().is_zero();
     if !(regular(z) && regular(base)) || unit {
@@ -293,9 +291,7 @@ fn ref_base_logarithm(z: &Mpc, base: &Mpc, precision: u32) -> Mpc {
 fn ref_base_logarithm_magnitude(operands: &[Mpc; 3], precision: u32) -> [Option<Float>; 2] {
     let [z, b, ..] = operands;
     let regular = |w: &Mpc| {
-        w.real().is_finite()
-            && w.imag().is_finite()
-            && !(w.real().is_zero() && w.imag().is_zero())
+        w.real().is_finite() && w.imag().is_finite() && !(w.real().is_zero() && w.imag().is_zero())
     };
     if !(regular(z) && regular(b)) || (b.real() == &1 && b.imag().is_zero()) {
         return [None, None];

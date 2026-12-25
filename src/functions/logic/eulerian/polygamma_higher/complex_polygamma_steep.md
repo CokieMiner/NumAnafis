@@ -9,13 +9,13 @@ certified in `complex_polygamma_higher.py`.
 | Test | Domain | Guarantee |
 |---|---|---|
 | `steep_em` (32 / 160 terms) | $y \ge 3s/16$ | Exact signed overflow when sign test clears `WEDGE_MARGIN` / `2^-74` |
-| `steep_geometric` | $y < 3s/16$ | Exact signed overflow when scaled test clears $7/L + \text{margin}$ |
-| `steep_differences` (order 16) | $y < 3s/16$, $\vert 1 - q\vert L \ge 20$ | Exact signed overflow when test clears $C r^{15}/\vert 1 - q\vert^{16}$ + arithmetic |
-| `resonant_hurwitz` | $y < 3s/16$, $L > 3072$, $\max(x/L, \vert\delta\vert L) \le 64$ | Exact signed overflow via demodulated 12-point Gauss–Legendre quadrature |
+| `SteepGeometric` | $y < 3s/16$ | Exact signed overflow when scaled test clears $7/L + \text{margin}$ |
+| `SteepDifferences` (order 16) | $y < 3s/16$, $\vert 1 - q\vert L \ge 20$ | Exact signed overflow when test clears $C r^{15}/\vert 1 - q\vert^{16}$ + arithmetic |
+| `ResonantHurwitz` | $y < 3s/16$, $L > 3072$, $\max(x/L, \vert\delta\vert L) \le 64$ | Exact signed overflow via demodulated 12-point Gauss–Legendre quadrature |
 | `steep_expm1` | $\vert z\vert 2^{-k} < 1/4$ | 20-term Taylor + $k$ squarings $v \leftarrow v(2 + v)$ in `[Wide; 2]` |
 
 Write $F(t) = (z/(z + t))^{s}$, $b = e^{-is\arg z}$ ($|b - \hat b| < 2^{-90}$
-from `wedge_phase` in `complex_polygamma_overflow.md`), $L = y/\sqrt{s}$,
+from `WedgePhase` in `complex_polygamma_overflow.md`), $L = y/\sqrt{s}$,
 $r = 1/L < 1/255$, $a = s/z = \alpha - i\beta$,
 $\delta = \beta - 2\pi\operatorname{round}(\beta/(2\pi))$, and $q = e^{-a}$.
 
@@ -41,7 +41,7 @@ arithmetic error below $2^{-75}$ per component (tested against `TIGHT_EM_MARGIN`
 $= 2^{-74}$ plus any Fourier correction allowance). Unresolved coordinates fall
 back to the direct-sum retry in `complex_polygamma_overflow.md`.
 
-## First-order geometric test (`steep_geometric`, $y < 3s/16$)
+## First-order geometric test (`SteepGeometric`, $y < 3s/16$)
 
 With $\Delta_{q}F(k) = F(k) - qF(k - 1)$,
 
@@ -57,7 +57,7 @@ error in $b(1 - \bar q)$ (scaled by $|1 - q|^{2} < 5$) by $6.01r$. Testing
 against $7r$ plus `WEDGE_MARGIN` leaves at least $r/2 > 2^{-31}$ before
 dividing by $|1 - q|^{2}$.
 
-## Sixteenth-order difference expansion (`steep_differences`, $|1 - q|L \ge 20$)
+## Sixteenth-order difference expansion (`SteepDifferences`, $|1 - q|L \ge 20$)
 
 Iterating the backward difference identity to order 16 yields
 
@@ -98,14 +98,14 @@ $|\alpha| > 1$, $|d| > 0.63$ and `FixedPower::exponential_wide` suffices.
 - **Arithmetic margin:** For $|\alpha| \le 1$, the derivative with respect to
   $q$ is bounded by $2/|1 - q|^{2}$, so $4e_{q}/|1 - q|^{2}$ plus
   $2^{-76}/|1 - q|$ covers coefficient recurrence, Horner evaluation, and
-  `wedge_phase`. For $|\alpha| > 1$, $2^{-40}/|1 - q|$ covers the fixed-point
+  `WedgePhase`. For $|\alpha| > 1$, $2^{-40}/|1 - q|$ covers the fixed-point
   exponential and arithmetic.
-- **Overlap with `resonant_hurwitz`:** Whenever $L > 3072$ and
+- **Overlap with `ResonantHurwitz`:** Whenever $L > 3072$ and
   $\max(x/L, |\delta|L) > 64$, either $\alpha > 1/4$ ($|1 - q|L > 450$),
   $x/L > 64$ ($|1 - q|L > 56$), or $|\delta|L > 64$ ($|1 - q|L > 35$), all
   above $|1 - q|L \ge 20$.
 
-## Near-resonant quadrature (`resonant_hurwitz`, $L > 3072$, $\max(x/L, |\delta|L) \le 64$)
+## Near-resonant quadrature (`ResonantHurwitz`, $L > 3072$, $\max(x/L, |\delta|L) \le 64$)
 
 Removing the nearest harmonic $m = \operatorname{round}(sy/(2\pi|z|^{2}))$
 leaves the slowly varying function $G(v) = (z/(z + Lv))^{s}e^{-2\pi imLv}$,

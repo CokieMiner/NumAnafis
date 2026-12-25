@@ -183,7 +183,10 @@ impl Number {
         div_owned_borrowed,
         div_borrowed_owned,
         Self::div_real,
-        Self::real_div,
+        |scalar: &Real, value: &Complex| Complex {
+            re: scalar.clone(),
+            im: Real::zero(),
+        } / value,
         /
     );
 
@@ -202,15 +205,6 @@ impl Number {
             re: &value.re / scalar,
             im: &value.im / scalar,
         }
-    }
-
-    /// Divides a real scalar by a complex value through checked/scaled complex division.
-    #[inline]
-    fn real_div(scalar: &Real, value: &Complex) -> Complex {
-        Complex {
-            re: scalar.clone(),
-            im: Real::zero(),
-        } / value
     }
 }
 

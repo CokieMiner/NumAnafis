@@ -36,7 +36,7 @@ certifies the constants, the accumulation budget, and the error sums.
   axis, $B(z, 1) = 1/z$ via `ComplexQuotient::reciprocal` (`quotient.md`).
 - **Symmetry and conjugation:** On `fast`, TwoSum of $a + b$ and
   $(L_{a} + L_{b}) - L_{s}$ are symmetric in $(a, b)$ and commute with
-  conjugation. On `complete`, imaginary `-0.0` normalizes to `+0.0`, operands
+  conjugation. On `CompleteComplexBeta`, imaginary `-0.0` normalizes to `+0.0`, operands
   sort canonically to $(p, q)$ with $\lVert p\rVert_{\infty} \ge \lVert q\rVert_{\infty}$,
   a conjugate pair $q = \bar p$ forces $+0.0$ in the imaginary output, and a
   pair with negative leading imaginary part conjugates both operands before
@@ -58,7 +58,7 @@ $|s_{\text{im}}| \ge 2^{-400}$ (with $|s_{\text{re}}|, |s_{\text{im}}| < 128$):
 2. `TwoSum` combines $E = L_{a} + L_{b} - L_{s}$ and combines the reflection
    parities $p_{1} \oplus p_{2} \oplus p_{3}$.
 3. If $|E_{\text{re}}| \ge 700$ or any log-gamma evaluation falls back, control
-   passes to `complete`; otherwise `Angle::radians_sum` ($|E_{\text{im}}| < 1400 < 2^{18}$)
+   passes to `CompleteComplexBeta`; otherwise `Angle::radians_sum` ($|E_{\text{im}}| < 1400 < 2^{18}$)
    and `Power::reduce_sum` with complex rotation evaluate $\pm e^{E}$.
 
 ## Error sums and bounds
@@ -70,5 +70,5 @@ evaluations on $(-64, 64)^4$ together with the cold fixed-point budget of
 - Fast path (`Fma`): $\eta \le 2^{-56.22}$, giving $0.5$ ULP $+ 2^{-2.38}$ ULP($S$) $< 0.5$ ULP $+ 2^{-2}$ ULP($S$);
 - Fast path (`Dekker`): $\eta \le 2^{-56.00}$, giving $0.5$ ULP $+ 2^{-2.10}$ ULP($S$) $< 0.5$ ULP $+ 2^{-2}$ ULP($S$)
   (and on a subnormal component, $0.75$ ULP $+ 1.5\eta/u$ ULP($S$) $< 0.75$ ULP $+ 2^{-2}$ ULP($S$));
-- Cold path (`Dekker`, `complex_beta_series.md`): within $0.5$ ULP $+ 2^{-4}$ ULP($S$)
+- Cold path (`Fma` / `Dekker`, `complex_beta_series.md`): within $0.5$ ULP $+ 2^{-4}$ ULP($S$)
   (subnormal components within $0.75$ ULP $+ 2^{-4}$ ULP($S$) $< 0.75$ ULP $+ 2^{-2}$ ULP($S$)).

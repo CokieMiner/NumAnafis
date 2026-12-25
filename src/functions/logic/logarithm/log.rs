@@ -11,7 +11,7 @@
 //! `log.py` generates the tables and certifies them with the constants, the
 //! polynomials, and the error sums.
 
-use super::{Dekker, Kernel, Multiplier, Reduction};
+use super::{Kernel, Multiplier, Reduction};
 
 /// The base of a logarithm kernel.
 pub const NATURAL_LOGARITHM: usize = 0;
@@ -115,7 +115,7 @@ impl<const BASE: usize> Kernel for Binary64Logarithm<BASE> {
             let (high, tail) = Reduction::new::<M, BASE>(word).evaluate::<M, BASE>(-0.0);
             high + tail
         } else {
-            extreme::<BASE>(x)
+            ExtremeLogarithm::<BASE>::evaluate_cold(x, (), ())
         }
     }
 }
@@ -139,7 +139,7 @@ impl Kernel for Binary64Ln1p {
         if x > -1.0 && x < f64::from_bits(0x7fc0_0000_0000_0000) {
             Reduction::ln_1p::<M>(x)
         } else {
-            extreme_ln_1p(x)
+            ExtremeLn1p::evaluate_cold(x, (), ())
         }
     }
 }
@@ -173,7 +173,7 @@ impl Kernel for Binary64Log {
                     .evaluate::<M, NATURAL_LOGARITHM>(-0.0),
             )
         } else {
-            extreme_log(x, base)
+            ExtremeLog::evaluate_cold(x, base, ())
         }
     }
 }
@@ -275,65 +275,104 @@ impl Kernel for Binary32Log {
                 .evaluate32::<M, NATURAL_LOGARITHM>();
             (numerator / denominator) as f32
         } else {
-            extreme_log(f64::from(x), f64::from(base)) as f32
+            ExtremeLog::evaluate_cold(f64::from(x), f64::from(base), ()) as f32
         }
     }
 }
 
 /// $\ln(1 + x)$ for NaN, $x \le -1$, and $x \ge 2^{1021}$, where it is
 /// $\ln x$ plus less than $2^{-1021}$.
-#[cold]
-#[inline(never)]
-fn extreme_ln_1p(x: f64) -> f64 {
-    if x.is_nan() {
-        x + x
-    } else if x.to_bits() == 0xbff0_0000_0000_0000 {
-        f64::NEG_INFINITY
-    } else if x < -1.0 {
-        f64::NAN
-    } else {
-        Binary64Logarithm::<NATURAL_LOGARITHM>::run::<Dekker>(x, (), ())
+#[derive(Clone, Copy, Debug)]
+struct ExtremeLn1p;
+
+impl Kernel for ExtremeLn1p {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        if x.is_nan() {
+            x + x
+        } else if x.to_bits() == 0xbff0_0000_0000_0000 {
+            f64::NEG_INFINITY
+        } else if x < -1.0 {
+            f64::NAN
+        } else {
+            Binary64Logarithm::<NATURAL_LOGARITHM>::run::<M>(x, (), ())
+        }
     }
 }
 
 /// $\log_{b} x$ where an operand is not positive normal or $b = 1$.
-#[cold]
-#[inline(never)]
-fn extreme_log(x: f64, base: f64) -> f64 {
-    if x > 0.0
-        && x < f64::INFINITY
-        && base > 0.0
-        && base < f64::INFINITY
-        && base.to_bits() != 0x3ff0_0000_0000_0000
-    {
-        Dekker::quotient(
-            Reduction::new::<Dekker, NATURAL_LOGARITHM>(Reduction::word(x))
-                .evaluate::<Dekker, NATURAL_LOGARITHM>(-0.0),
-            Reduction::new::<Dekker, NATURAL_LOGARITHM>(Reduction::word(base))
-                .evaluate::<Dekker, NATURAL_LOGARITHM>(-0.0),
-        )
-    } else {
-        Binary64Logarithm::<NATURAL_LOGARITHM>::run::<Dekker>(x, (), ())
-            / Binary64Logarithm::<NATURAL_LOGARITHM>::run::<Dekker>(base, (), ())
+#[derive(Clone, Copy, Debug)]
+struct ExtremeLog;
+
+impl Kernel for ExtremeLog {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, base: f64, (): ()) -> f64 {
+        if x > 0.0
+            && x < f64::INFINITY
+            && base > 0.0
+            && base < f64::INFINITY
+            && base.to_bits() != 0x3ff0_0000_0000_0000
+        {
+            M::quotient(
+                Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(x))
+                    .evaluate::<M, NATURAL_LOGARITHM>(-0.0),
+                Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(base))
+                    .evaluate::<M, NATURAL_LOGARITHM>(-0.0),
+            )
+        } else {
+            Binary64Logarithm::<NATURAL_LOGARITHM>::run::<M>(x, (), ())
+                / Binary64Logarithm::<NATURAL_LOGARITHM>::run::<M>(base, (), ())
+        }
     }
 }
 
 /// NaN, zeros, negative and infinite operands, and subnormal operands.
-#[cold]
-#[inline(never)]
-fn extreme<const BASE: usize>(x: f64) -> f64 {
-    if x.is_nan() {
-        x + x
-    } else if x == 0.0 {
-        f64::NEG_INFINITY
-    } else if x < 0.0 {
-        f64::NAN
-    } else if x == f64::INFINITY {
-        x
-    } else {
-        let (high, tail) =
-            Reduction::new::<Dekker, BASE>(Reduction::word(x)).evaluate::<Dekker, BASE>(-0.0);
-        high + tail
+#[derive(Clone, Copy, Debug)]
+struct ExtremeLogarithm<const BASE: usize>;
+
+impl<const BASE: usize> Kernel for ExtremeLogarithm<BASE> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        if x.is_nan() {
+            x + x
+        } else if x == 0.0 {
+            f64::NEG_INFINITY
+        } else if x < 0.0 {
+            f64::NAN
+        } else if x == f64::INFINITY {
+            x
+        } else {
+            let (high, tail) =
+                Reduction::new::<M, BASE>(Reduction::word(x)).evaluate::<M, BASE>(-0.0);
+            high + tail
+        }
     }
 }
 

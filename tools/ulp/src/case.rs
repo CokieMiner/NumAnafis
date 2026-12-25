@@ -370,6 +370,7 @@ impl Function {
         table.extend(Self::lambert());
         table.extend(Self::hermite());
         table.extend(Self::legendre());
+        table.extend(Self::bessel());
         table
     }
 

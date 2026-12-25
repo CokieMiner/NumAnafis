@@ -125,7 +125,8 @@ $0.5 + \tfrac12(0.5 + 0.028074) < 0.75 + 2^{-6}$ subnormal ulps.
 ## Binary64 cold path
 
 The operands with $|a| \ge 708$ or $|b| < 2^{-500}$, and the infinities of
-$a$, run the evaluation above with `Dekker`.
+$a$, dispatch via `ExtremeComplexExponential` (`Fma` or `Dekker`, bounded by
+`Dekker`) and run the evaluation above.
 
 - **Tiny $b$.** For $|b| < 2^{-500}$, $\sin b = b$ and $\cos b = 1$ within a
   relative $2^{-1000}$. The kernel uses $(2^{500}b, 0)$ for the sine, exact
@@ -204,7 +205,8 @@ $-1022 \le m \le 1022$, so $2^m$ is normal, and the bounds follow as for
 $e^z$: $0.5 + 2^{-5}$ and $0.5 + 2^{-4}$ ULP, subnormal components
 $0.75 + 2^{-6}$ and $0.75 + 2^{-5}$.
 
-**Cold path.** As for $e^z$, with `Dekker`:
+**Cold path.** As for $e^z$ (via `ExtremeComplexExponential`, `Fma` or
+`Dekker`):
 
 - $b = \pm 0$ gives the real `exp2` or `exp10` and the zero $b$; the other
   special values are those of $e^z$, as $zc$ has the classes and signs of

@@ -37,26 +37,11 @@ impl Quad {
     /// Certified 256-bit $\ln 2$.
     pub const LN_2: Self = Self::from_parts(false, -1, Tables::LN_2_QUAD);
 
-    /// Normalize a five-word significand into four words with leading bit 1
-    /// (or `ZERO` if all words vanish).
-    fn norm(neg: bool, mut exp: i64, raw: [u64; 5]) -> Self {
-        let Some(idx) = raw.iter().position(|&w| w != 0) else {
-            return Self::ZERO;
-        };
-        let lz = raw.get(idx).copied().unwrap_or(0).leading_zeros();
-        exp -= i64::try_from(idx).unwrap_or(0) * 64 + i64::from(lz);
-        let mut words = [0_u64; 4];
-        for (slot_idx, slot) in words.iter_mut().enumerate() {
-            let cur = raw.get(idx + slot_idx).copied().unwrap_or(0);
-            let nxt = raw.get(idx + slot_idx + 1).copied().unwrap_or(0);
-            *slot = if lz == 0 {
-                cur
-            } else {
-                (cur << lz) | (nxt >> (64 - lz))
-            };
-        }
-        Self { neg, exp, words }
-    }
+    /// Certified 256-bit Euler–Mascheroni constant $\gamma$.
+    pub const EULER_GAMMA: Self = Self::from_parts(false, -1, Tables::EULER_GAMMA_QUAD);
+
+    /// Certified 256-bit $\ln\sqrt{2\pi}$.
+    const LOG_ROOT_TWO_PI: Self = Self::from_parts(false, -1, Tables::LOG_ROOT_TWO_PI_QUAD);
 
     /// Exact unsigned integer conversion.
     pub fn from_u64(v: u64) -> Self {
@@ -90,11 +75,6 @@ impl Quad {
         Self { neg, exp, words }
     }
 
-    /// Fractional value $0.w_{1}w_{2}w_{3}w_{4}w_{5}$ from a 20-word turn-table row.
-    pub fn from_turn_row(row: &[u64; 20]) -> Self {
-        Self::norm(false, -1, [row[1], row[2], row[3], row[4], row[5]])
-    }
-
     /// Whether the value is zero.
     #[inline]
     pub const fn is_zero(self) -> bool {
@@ -105,6 +85,12 @@ impl Quad {
     #[inline]
     pub const fn exponent(self) -> i64 {
         self.exp
+    }
+
+    /// Magnitude $|v|$ (leaving zero unchanged).
+    #[inline]
+    pub const fn abs(self) -> Self {
+        Self { neg: false, ..self }
     }
 
     /// Positive significand scaled into $[1/2, 1)$ (keeping zero unchanged).
@@ -303,7 +289,9 @@ impl Quad {
             return Self::ZERO;
         }
         let k = Rounding::round(approx * (1.0 / Tables::LN_2[0])) as i64;
-        let w = self.add(Self::from_i64(k).mul(Self::LN_2).negated()).scale(-4);
+        let w = self
+            .add(Self::from_i64(k).mul(Self::LN_2).negated())
+            .scale(-4);
         let (mut acc, mut fact) = (Self::ONE, Self::ONE);
         for j in (1_u64..=30).rev() {
             fact = fact.mul(Self::from_u64(j));
@@ -390,6 +378,107 @@ impl Quad {
         }
     }
 
+    /// Tangent-number Bernoulli table $|B_{2j}|/(2j)!$ for $j = 1, \dots, 25$.
+    pub fn bernoulli_over_fac() -> [Self; 26] {
+        let mut table = [Self::ZERO; 26];
+        table[1] = Self::ONE;
+        for j in 2..=25_usize {
+            let mut s = Self::ZERO;
+            for k in 1..j {
+                let tk = table.get(k).copied().unwrap_or(Self::ZERO);
+                let tjk = table.get(j - k).copied().unwrap_or(Self::ZERO);
+                s = s.add(tk.mul(tjk));
+            }
+            if let Some(slot) = table.get_mut(j) {
+                *slot = s.mul(Self::from_u64(u64::try_from(2 * j - 1).unwrap_or(1)).recip());
+            }
+        }
+        for (j, slot) in table.iter_mut().enumerate().skip(1) {
+            let j_u = u64::try_from(j).unwrap_or(1);
+            *slot = slot
+                .scale(-2 * i64::try_from(j).unwrap_or(0))
+                .mul(Self::from_u64((1_u64 << (2 * j_u)) - 1).recip());
+        }
+        table
+    }
+
+    /// 256-bit $\ln\Gamma(z)$ for $z > 0$ via recurrence to $z \ge 128$ and
+    /// 25-term Stirling series (`legendre.py`).
+    pub fn lgamma_pos(mut z: Self) -> Self {
+        let mut prod = Self::ONE;
+        let mut shift_log = Self::ZERO;
+        while z.exponent() < 7 {
+            prod = prod.mul(z);
+            z = z.add(Self::ONE);
+            if prod.exponent() > 200 || prod.exponent() < -200 {
+                shift_log = shift_log.add(prod.ln());
+                prod = Self::ONE;
+            }
+        }
+        shift_log = shift_log.add(prod.ln());
+        let b_fac = Self::bernoulli_over_fac();
+        let inv_z = z.recip();
+        let inv_z2 = inv_z.mul(inv_z);
+        let (mut pow, mut fac, mut tail) = (inv_z, Self::ONE, Self::ZERO);
+        for (j, &bf) in b_fac.iter().enumerate().skip(1) {
+            let j_u = u64::try_from(j).unwrap_or(1);
+            if j_u > 1 {
+                fac = fac.mul(Self::from_u64((2 * j_u - 3) * (2 * j_u - 2)));
+            }
+            let mag = bf.mul(fac).mul(pow);
+            tail = tail.add(if j & 1 == 0 { mag.negated() } else { mag });
+            pow = pow.mul(inv_z2);
+        }
+        let half = Self::ONE.scale(-1);
+        z.add(half.negated())
+            .mul(z.ln())
+            .add(z.negated())
+            .add(Self::LOG_ROOT_TWO_PI)
+            .add(tail)
+            .add(shift_log.negated())
+    }
+
+    /// 256-bit $\psi(z)$ for $z > 0$ via recurrence to $z \ge 128$ and 25-term
+    /// Stirling series (`legendre.py`).
+    pub fn digamma_pos(mut z: Self) -> Self {
+        let mut shift = Self::ZERO;
+        while z.exponent() < 7 {
+            shift = shift.add(z.recip());
+            z = z.add(Self::ONE);
+        }
+        let b_fac = Self::bernoulli_over_fac();
+        let inv_z = z.recip();
+        let inv_z2 = inv_z.mul(inv_z);
+        let (mut pow, mut fac, mut tail) = (inv_z2, Self::ONE, Self::ZERO);
+        for (j, &bf) in b_fac.iter().enumerate().skip(1) {
+            let j_u = u64::try_from(j).unwrap_or(1);
+            if j_u > 1 {
+                fac = fac.mul(Self::from_u64((2 * j_u - 2) * (2 * j_u - 1)));
+            }
+            let mag = bf.mul(fac).mul(pow);
+            tail = tail.add(if j & 1 == 1 { mag.negated() } else { mag });
+            pow = pow.mul(inv_z2);
+        }
+        z.ln()
+            .add(inv_z.scale(-1).negated())
+            .add(tail)
+            .add(shift.negated())
+    }
+
+    /// 256-bit $1/\Gamma(z)$ for finite $z$ via `lgamma_pos` and Euler
+    /// reflection.
+    pub fn rgamma(z: Self) -> Self {
+        if z.round() >= 0.5 {
+            return Self::lgamma_pos(z).negated().exp();
+        }
+        let (sin_z, _) = z.sin_cos_pi();
+        if sin_z.is_zero() {
+            return Self::ZERO;
+        }
+        let g_ref = Self::lgamma_pos(Self::ONE.add(z.negated())).exp();
+        sin_z.mul(Self::PI.recip()).mul(g_ref)
+    }
+
     /// Top 106 significand bits normalized into `Wide` (relative error
     /// $< 2^{-105}$).
     #[expect(
@@ -431,5 +520,26 @@ impl Quad {
         let fraction = u64::try_from(significand).unwrap_or(0) + u64::from(round_up);
         let exponent = self.exp.max(-1022);
         f64::from_bits(sign | (((exponent + 1022).cast_unsigned() << 52) + fraction))
+    }
+
+    /// Normalize a five-word significand into four words with leading bit 1
+    /// (or `ZERO` if all words vanish).
+    fn norm(neg: bool, mut exp: i64, raw: [u64; 5]) -> Self {
+        let Some(idx) = raw.iter().position(|&w| w != 0) else {
+            return Self::ZERO;
+        };
+        let lz = raw.get(idx).copied().unwrap_or(0).leading_zeros();
+        exp -= i64::try_from(idx).unwrap_or(0) * 64 + i64::from(lz);
+        let mut words = [0_u64; 4];
+        for (slot_idx, slot) in words.iter_mut().enumerate() {
+            let cur = raw.get(idx + slot_idx).copied().unwrap_or(0);
+            let nxt = raw.get(idx + slot_idx + 1).copied().unwrap_or(0);
+            *slot = if lz == 0 {
+                cur
+            } else {
+                (cur << lz) | (nxt >> (64 - lz))
+            };
+        }
+        Self { neg, exp, words }
     }
 }

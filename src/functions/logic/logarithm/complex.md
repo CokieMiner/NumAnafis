@@ -77,8 +77,8 @@ of $I$ (within $3u^2$) and scaled back by $2^{-601}$ in one rounding.
 
 **Beyond.** For $a \notin [2^{-500}, 2^{500})$ (finite and nonzero), the
 result is $\operatorname{RN}(H + \operatorname{RN}(T + c))$ with
-$\log_{b} a = H + T$ from `Reduction` with `Dekker` (subnormal $a$ through
-`Reduction::word`), and
+$\log_{b} a = H + T$ from `Reduction` in `CompleteComplexLogarithm` (`Fma` or
+`Dekker`; subnormal $a$ through `Reduction::word`), and
 $c = \operatorname{RN}(\operatorname{RN}(\ln(1 + \hat q^2)/2)\thinspace I_h)$
 with $\hat q = \operatorname{RN}(b/a)$ and `ln_1p`: the relative error of
 $\hat q^2$ is at most $3.01u$, so $c$ is within $1.6uI$ of

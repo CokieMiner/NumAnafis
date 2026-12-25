@@ -255,8 +255,16 @@ fn evaluator_special_functions_satisfy_scalar_and_complex_identities() {
         ((n(5).gamma().to_f64() - 24.0).abs(), 1e-12),
         ((n(2).polygamma(&n(3)).to_f64() - psi3_two).abs(), 1e-14),
         ((n(2).beta(&n(3)).to_f64() - 1.0 / 12.0).abs(), 1e-15),
-        (((&z + &n(1)).gamma() - &z * z.gamma()).abs().to_f64(), 1e-12),
-        ((z.beta(&w) - (z.gamma() * w.gamma()) / (&z + &w).gamma()).abs().to_f64(), 1e-12),
+        (
+            ((&z + &n(1)).gamma() - &z * z.gamma()).abs().to_f64(),
+            1e-12,
+        ),
+        (
+            (z.beta(&w) - (z.gamma() * w.gamma()) / (&z + &w).gamma())
+                .abs()
+                .to_f64(),
+            1e-12,
+        ),
         ((z.erf() + z.erfc() - n(1)).abs().to_f64(), 1e-12),
         ((n(2).zeta().to_f64() - pi_sq_6).abs(), 1e-15),
         (
@@ -279,8 +287,14 @@ fn evaluator_special_functions_satisfy_scalar_and_complex_identities() {
             .to_f64(),
             1e-14,
         ),
-        ((n(0).elliptic_k().to_f64() - core::f64::consts::FRAC_PI_2).abs(), 1e-15),
-        ((n(0).elliptic_e().to_f64() - core::f64::consts::FRAC_PI_2).abs(), 1e-15),
+        (
+            (n(0).elliptic_k().to_f64() - core::f64::consts::FRAC_PI_2).abs(),
+            1e-15,
+        ),
+        (
+            (n(0).elliptic_e().to_f64() - core::f64::consts::FRAC_PI_2).abs(),
+            1e-15,
+        ),
     ];
     for (err, tol) in approx_checks {
         assert!(err < tol, "error {err} >= tolerance {tol}");
@@ -289,9 +303,33 @@ fn evaluator_special_functions_satisfy_scalar_and_complex_identities() {
         z.hermite(&n(3)),
         z.assoc_legendre(&n(2), &n(1)),
         z.bessel_j(&n(1)),
+        z.bessel_y(&n(1)),
         z.bessel_i(&n(1)),
+        z.bessel_k(&n(1)),
     ] {
         assert!(unproved.is_nan());
+    }
+}
+
+#[test]
+fn evaluator_bessel_functions_match_exact_and_native_values() {
+    for (got, expected) in [
+        (n(0).bessel_j(&n(0)), n(1)),
+        (n(0).bessel_j(&n(3)), n(0)),
+        (n(0).bessel_j(&r(1, 2)), n(0)),
+        (n(0).bessel_i(&n(0)), n(1)),
+        (n(0).bessel_i(&n(-2)), n(0)),
+        (n(0).bessel_i(&r(3, 2)), n(0)),
+    ] {
+        assert_eq!(got, expected);
+    }
+    for (got, expected_bits) in [
+        (r(1, 2).bessel_j(&n(0)), 0x3fee_07f1_d54c_3f34_u64),
+        (r(1, 2).bessel_y(&n(0)), 0xbfdc_72fe_b3b7_b8a2_u64),
+        (r(1, 2).bessel_i(&n(0)), 0x3ff1_0407_2392_c800_u64),
+        (r(1, 2).bessel_k(&n(0)), 0x3fed_94d7_4dd7_16b0_u64),
+    ] {
+        assert!((got.to_f64() - f64::from_bits(expected_bits)).abs() < 1e-15);
     }
 }
 
@@ -400,7 +438,10 @@ fn lambert_evaluates_across_the_real_tiers_and_stays_nan_where_undefined() {
     }
     assert_eq!(n(-0.0).lambert_w(&n(-1)), n(f64::NEG_INFINITY));
     assert_eq!(
-        Real::from_int(0).lambert_w(&Real::zero()).to_f64().to_bits(),
+        Real::from_int(0)
+            .lambert_w(&Real::zero())
+            .to_f64()
+            .to_bits(),
         0.0_f64.to_bits()
     );
     // W_0(1) is the omega constant; the branch 1 is invalid and yields NaN.
@@ -427,7 +468,9 @@ fn hermite_keeps_exact_polynomial_values_and_evaluates_continuous_degrees() {
     assert_eq!(r(1, 2).hermite(&n(3)), n(-5));
     assert_eq!(r(1, 3).hermite(&n(2)), r(-14, 9));
     // Continuous degree projects cleanly to the binary64 kernel.
-    let half = Real::from_int(0).hermite(&Real::from_rational(RationalType::new(1, 2)));
+    let half = Real::from_int(0).hermite(&Real::from_rational(
+        RationalType::new(1, 2).expect("nonzero denominator"),
+    ));
     assert!(half.is_float());
     assert!((half.to_f64() - f64::from_bits(0x3fe6_1fae_65d5_de9c)).abs() < 1e-15);
     assert!(n(1).hermite(&n(f64::INFINITY)).is_nan());
@@ -451,10 +494,16 @@ fn legendre_keeps_exact_polynomial_values_and_evaluates_general_orders() {
 proptest! {
     #[test]
     fn exact_rational_roots_preserve_reduction(numerator in 1_i64..30000, denominator in 1_u64..30000) {
-        let ratio = RationalType::from_parts(numerator, denominator);
+        let ratio = RationalType::from_parts(numerator, denominator).expect("positive denominator");
         let expected = Real::from_rational(ratio.clone());
-        let square = Real::from_rational(RationalType::from_parts(ratio.numer().pow(2), ratio.denom().pow(2)));
-        let cube = Real::from_rational(RationalType::from_parts(ratio.numer().pow(3), ratio.denom().pow(3)));
+        let square = Real::from_rational(
+            RationalType::from_parts(ratio.numer().pow(2), ratio.denom().pow(2))
+                .expect("positive denominator"),
+        );
+        let cube = Real::from_rational(
+            RationalType::from_parts(ratio.numer().pow(3), ratio.denom().pow(3))
+                .expect("positive denominator"),
+        );
         prop_assert_eq!(&square.sqrt(), &expected);
         prop_assert_eq!(&cube.cbrt(), &expected);
         prop_assert_eq!((-cube).cbrt(), -&expected);

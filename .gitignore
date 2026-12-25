@@ -3,6 +3,7 @@ target
 !/tools/requirements.txt
 Cargo.lock
 .env
+.venv
 *.pyc
 .vscode
 *.json

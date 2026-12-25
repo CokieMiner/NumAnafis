@@ -16,7 +16,7 @@ use core::f64::consts::FRAC_1_SQRT_2;
 
 use crate::types::Complex;
 
-use super::{Binary, ComplexQuotient, Dekker, Kernel, Multiplier, Root};
+use super::{Binary, ComplexQuotient, Kernel, Multiplier, Root};
 
 /// Euclidean norm of two values of one native format.
 pub trait Hypotenuse: Sized {
@@ -178,7 +178,7 @@ impl Kernel for Binary64Hypot {
             let (root, remainder) = norm::<M>(left, right);
             root + remainder / (root + root)
         } else {
-            extreme_hypot(left, right)
+            ExtremeHypot::evaluate_cold(left, right, ())
         }
     }
 }
@@ -202,7 +202,7 @@ impl Kernel for Binary64Direction {
         if moderate::<450>(value.re, value.im) {
             direction::<M>(value.re, value.im)
         } else {
-            extreme_direction(value)
+            ExtremeDirection::evaluate_cold(value, (), ())
         }
     }
 }
@@ -236,8 +236,186 @@ impl<const RECIPROCAL: bool> Kernel for Binary64Root<RECIPROCAL> {
             let (large, small, sign) = finish::<M, RECIPROCAL>(value.im, parts);
             SquareRoot::orient(value.re, sign, large, small)
         } else {
-            extreme_root::<RECIPROCAL>(value)
+            ExtremeRoot::<RECIPROCAL>::evaluate_cold(value, (), ())
         }
+    }
+}
+
+/// Operands outside the moderate range: IEEE special values, an integer
+/// square root for two subnormals, and otherwise the moderate kernel on
+/// operands scaled by the larger one's exponent.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeHypot;
+
+impl Kernel for ExtremeHypot {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(left: f64, right: f64, (): ()) -> f64 {
+        if left.is_infinite() || right.is_infinite() {
+            return f64::INFINITY;
+        }
+        if left.is_nan() || right.is_nan() {
+            return f64::NAN;
+        }
+        let (first, second) = (left.abs(), right.abs());
+        let (larger, smaller) = if first >= second {
+            (first, second)
+        } else {
+            (second, first)
+        };
+        if larger == 0.0 {
+            return 0.0;
+        }
+        if larger < f64::MIN_POSITIVE {
+            // Both are integers times 2^-1074; round the integer root to nearest.
+            let (large, small) = (u128::from(larger.to_bits()), u128::from(smaller.to_bits()));
+            let square = large * large + small * small;
+            let root = square.isqrt();
+            let rounded = root + u128::from(square - root * root > root);
+            return u64::try_from(rounded).map_or(f64::NAN, f64::from_bits);
+        }
+        let exponent = larger.exponent();
+        let scaled = smaller.scale(-exponent);
+        // A smaller operand below 2^-450 of the larger changes the norm by less
+        // than 2^-900 of it.
+        if scaled < f64::from_bits(0x23d0_0000_0000_0000) {
+            return larger;
+        }
+        let (root, remainder) = norm::<M>(larger.scale(-exponent), scaled);
+        (root + remainder / (root + root)).scale(exponent)
+    }
+}
+
+/// Directions outside the moderate range: NaN for a NaN component, zeros
+/// unchanged, unit or diagonal directions for infinities, and otherwise the
+/// moderate kernel on components scaled by the larger one's exponent. A
+/// component below $2^{-450}$ of the other is divided by the other alone.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeDirection;
+
+impl Kernel for ExtremeDirection {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(value: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let Complex { re, im } = value;
+        if re.is_nan() || im.is_nan() {
+            return Complex {
+                re: f64::NAN,
+                im: f64::NAN,
+            };
+        }
+        if re == 0.0 && im == 0.0 {
+            return value;
+        }
+        if re.is_infinite() || im.is_infinite() {
+            let unit = |component: f64, other: f64| {
+                let magnitude = match (component.is_infinite(), other.is_infinite()) {
+                    (true, true) => FRAC_1_SQRT_2,
+                    (true, false) => 1.0,
+                    (false, _) => 0.0,
+                };
+                magnitude.copysign(component)
+            };
+            return Complex {
+                re: unit(re, im),
+                im: unit(im, re),
+            };
+        }
+        let exponent = re.abs().max(im.abs()).exponent();
+        let (real, imaginary) = (re.scale(-exponent), im.scale(-exponent));
+        let negligible = f64::from_bits(0x23d0_0000_0000_0000);
+        if real.abs() < negligible {
+            Complex {
+                re: re / im.abs(),
+                im: 1.0_f64.copysign(im),
+            }
+        } else if imaginary.abs() < negligible {
+            Complex {
+                re: 1.0_f64.copysign(re),
+                im: im / re.abs(),
+            }
+        } else {
+            direction::<M>(real, imaginary)
+        }
+    }
+}
+
+/// Roots outside the moderate range: special values (and their reciprocals),
+/// and otherwise the moderate kernel on components scaled by an even power of
+/// two so the larger lies in $[1, 4)$. A component below $2^{-450}$ of the
+/// other is dropped from the norm; a dropped $y$ still divides $2T$ after
+/// scaling to $[1, 2)$ on its own.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeRoot<const RECIPROCAL: bool>;
+
+impl<const RECIPROCAL: bool> Kernel for ExtremeRoot<RECIPROCAL> {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(value: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let Complex { re, im } = value;
+        if !(re.is_finite() && im.is_finite()) || (re == 0.0 && im == 0.0) {
+            let root = special_root(re, im);
+            return if RECIPROCAL {
+                ComplexQuotient::reciprocal(root)
+            } else {
+                root
+            };
+        }
+        let half = re.abs().max(im.abs()).exponent().div_euclid(2);
+        let (real, imaginary) = (re.abs().scale(-2 * half), im.abs().scale(-2 * half));
+        let negligible = f64::from_bits(0x23d0_0000_0000_0000);
+        // sqrt scales by 2^half and 1/sqrt by 2^-half; a separately scaled y adds
+        // its own exponent to the small part.
+        let large_exponent = if RECIPROCAL { -half } else { half };
+        // Test y itself: its scaled value can underflow to zero.
+        let (parts, small_exponent) = if imaginary < negligible && im != 0.0 {
+            let exponent = im.abs().exponent();
+            (
+                SquareRoot::parts::<M, false>(
+                    (real, 0.0),
+                    (0.0, 0.0),
+                    (im.abs().scale(-exponent), 0.0),
+                ),
+                large_exponent + exponent - 2 * half,
+            )
+        } else {
+            let kept = if real < negligible { 0.0 } else { real };
+            (
+                SquareRoot::parts::<M, false>((kept, 0.0), (imaginary, 0.0), (imaginary, 0.0)),
+                large_exponent,
+            )
+        };
+        let (large, small, sign) = finish::<M, RECIPROCAL>(im, parts);
+        SquareRoot::orient(
+            re,
+            sign,
+            large.scale(large_exponent),
+            small.scale(small_exponent),
+        )
     }
 }
 
@@ -393,147 +571,7 @@ impl SquareRoot {
 fn norm<M: Multiplier>(left: f64, right: f64) -> (f64, f64) {
     let (sum, low) = M::sum_of_squares(left, right);
     let root = Root::sqrt(sum);
-    let (square, square_error) = M::two_product(root, root);
-    (root, ((sum - square) - square_error) + low)
-}
-
-/// Operands outside the moderate range: IEEE special values, an integer
-/// square root for two subnormals, and otherwise the moderate kernel on
-/// operands scaled by the larger one's exponent.
-#[cold]
-#[inline(never)]
-fn extreme_hypot(left: f64, right: f64) -> f64 {
-    if left.is_infinite() || right.is_infinite() {
-        return f64::INFINITY;
-    }
-    if left.is_nan() || right.is_nan() {
-        return f64::NAN;
-    }
-    let (first, second) = (left.abs(), right.abs());
-    let (larger, smaller) = if first >= second {
-        (first, second)
-    } else {
-        (second, first)
-    };
-    if larger == 0.0 {
-        return 0.0;
-    }
-    if larger < f64::MIN_POSITIVE {
-        // Both are integers times 2^-1074; round the integer root to nearest.
-        let (large, small) = (u128::from(larger.to_bits()), u128::from(smaller.to_bits()));
-        let square = large * large + small * small;
-        let root = square.isqrt();
-        let rounded = root + u128::from(square - root * root > root);
-        return u64::try_from(rounded).map_or(f64::NAN, f64::from_bits);
-    }
-    let exponent = larger.exponent();
-    let scaled = smaller.scale(-exponent);
-    // A smaller operand below 2^-450 of the larger changes the norm by less
-    // than 2^-900 of it.
-    if scaled < f64::from_bits(0x23d0_0000_0000_0000) {
-        return larger;
-    }
-    let (root, remainder) = norm::<Dekker>(larger.scale(-exponent), scaled);
-    (root + remainder / (root + root)).scale(exponent)
-}
-
-/// Directions outside the moderate range: NaN for a NaN component, zeros
-/// unchanged, unit or diagonal directions for infinities, and otherwise the
-/// moderate kernel on components scaled by the larger one's exponent. A
-/// component below $2^{-450}$ of the other is divided by the other alone.
-#[cold]
-#[inline(never)]
-fn extreme_direction(value: Complex<f64>) -> Complex<f64> {
-    let Complex { re, im } = value;
-    if re.is_nan() || im.is_nan() {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NAN,
-        };
-    }
-    if re == 0.0 && im == 0.0 {
-        return value;
-    }
-    if re.is_infinite() || im.is_infinite() {
-        let unit = |component: f64, other: f64| {
-            let magnitude = match (component.is_infinite(), other.is_infinite()) {
-                (true, true) => FRAC_1_SQRT_2,
-                (true, false) => 1.0,
-                (false, _) => 0.0,
-            };
-            magnitude.copysign(component)
-        };
-        return Complex {
-            re: unit(re, im),
-            im: unit(im, re),
-        };
-    }
-    let exponent = re.abs().max(im.abs()).exponent();
-    let (real, imaginary) = (re.scale(-exponent), im.scale(-exponent));
-    let negligible = f64::from_bits(0x23d0_0000_0000_0000);
-    if real.abs() < negligible {
-        Complex {
-            re: re / im.abs(),
-            im: 1.0_f64.copysign(im),
-        }
-    } else if imaginary.abs() < negligible {
-        Complex {
-            re: 1.0_f64.copysign(re),
-            im: im / re.abs(),
-        }
-    } else {
-        direction::<Dekker>(real, imaginary)
-    }
-}
-
-/// Roots outside the moderate range: special values (and their reciprocals),
-/// and otherwise the moderate kernel on components scaled by an even power of
-/// two so the larger lies in $[1, 4)$. A component below $2^{-450}$ of the
-/// other is dropped from the norm; a dropped $y$ still divides $2T$ after
-/// scaling to $[1, 2)$ on its own.
-#[cold]
-#[inline(never)]
-fn extreme_root<const RECIPROCAL: bool>(value: Complex<f64>) -> Complex<f64> {
-    let Complex { re, im } = value;
-    if !(re.is_finite() && im.is_finite()) || (re == 0.0 && im == 0.0) {
-        let root = special_root(re, im);
-        return if RECIPROCAL {
-            ComplexQuotient::reciprocal(root)
-        } else {
-            root
-        };
-    }
-    let half = re.abs().max(im.abs()).exponent().div_euclid(2);
-    let (real, imaginary) = (re.abs().scale(-2 * half), im.abs().scale(-2 * half));
-    let negligible = f64::from_bits(0x23d0_0000_0000_0000);
-    // sqrt scales by 2^half and 1/sqrt by 2^-half; a separately scaled y adds
-    // its own exponent to the small part.
-    let large_exponent = if RECIPROCAL { -half } else { half };
-    // Test y itself: its scaled value can underflow to zero.
-    let (parts, small_exponent) = if imaginary < negligible && im != 0.0 {
-        let exponent = im.abs().exponent();
-        (
-            SquareRoot::parts::<Dekker, false>(
-                (real, 0.0),
-                (0.0, 0.0),
-                (im.abs().scale(-exponent), 0.0),
-            ),
-            large_exponent + exponent - 2 * half,
-        )
-    } else {
-        let kept = if real < negligible { 0.0 } else { real };
-        (
-            SquareRoot::parts::<Dekker, false>((kept, 0.0), (imaginary, 0.0), (imaginary, 0.0)),
-            large_exponent,
-        )
-    };
-    let (large, small, sign) = finish::<Dekker, RECIPROCAL>(im, parts);
-    SquareRoot::orient(
-        re,
-        sign,
-        large.scale(large_exponent),
-        small.scale(small_exponent),
-    )
+    (root, M::exact_mul_add(-root, root, sum) + low)
 }
 
 /// C11 Annex G (G.6.4.2) values of the square root at zeros, infinities, and

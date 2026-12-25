@@ -14,8 +14,7 @@
 //! proofs are in `complex_gamma_series.md`.
 
 use super::{
-    Angle, Bearing, Binary, Dekker, HyperbolicPair, Multiplier, NATURAL_LOGARITHM, Reduction,
-    Tables,
+    Angle, Bearing, Binary, HyperbolicPair, Multiplier, NATURAL_LOGARITHM, Reduction, Tables,
 };
 
 /// 8 and 10: from $\operatorname{Re} w \ge 8$ or $\operatorname{Im} w \ge 10$
@@ -131,7 +130,11 @@ impl ComplexGamma {
     /// `right` with the logarithm of the recurrence as the sum of the
     /// logarithms of its factors, whose components lie in
     /// $[2^{-400}, 2^{400})$; the count of turns is zero.
-    #[cold]
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
     pub fn separate<M: Multiplier, const LOW: bool>(
         (x, x_low): (f64, f64),
         (y, y_low): (f64, f64),
@@ -280,7 +283,11 @@ impl ComplexGamma {
 
     /// $\mu(w) = \sum_{k = 0}^{11} c_{k}w^{-2k - 1}$ for $w = a + a_{l} + iy$
     /// with $|w| \ge 8$ as double words; $0$ where a component reaches $2^{400}$.
-    #[cold]
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
     pub fn correction<M: Multiplier>(a: f64, a_low: f64, y: f64) -> [(f64, f64); 2] {
         if a.abs().max(y) >= LARGE {
             return [(0.0, 0.0), (0.0, 0.0)];
@@ -441,8 +448,12 @@ impl ComplexGamma {
 
     /// $\ln w$ for finite nonzero $w = a + iy$, $y \ge 0$, with normalized
     /// double-word components (`LOW`) and scaling by the largest binade.
-    #[cold]
-    pub fn asymptotic_logarithm<const LOW: bool>(
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    pub fn asymptotic_logarithm<M: Multiplier, const LOW: bool>(
         (a, a_low): (f64, f64),
         (y, y_low): (f64, f64),
     ) -> [(f64, f64); 2] {
@@ -454,10 +465,9 @@ impl ComplexGamma {
             (0.0, 0.0)
         };
         let (modulus, modulus_low) =
-            Self::modulus::<Dekker, LOW>((along, along_low), (across, across_low));
-        let (logarithm, logarithm_low) =
-            Reduction::new::<Dekker, NATURAL_LOGARITHM>(modulus.to_bits())
-                .extended_sum::<Dekker>(modulus_low);
+            Self::modulus::<M, LOW>((along, along_low), (across, across_low));
+        let (logarithm, logarithm_low) = Reduction::new::<M, NATURAL_LOGARITHM>(modulus.to_bits())
+            .extended_sum::<M>(modulus_low);
         let [two, two_low] = Tables::LN_2;
         #[expect(
             clippy::as_conversions,
@@ -465,14 +475,10 @@ impl ComplexGamma {
             reason = "|e| <= 1075 converts exactly"
         )]
         let count = binade as f64;
-        let (scaled, scaled_error) = Dekker::two_product(two, count);
+        let (scaled, scaled_error) = M::two_product(two, count);
         let (radius, radius_error) = scaled.two_sum(0.5 * logarithm);
-        let radius_low = radius_error
-            + Dekker::mul_add(
-                two_low,
-                count,
-                Dekker::mul_add(0.5, logarithm_low, scaled_error),
-            );
+        let radius_low =
+            radius_error + M::mul_add(two_low, count, M::mul_add(0.5, logarithm_low, scaled_error));
         let negligible = f64::from_bits(0x20b0_0000_0000_0000);
         let (angle, angle_low) = if along.abs() < negligible {
             Tables::HALF_PI.into()
@@ -483,10 +489,10 @@ impl ComplexGamma {
                 (across / along, 0.0)
             }
         } else {
-            Bearing::extended::<Dekker>(across, along)
+            Bearing::extended::<M>(across, along)
         };
         let correction = if LOW {
-            Dekker::mul_add(-across, along_low, along * across_low) / modulus
+            M::mul_add(-across, along_low, along * across_low) / modulus
         } else {
             0.0
         };

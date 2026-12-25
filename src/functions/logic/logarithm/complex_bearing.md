@@ -191,7 +191,8 @@ result, times $1/4$ exactly, is normal and takes the sign of $D$.
 
 ## Other operands
 
-The cold path uses `Dekker`. After the special values above, `Accumulator`
+The cold path dispatches via `CompleteComplexBearing` (`Fma` or `Dekker`,
+bounded by `Dekker`). After the special values above, `Accumulator`
 (`scaled.md`) forms $R$, $I$, $J$, $D$, and $W$ exactly (for $W$, $P$ less
 $2|D|$ with the sign of the exact $D$), and the signs of $I$ and $J$ decide
 the sheet. Off the branch points $R + iI \ne 0$ and $W > 0$.
@@ -212,9 +213,9 @@ $[1, 2)$, $t = q2^{s}$ with $q \in (1/2, 2)$. For $s < -900$,
 $\ln(1 + t)/4 = |D|/W$ within a relative $2^{-899}$, rounded once by
 `Sheet::quotient`. For $-900 \le s \le 900$, $(q + q_{l})2^{s}$ is exact up to
 a subnormal low word ($2^{-174}$, relative) and `Reduction::ln_1p_pair` follows
-as on the fast path. For $s > 900$, `Sheet::far` returns
+as on the fast path. For $s > 900$, `exact_logarithm` returns
 $\ln(q + q_{l}) + s\ln 2$: `Reduction::evaluate_sum` within $0.007u|\ln q|$,
-`Dekker::scale_double` on $s$ and `Tables::LN_2` (the double word of $\ln 2$,
+`M::scale_double` on $s$ and `Tables::LN_2` (the double word of $\ln 2$,
 within $2^{-107}|s|$ for $|s| < 4300$), three roundings below
 $0.71u + 2^{13}u^2$, and $\ln(1 + 1/t) < 2^{-899}$, against
 $\ln t \ge 899\ln 2$.

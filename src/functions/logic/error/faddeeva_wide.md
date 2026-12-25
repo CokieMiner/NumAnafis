@@ -2,16 +2,17 @@
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `Faddeeva::wide` | Finite $z = a + ib$, $a, b \ge 0$ | $w(z)$ as two `Wide` values; adds $\le 40u^2 < 2^{-100}$ to fast-kernel errors; dropped terms $< 2^{-75}$ |
-| `Faddeeva::wide_dawson` | Finite $z = a + ib$, $a, b \ge 0$ | $D(z)$ as two `Wide` values with single final rounding (including subnormal/zero/infinity) |
-| `Faddeeva::exponential` | Finite $z = a + ib$, $a, b \ge 0$ | $e^{-z^2}$ as two `Wide` values (saturated for $\vert b^2 - a^2\vert \ge 2800$) |
+| `WideFaddeeva` | Finite $z = a + ib$, $a, b \ge 0$ | $w(z)$ as two `Wide` values; adds $\le 40u^2 < 2^{-100}$ to fast-kernel errors; dropped terms $< 2^{-75}$ |
+| `WideDawson` | Finite $z = a + ib$, $a, b \ge 0$ | $D(z)$ as two `Wide` values with single final rounding (including subnormal/zero/infinity) |
+| `WideExponential` | Finite $z = a + ib$, $a, b \ge 0$ | $e^{-z^2}$ as two `Wide` values (saturated for $\vert b^2 - a^2\vert \ge 2800$) |
 
 Hypotheses: `multiplier.md` notation ($u = 2^{-53}$); `Wide` values
 (`wide.md`) are double words with a separate exponent: each product
-(`Dekker::double_product`) is within $3u^2$, each sum within $2u^2$ of its
-terms, and the final rounding is the only one. For $z = a + ib$, $a, b \ge 0$
-finite, `Faddeeva::wide`, `Faddeeva::wide_dawson`, and
-`Faddeeva::exponential` return $w(z)$, $D(z)$, and $e^{-z^2}$ as two `Wide`
+(`M::double_product`, under `Fma` or `Dekker`) is within $3u^2$, each sum within
+$2u^2$ of its terms, and the final rounding is the only one. For $z = a + ib$,
+$a, b \ge 0$
+finite, `WideFaddeeva`, `WideDawson`, and
+`WideExponential` return $w(z)$, $D(z)$, and $e^{-z^2}$ as two `Wide`
 values; `faddeeva.md` gives the errors of the fast kernels they call, and
 `faddeeva.py` checks the constants below.
 
@@ -24,7 +25,7 @@ values; `faddeeva.md` gives the errors of the fast kernels they call, and
   $\cos 2ab = 1$ within $2^{-1700}$ and $R$ of the far series is $b$ times a
   function of $a$ and $b^2$: `far` at $(a, 2^{200}b)$ gives $R$ within its
   relative error and a further $2^{-1300}$, scaled back exactly by the
-  exponent, and $e^{b^2 - a^2}$ comes from `exponential`. Both terms are
+  exponent, and $e^{b^2 - a^2}$ comes from `WideExponential`. Both terms are
   positive. $\operatorname{Im} w = \tfrac{1}{\sqrt\pi}J$ from the same call:
   $J$ depends on $b$ only through $b^2 < 2^{-1398}$.
 - **$a \ge 2^{20}$ or $b \ge 2^{20}$**: with $1/z = p - iq$ and $v = 1/z^2$,
@@ -46,9 +47,9 @@ values; `faddeeva.md` gives the errors of the fast kernels they call, and
 
 Inside the domain of `dawson` (both components below $2^{20}$ and
 $b^2 - a^2 < 700$, components zero or from $2^{-900}$ on): `dawson`.
-Otherwise $D = -\tfrac{i\sqrt\pi}{2}(w - e^{-z^2})$ with `wide` and
-`exponential`, $e^{-z^2}$ left out for $b < 1/2$: there $|z| \ge 2^{20}$ and
-$|e^{-z^2}| \le e^{1/4 - 2^{40}}$, and `wide` is the asymptotic series of $w$,
+Otherwise $D = -\tfrac{i\sqrt\pi}{2}(w - e^{-z^2})$ with `WideFaddeeva` and
+`WideExponential`, $e^{-z^2}$ left out for $b < 1/2$: there $|z| \ge 2^{20}$ and
+$|e^{-z^2}| \le e^{1/4 - 2^{40}}$, and `WideFaddeeva` is the asymptotic series of $w$,
 which equals $i\kappa$ times that of $D$. Where $e^{-z^2}$ enters, it is at
 least $e^{700 - 1/4}$ times larger than $|w| \le 1$, or $|z| \ge 2^{20}$.
 

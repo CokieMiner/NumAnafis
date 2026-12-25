@@ -111,8 +111,9 @@ $c_{n}$ are exact binary64 values.
   `Gaussian::product` with $y = x^2$ and $G = \kappa D$, summed on 8 pieces of
   each row with the least and largest $D$ of the piece. Below 26, $x^2 < 676$
   gives $m \le 976$: the scale, the products ($g \ge \kappa D(1/4) > 1/4$), and
-  the result are finite and normal. From 26 to $O$ `Gaussian::cold` with
-  `Dekker` rounds once, to $\pm\infty$ where the exact sum does.
+  the result are finite and normal. From 26 to $O$ `ExtremeImaginary` calls
+  `Gaussian::cold` (`Fma` or `Dekker`) and rounds once, to $\pm\infty$ where
+  the exact sum does.
 
 Relative errors before the last rounding (`dawson.py`):
 

@@ -82,7 +82,7 @@ impl Kernel for Binary64ComplexPower {
         let (x, y) = (base.re, base.im.abs());
         let (c, d) = (power.re, f64::from_bits(power.im.to_bits() ^ sign));
         let Complex { re, im } =
-            fast::<M>(x, y, c, d).unwrap_or_else(|| WidePower::complete(x, y, c, d));
+            fast::<M>(x, y, c, d).unwrap_or_else(|| WidePower::evaluate_cold((x, y), (c, d), ()));
         Complex {
             re,
             im: f64::from_bits(im.to_bits() ^ sign),
@@ -101,12 +101,103 @@ impl Kernel for Binary32ComplexPower {
     type Output = Complex<f32>;
 
     #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
         clippy::inline_always,
-        reason = "The fast path is compiled inside the FMA-enabled dispatcher"
+        reason = "The fast path is compiled inside the FMA-enabled dispatcher; narrowing rounds each binary64 product to nearest binary32"
     )]
     #[inline(always)]
     fn run<M: Multiplier>(base: Complex<f32>, power: Complex<f32>, (): ()) -> Complex<f32> {
-        fast32::<M>(base, power).unwrap_or_else(|| narrowed(base, power))
+        // Both components finite and nonzero, off the diagonals.
+        let (along, across) = (base.re.to_bits() << 1, base.im.to_bits() << 1);
+        if !(along.wrapping_sub(2) < 0xff00_0000 - 2
+            && across.wrapping_sub(2) < 0xff00_0000 - 2
+            && along != across)
+        {
+            return narrowed(base, power);
+        }
+        let sign = base.im.to_bits() & 0x8000_0000;
+        let (x, y) = (f64::from(base.re), f64::from(base.im.abs()));
+        let (c, d) = (
+            f64::from(power.re),
+            f64::from(f32::from_bits(power.im.to_bits() ^ sign)),
+        );
+        // The squares are exact, and Fast2Sum gives their sum exactly.
+        let (larger, smaller) = if x.abs() >= y { (x, y) } else { (y, x) };
+        let first = larger * larger;
+        let second = smaller * smaller;
+        let sum = first + second;
+        let error = (first - sum) + second;
+        let difference = sum - 1.0;
+        let modulus = if difference.abs() < 0.5 {
+            // Sterbenz: sum - 1 is exact.
+            Reduction::ln_1p::<M>(difference + error)
+        } else {
+            let (high, tail) = Reduction::new::<M, NATURAL_LOGARITHM>(sum.to_bits())
+                .evaluate::<M, NATURAL_LOGARITHM>(-0.0);
+            high + tail
+        };
+        let logarithm = 0.5 * modulus;
+        // Widened binary32 magnitudes lie in [2^-149, 2^128).
+        let (high, low) = Bearing::inside::<M, false, false>(y, 0.0, x, 0.0);
+        let angle = high + low;
+        if !(0.0..512.0).contains(&((c.abs() + d.abs()) * (logarithm.abs() + angle))) {
+            return narrowed(base, power);
+        }
+        let real = M::mul_add(c, logarithm, -(d * angle));
+        if !(-128.0..88.0).contains(&real) {
+            return narrowed(base, power);
+        }
+        let imaginary = M::mul_add(c, angle, d * logarithm);
+        let (sine, cosine) = Angle::radians::<M>(imaginary).sine_cosine_binary32::<M>();
+        let magnitude = Power::exponential32::<M>(real);
+        Complex {
+            re: (magnitude * cosine) as f32,
+            im: f32::from_bits(((magnitude * sine) as f32).to_bits() ^ sign),
+        }
+    }
+}
+
+/// The binary64 power of the widened operands, narrowed: the binary64
+/// kernel on an axis, and its cold path elsewhere, whose exact quarter turns
+/// keep the exact zeros on the diagonals and the components where $|z^w|$
+/// leaves the binary32 range.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "Narrowing rounds each binary64 component to nearest binary32"
+)]
+#[cold]
+#[inline(never)]
+fn narrowed(base: Complex<f32>, power: Complex<f32>) -> Complex<f32> {
+    let wide = if base.re == 0.0 || base.im == 0.0 {
+        Binary64ComplexPower::evaluate(
+            Complex {
+                re: f64::from(base.re),
+                im: f64::from(base.im),
+            },
+            Complex {
+                re: f64::from(power.re),
+                im: f64::from(power.im),
+            },
+            (),
+        )
+    } else {
+        let sign = base.im.to_bits() & 0x8000_0000;
+        let d = f32::from_bits(power.im.to_bits() ^ sign);
+        let Complex { re, im } = WidePower::evaluate_cold(
+            (f64::from(base.re), f64::from(base.im.abs())),
+            (f64::from(power.re), f64::from(d)),
+            (),
+        );
+        Complex {
+            re,
+            im: if sign == 0 { im } else { -im },
+        }
+    };
+    Complex {
+        re: wide.re as f32,
+        im: wide.im as f32,
     }
 }
 
@@ -234,114 +325,5 @@ impl Power {
             re: (re * scale).copysign(cosine),
             im: (im * scale).copysign(sine),
         }
-    }
-}
-
-/// Binary32 $z^w$ off the axes and diagonals with finite operands, in binary64 single
-/// words: $\lambda$ from the exact squares, $\theta$ of `Bearing::inside`, the
-/// exponent rounded per operation, and the binary32 exponential and rotation
-/// in binary64, while $(|c| + |d|)(|\lambda| + \theta) < 512$ and
-/// $-128 < A < 88$, so that $|z^w|$ stays in the binary32 range.
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "Narrowing rounds each binary64 product to nearest binary32"
-)]
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn fast32<M: Multiplier>(base: Complex<f32>, power: Complex<f32>) -> Option<Complex<f32>> {
-    // Both components finite and nonzero, off the diagonals.
-    let (along, across) = (base.re.to_bits() << 1, base.im.to_bits() << 1);
-    if !(along.wrapping_sub(2) < 0xff00_0000 - 2
-        && across.wrapping_sub(2) < 0xff00_0000 - 2
-        && along != across)
-    {
-        return None;
-    }
-    let sign = base.im.to_bits() & 0x8000_0000;
-    let (x, y) = (f64::from(base.re), f64::from(base.im.abs()));
-    let (c, d) = (
-        f64::from(power.re),
-        f64::from(f32::from_bits(power.im.to_bits() ^ sign)),
-    );
-    // The squares are exact, and Fast2Sum gives their sum exactly.
-    let (larger, smaller) = if x.abs() >= y { (x, y) } else { (y, x) };
-    let first = larger * larger;
-    let second = smaller * smaller;
-    let sum = first + second;
-    let error = (first - sum) + second;
-    let difference = sum - 1.0;
-    let modulus = if difference.abs() < 0.5 {
-        // Sterbenz: sum - 1 is exact.
-        Reduction::ln_1p::<M>(difference + error)
-    } else {
-        let (high, tail) = Reduction::new::<M, NATURAL_LOGARITHM>(sum.to_bits())
-            .evaluate::<M, NATURAL_LOGARITHM>(-0.0);
-        high + tail
-    };
-    let logarithm = 0.5 * modulus;
-    // Widened binary32 magnitudes lie in [2^-149, 2^128).
-    let (high, low) = Bearing::inside::<M, false, false>(y, 0.0, x, 0.0);
-    let angle = high + low;
-    if !(0.0..512.0).contains(&((c.abs() + d.abs()) * (logarithm.abs() + angle))) {
-        return None;
-    }
-    let real = M::mul_add(c, logarithm, -(d * angle));
-    if !(-128.0..88.0).contains(&real) {
-        return None;
-    }
-    let imaginary = M::mul_add(c, angle, d * logarithm);
-    let (sine, cosine) = Angle::radians::<M>(imaginary).sine_cosine_binary32::<M>();
-    let magnitude = Power::exponential32::<M>(real);
-    Some(Complex {
-        re: (magnitude * cosine) as f32,
-        im: f32::from_bits(((magnitude * sine) as f32).to_bits() ^ sign),
-    })
-}
-
-/// The binary64 power of the widened operands, narrowed: the binary64
-/// kernel on an axis, and its cold path elsewhere, whose exact quarter turns
-/// keep the exact zeros on the diagonals and the components where $|z^w|$
-/// leaves the binary32 range.
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "Narrowing rounds each binary64 component to nearest binary32"
-)]
-#[cold]
-#[inline(never)]
-fn narrowed(base: Complex<f32>, power: Complex<f32>) -> Complex<f32> {
-    let wide = if base.re == 0.0 || base.im == 0.0 {
-        Binary64ComplexPower::evaluate(
-            Complex {
-                re: f64::from(base.re),
-                im: f64::from(base.im),
-            },
-            Complex {
-                re: f64::from(power.re),
-                im: f64::from(power.im),
-            },
-            (),
-        )
-    } else {
-        let sign = base.im.to_bits() & 0x8000_0000;
-        let d = f32::from_bits(power.im.to_bits() ^ sign);
-        let Complex { re, im } = WidePower::complete(
-            f64::from(base.re),
-            f64::from(base.im.abs()),
-            f64::from(power.re),
-            f64::from(d),
-        );
-        Complex {
-            re,
-            im: if sign == 0 { im } else { -im },
-        }
-    };
-    Complex {
-        re: wide.re as f32,
-        im: wide.im as f32,
     }
 }

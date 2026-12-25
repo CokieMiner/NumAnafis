@@ -2,13 +2,13 @@
 
 This file proves `zeta_deriv_neg.rs`, which evaluates binary64 real
 $\zeta^{(n)}(x)$ for $x \in (-64, -1)$ and $1 \le n \le 35$ in double-word
-arithmetic (`ZetaDeriv::neg_fast`) and provides shared 104-bit FMA double-word
+arithmetic (`NegFast`) and provides shared 104-bit FMA double-word
 `exp_dw` and `sin_cos_half_turn_dw` helpers for both multipliers (`Fma` and
 `Dekker`).
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ZetaDeriv::neg_fast` | $x \in (-64, -1)$, $1 \le n \le 35$ | `Some(y)` with $\le 0.5 + 2^{-3}$ ULP when $28$-bit guard clears; `None` otherwise |
+| `NegFast` | $x \in (-64, -1)$, $1 \le n \le 35$ | `Some(y)` with $\le 0.5 + 2^{-3}$ ULP when $28$-bit guard clears; `None` otherwise |
 | `ZetaDeriv::exp_dw` | $\vert h \vert \le 650$ | $e^{h + l}$ within $\le 2^{-103}$ relative error |
 | `ZetaDeriv::sin_cos_half_turn_dw` | finite $(t_{h}, t_{l})$, $\vert t_{h} \vert < 2^{30}$ | $(\cos(\pi t), \sin(\pi t))$ within $\le 2^{-101}$ absolute error |
 

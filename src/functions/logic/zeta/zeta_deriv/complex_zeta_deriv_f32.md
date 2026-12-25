@@ -14,9 +14,9 @@ $1 \le n \le 35$ in single-word binary64 arithmetic for both multipliers
 
 - **Stieltjes disk ($|z - 1| \le 2$, $|z - 1|^{2} \ge 10^{-6}$):** Single-word
   binary64 Laurent series (DLMF 25.2.4, `complex_zeta_deriv.md`). The
-  single-word power `sw_cpow` performs at most one reciprocal and $10$ complex
-  multiplications for $n + 1 \le 36$, so its component rounding error is at
-  most $2^{-44}|P|$. For $27 \le n \le 35$ (pole-only orders), the fast path
+  single-word power `M::complex_power` performs at most one reciprocal and $10$
+  complex multiplications for $n + 1 \le 36$, so its component rounding error is
+  at most $2^{-44}|P|$. For $27 \le n \le 35$ (pole-only orders), the fast path
   accepts only when both components are nonzero and within $2^{-10}$ of the
   dominant norm (guaranteeing $\ge 34$ accurate bits and certified overflow
   signs on both components), delegating near-axis inputs to 104-bit
@@ -41,7 +41,7 @@ $1 \le n \le 35$ in single-word binary64 arithmetic for both multipliers
   guarantees pre-narrowing error $\le 2^{-33}S$ ($> 16\times$ below the
   binary32 mixed allowance $\gtrsim 2^{-29}S$); rejected inputs delegate to
   `Binary64ComplexZetaDeriv`.
-- **LHP reflection:** Delegates to `ComplexZetaDeriv::lhp_fast`
+- **LHP reflection:** Delegates to `LhpFast`
   (`complex_zeta_deriv_lhp.md`), falling back to `cauchy_fast32` on strong
   cancellation.
 - **Single-word Saddle-Radius Cauchy (`cauchy_fast32`):** Uses

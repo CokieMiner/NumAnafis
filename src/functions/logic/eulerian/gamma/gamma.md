@@ -75,14 +75,14 @@ sides, so the additive correction does not change the overflow boundary.
 On the same domain, $|\Gamma(1 + x) - 1| < 10|x| < 2^{-956}$ gives
 $|\ln\Gamma(1 + x)| < 20|x| < 2^{-955}$, while $|\ln|x|| > 960\ln 2 > 665$.
 Thus $-\ln|x|$ agrees with $\ln|\Gamma(x)|$ within a relative $2^{-964}$,
-and `Reduction::extended` (`Dekker`, relative error $\le 2^{-68.36}$,
-`pow.md`) returns its leading word within $0.5 + 2^{-15.35}$ ULP.
+and `Reduction::extended` (relative error $\le 2^{-68.36}$, `pow.md`) returns
+its leading word within $0.5 + 2^{-15.35}$ ULP.
 
 For $2^{-960} \le |x| < 1/2$, $L = \ln\Gamma(1 + x) \in [-0.1216, 0.5725]$
 keeps the exponential scale $2^{m}T$ below $2$, so the quotient estimate has
 magnitude less than $2^{961}$. Its product with Dekker's splitter
 $2^{27} + 1$ is finite, every `two_product` in `Gamma::shifted` and
-`Gamma::quotient` has exponent sum at least $-963 > -970$, and any underflow
+`M::divide` has exponent sum at least $-963 > -970$, and any underflow
 of $x^2$ or $r^2$ (for $|x| < 2^{-511}$) adds at most $2^{-1074} \ll u^2|x|$,
 so the compensated quotient applies with either multiplier.
 
@@ -93,12 +93,12 @@ Binary64, with $L = \ln\Gamma$ as an unevaluated sum $H + T$:
 | Operands | `lgamma` | `gamma` |
 |---|---|---|
 | $1/2 \le x < 8$ | $(x - 1)(x - 2)R(x)$ | $e^{L}$ |
-| $0 < \vert x\vert < 2^{-960}$ | $-\ln\vert x\vert$ (`Dekker`) | $1/x$ |
+| $0 < \vert x\vert < 2^{-960}$ | $-\ln\vert x\vert$ | $1/x$ |
 | $2^{-960} \le \vert x\vert < 1/2$ | $\ln\Gamma(1 + x) - \ln\vert x\vert$ | $e^{\ln\Gamma(1 + x)}/x$ |
 | $8 \le x < 169$ | Stirling | $e^{L}$ |
-| $169 \le x < O$ | Stirling | $e^{L}$ by `Power::limit` (`Dekker`) |
+| $169 \le x < O$ | Stirling | $e^{L}$ by `Power::exponential_wide` |
 | $O \le x < 2^{900}$ | Stirling | $+\infty$ |
-| $x \ge 2^{900}$ | scaled Stirling (`Dekker`) to $O_{L}$ | |
+| $x \ge 2^{900}$ | scaled Stirling to $O_{L}$ | |
 | $x \le -1/2$ | `gamma_reflection.md` | `gamma_reflection.md` |
 
 Binary32 uses its own near-zero polynomial and overflow thresholds.
@@ -151,7 +151,7 @@ the difference on 32 pieces by its expansion at their middles:
   term of $x$ times the error, the first omitted term $c_{12}x^{-25}$ included,
   decreases in $x$, and the sum at 8 is $2^{-63.69}$).
 - **Exponentials.** $e^{L}$ normalizes $H + T$ by Fast2Sum, so that
-  $|T| \le u|H| < 2^{-42}$, and runs `Power::reduce_sum` (`pow.md`); `quotient`
+  $|T| \le u|H| < 2^{-42}$, and runs `Power::reduce_sum` (`pow.md`); `M::divide`
   divides the scale by $x$ through its exact remainder.
 
 ## Error sums
@@ -189,7 +189,7 @@ $(|t| + 2.01u)(2u)/(1 - |t|)$, `Dekker` $4u$):
 |---|---|---|
 | $[1/2, 8)$ | $2^{-59.20}$ | $2^{-58.78}$ |
 | $2^{-960} \le \vert x\vert < 1/2$ | $2^{-59.32}$ | $2^{-58.58}$ |
-| $8 \le x < O$ (`Dekker` from 169) | $2^{-58.09}$ | $2^{-58.09}$ |
+| $8 \le x < O$ | $2^{-58.09}$ | $2^{-58.09}$ |
 
 **Binary32.** The binary64 value's relative error (the rows to degree 7 and
 Stirling to $c_{4}$), for both multipliers:

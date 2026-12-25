@@ -15,7 +15,7 @@ use core::hint::select_unpredictable;
 
 use crate::types::Complex;
 
-use super::{Binary, Dekker, Kernel, Multiplier};
+use super::{Binary, Kernel, Multiplier};
 
 /// Componentwise-accurate complex quotient and reciprocal.
 pub trait ComplexQuotient {
@@ -146,7 +146,7 @@ impl Kernel for Binary64Quotient {
                 im: select_unpredictable(im == 0.0, 0.0_f64.copysign(im_textbook), im),
             }
         } else {
-            extreme_quotient(a, b, c, d)
+            ExtremeQuotient::evaluate_cold(Complex { re: a, im: b }, Complex { re: c, im: d }, ())
         }
     }
 }
@@ -170,8 +170,8 @@ impl Kernel for Binary64Reciprocal {
     fn run<M: Multiplier>(value: Complex<f64>, (): (), (): ()) -> Complex<f64> {
         let Complex { re, im } = value;
         // Each component zero or in [2^-200, 2^200], not both zero.
-        let [real, imaginary] =
-            [re, im].map(|component| component.to_bits() & 0x7fff_ffff_ffff_ffff);
+        let real = re.to_bits() & 0x7fff_ffff_ffff_ffff;
+        let imaginary = im.to_bits() & 0x7fff_ffff_ffff_ffff;
         let largest = real.max(imaginary);
         let smallest = real.wrapping_sub(1).min(imaginary.wrapping_sub(1));
         if largest <= 0x4c70_0000_0000_0000 && largest != 0 && smallest >= 0x336f_ffff_ffff_ffff {
@@ -182,52 +182,50 @@ impl Kernel for Binary64Reciprocal {
                 im: M::divide((-im, 0.0), denominator, inverse),
             }
         } else {
-            extreme_quotient(1.0, 0.0, re, im)
+            ExtremeQuotient::evaluate_cold(Complex { re: 1.0, im: 0.0 }, value, ())
         }
     }
-}
-
-/// $ab + cd$ as a double word `(h, l)`: the four words of the exact products
-/// are summed with error-free sums, and only the low words round. Also the
-/// sum of the rounded products, $\operatorname{RN}(\operatorname{RN}(ab) + \operatorname{RN}(cd))$,
-/// which is the IEEE value of an exact zero.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn double_word_sum<M: Multiplier>(a: f64, b: f64, c: f64, d: f64) -> ((f64, f64), f64) {
-    let (first, first_error) = M::two_product(a, b);
-    let (second, second_error) = M::two_product(c, d);
-    let (sum, sum_error) = first.two_sum(second);
-    let (errors, errors_error) = first_error.two_sum(second_error);
-    let (high, high_error) = sum.two_sum(errors);
-    ((high, high_error + (sum_error + errors_error)), sum)
 }
 
 /// Operands outside the moderate range: scaled double words for finite
 /// operands over a nonzero denominator, Annex G otherwise.
-#[cold]
-#[inline(never)]
-fn extreme_quotient(a: f64, b: f64, c: f64, d: f64) -> Complex<f64> {
-    let finite = a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite();
-    if !finite || (c == 0.0 && d == 0.0) {
-        let (re, im) = infinite_quotient(a, b, c, d);
-        return Complex { re, im };
-    }
-    let (denominator_high, denominator_low, denominator_exponent) = scaled_double_word(c, c, d, d);
-    let denominator = (denominator_high, denominator_low);
-    let inverse = 1.0 / denominator_high;
-    let component = |(high, low, exponent): (f64, f64, i64)| {
-        if high == 0.0 {
-            high
-        } else {
-            Dekker::divide((high, low), denominator, inverse).scale(exponent - denominator_exponent)
+#[derive(Clone, Copy, Debug)]
+struct ExtremeQuotient;
+
+impl Kernel for ExtremeQuotient {
+    type First = Complex<f64>;
+    type Second = Complex<f64>;
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(left: Complex<f64>, right: Complex<f64>, (): ()) -> Complex<f64> {
+        let Complex { re: a, im: b } = left;
+        let Complex { re: c, im: d } = right;
+        let finite = a.is_finite() && b.is_finite() && c.is_finite() && d.is_finite();
+        if !finite || (c == 0.0 && d == 0.0) {
+            let (re, im) = infinite_quotient(a, b, c, d);
+            return Complex { re, im };
         }
-    };
-    Complex {
-        re: component(scaled_double_word(a, c, b, d)),
-        im: component(scaled_double_word(b, c, -a, d)),
+        let (denominator_high, denominator_low, denominator_exponent) =
+            scaled_double_word::<M>(c, c, d, d);
+        let denominator = (denominator_high, denominator_low);
+        let inverse = 1.0 / denominator_high;
+        let component = |(high, low, exponent): (f64, f64, i64)| {
+            if high == 0.0 {
+                high
+            } else {
+                M::divide((high, low), denominator, inverse).scale(exponent - denominator_exponent)
+            }
+        };
+        Complex {
+            re: component(scaled_double_word::<M>(a, c, b, d)),
+            im: component(scaled_double_word::<M>(b, c, -a, d)),
+        }
     }
 }
 
@@ -242,7 +240,12 @@ fn extreme_quotient(a: f64, b: f64, c: f64, d: f64) -> Complex<f64> {
         reason = "With both products zero the sum of signed zeros is exact"
     )
 )]
-fn scaled_double_word(a: f64, b: f64, c: f64, d: f64) -> (f64, f64, i64) {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn scaled_double_word<M: Multiplier>(a: f64, b: f64, c: f64, d: f64) -> (f64, f64, i64) {
     let first_zero = a == 0.0 || b == 0.0;
     let second_zero = c == 0.0 || d == 0.0;
     if first_zero && second_zero {
@@ -263,19 +266,37 @@ fn scaled_double_word(a: f64, b: f64, c: f64, d: f64) -> (f64, f64, i64) {
     let top = first.max(second);
     if first.min(second) < top - 600 {
         let (high, low) = if first > second {
-            Dekker::two_product(a.scale(-a_exponent), b.scale(-b_exponent))
+            M::two_product(a.scale(-a_exponent), b.scale(-b_exponent))
         } else {
-            Dekker::two_product(c.scale(-c_exponent), d.scale(-d_exponent))
+            M::two_product(c.scale(-c_exponent), d.scale(-d_exponent))
         };
         return (high, low, top);
     }
-    let ((high, low), _) = double_word_sum::<Dekker>(
+    let ((high, low), _) = double_word_sum::<M>(
         a.scale(-a_exponent),
         b.scale(first - top - b_exponent),
         c.scale(-c_exponent),
         d.scale(second - top - d_exponent),
     );
     (high, low, top)
+}
+
+/// $ab + cd$ as a double word `(h, l)`: the four words of the exact products
+/// are summed with error-free sums, and only the low words round. Also the
+/// sum of the rounded products, $\operatorname{RN}(\operatorname{RN}(ab) + \operatorname{RN}(cd))$,
+/// which is the IEEE value of an exact zero.
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn double_word_sum<M: Multiplier>(a: f64, b: f64, c: f64, d: f64) -> ((f64, f64), f64) {
+    let (first, first_error) = M::two_product(a, b);
+    let (second, second_error) = M::two_product(c, d);
+    let (sum, sum_error) = first.two_sum(second);
+    let (errors, errors_error) = first_error.two_sum(second_error);
+    let (high, high_error) = sum.two_sum(errors);
+    ((high, high_error + (sum_error + errors_error)), sum)
 }
 
 /// The textbook quotient with C11 Annex G (G.5.1) recovery of infinities and

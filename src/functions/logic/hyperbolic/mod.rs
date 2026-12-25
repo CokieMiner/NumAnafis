@@ -4,8 +4,8 @@
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
 use super::{
-    Angle, Binary, Circular, ComplexQuotient, Dekker, Kernel, Multiplier, NATURAL_BASE, Power,
-    SHIFT, Scaled, Tables, Wide,
+    Angle, Binary, Circular, ComplexQuotient, Kernel, Multiplier, NATURAL_BASE, Power, SHIFT,
+    Scaled, Tables, Wide,
 };
 
 mod complex_hyperbolic;

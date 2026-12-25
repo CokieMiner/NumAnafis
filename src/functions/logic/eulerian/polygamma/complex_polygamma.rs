@@ -18,8 +18,8 @@ use crate::types::Complex;
 
 use super::{
     Binary, Binary32ComplexHigherPolygamma, Binary64ComplexHigherPolygamma, ComplexGamma,
-    ComplexHigherPolygamma, ComplexLogarithm, DIGAMMA, Dekker, Kernel, Multiplier,
-    PolygammaFunction, Rounding, SHIFT, TETRAGAMMA, TRIGAMMA, Tables, Wide,
+    ComplexLogarithm, DIGAMMA, HalfLineFourier, Kernel, Multiplier, PolygammaFunction, Rounding,
+    SHIFT, TETRAGAMMA, TRIGAMMA, Tables, Wide,
 };
 
 /// The sign bit.
@@ -145,7 +145,7 @@ impl<const ORDER: u8> Kernel for Binary32ComplexPolygamma<ORDER> {
         {
             return result;
         }
-        let wide = Binary64ComplexPolygamma::<ORDER>::run::<M>(
+        let wide = Binary64ComplexPolygamma::<ORDER>::evaluate(
             Complex {
                 re: f64::from(z.re),
                 im: f64::from(z.im),
@@ -187,10 +187,10 @@ impl<const ORDER: u8> Kernel for Binary64ComplexPolygamma<ORDER> {
         {
             value::<M, ORDER>(x, y)
         } else {
-            complete::<ORDER>(x, y)
+            CompleteComplexPolygamma::<ORDER>::evaluate_cold(x, y, ())
         };
         if ORDER != DIGAMMA && x.to_bits() == 0.5_f64.to_bits() && y > 0.0 && y.is_finite() {
-            let component = half_line_component::<ORDER>(y);
+            let component = HalfLineComponent::<ORDER>::evaluate_cold(y, (), ());
             if ORDER == TRIGAMMA {
                 re = component;
             } else {
@@ -200,6 +200,116 @@ impl<const ORDER: u8> Kernel for Binary64ComplexPolygamma<ORDER> {
         Complex {
             re,
             im: f64::from_bits(im.to_bits() ^ sign),
+        }
+    }
+}
+
+/// Cold binary64 complex $\psi^{(m)}$ for $y \ge +0$, dispatched out of line
+/// via `Kernel::evaluate_cold`.
+#[derive(Clone, Copy, Debug)]
+struct CompleteComplexPolygamma<const ORDER: u8>;
+
+impl<const ORDER: u8> Kernel for CompleteComplexPolygamma<ORDER> {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, y: f64, (): ()) -> Complex<f64> {
+        if x.is_nan() || y.is_nan() {
+            return Complex {
+                re: f64::NAN,
+                im: f64::NAN,
+            };
+        }
+        if y == 0.0 {
+            let re = match ORDER {
+                DIGAMMA => PolygammaFunction::digamma(x),
+                TRIGAMMA => PolygammaFunction::trigamma(x),
+                _ => PolygammaFunction::tetragamma(x),
+            };
+            return Complex {
+                re,
+                im: if re.is_nan() { re } else { 0.0 },
+            };
+        }
+        if x == f64::NEG_INFINITY {
+            return Complex {
+                re: f64::NAN,
+                im: f64::NAN,
+            };
+        }
+        let z = Complex { re: x, im: y };
+        if x.is_infinite() || y.is_infinite() {
+            return match ORDER {
+                DIGAMMA => ComplexLogarithm::ln(z),
+                TRIGAMMA => Complex {
+                    re: 0.0_f64.copysign(x),
+                    im: -0.0,
+                },
+                _ => Complex {
+                    re: if x.is_infinite() { -0.0 } else { 0.0 },
+                    im: 0.0_f64.copysign(x),
+                },
+            };
+        }
+        let nearest = Rounding::round(x);
+        let fraction = x - nearest;
+        if x < 0.5 && fraction.abs() < POLE && y < POLE {
+            return pole::<M, ORDER>(nearest, fraction, y);
+        }
+        let magnitude = x.abs();
+        if y < TINY {
+            return slight::<M, ORDER>(x, y);
+        }
+        let along = if magnitude < TINY { 0.0 } else { x };
+        if along > -HALVES && along < LARGE && y < LARGE {
+            value::<M, ORDER>(along, y)
+        } else {
+            huge::<M, ORDER>(along, y)
+        }
+    }
+}
+
+/// The real trigamma or imaginary tetragamma coordinate on $1/2 + iy$,
+/// dispatched out of line via `Kernel::evaluate_cold`.
+#[derive(Clone, Copy, Debug)]
+struct HalfLineComponent<const ORDER: u8>;
+
+impl<const ORDER: u8> Kernel for HalfLineComponent<ORDER> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(y: f64, (): (), (): ()) -> f64 {
+        if y >= 9.0 {
+            return HalfLineFourier::evaluate_cold(y, u64::from(ORDER), ());
+        }
+        if y >= TINY {
+            let [re, im] = ComplexGamma::reflection_term::<M, ORDER>(0.5, y);
+            let (high, low) = if ORDER == TRIGAMMA { re } else { im };
+            return f64::midpoint(high, low);
+        }
+        let pi = Wide::new(Tables::PI.into(), 0);
+        let square = pi.times::<M>(pi);
+        if ORDER == TRIGAMMA {
+            square.scale(-1).round()
+        } else {
+            square
+                .times::<M>(square)
+                .times::<M>(Wide::new((y, 0.0), 0))
+                .round()
         }
     }
 }
@@ -238,72 +348,18 @@ fn value<M: Multiplier, const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
     }
 }
 
-/// Every operand the fast path leaves, for $y \ge +0$, with `Dekker`.
-#[cold]
-#[inline(never)]
-fn complete<const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
-    if x.is_nan() || y.is_nan() {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NAN,
-        };
-    }
-    if y == 0.0 {
-        let re = match ORDER {
-            DIGAMMA => PolygammaFunction::digamma(x),
-            TRIGAMMA => PolygammaFunction::trigamma(x),
-            _ => PolygammaFunction::tetragamma(x),
-        };
-        return Complex {
-            re,
-            im: if re.is_nan() { re } else { 0.0 },
-        };
-    }
-    if x == f64::NEG_INFINITY {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NAN,
-        };
-    }
-    let z = Complex { re: x, im: y };
-    if x.is_infinite() || y.is_infinite() {
-        return match ORDER {
-            DIGAMMA => ComplexLogarithm::ln(z),
-            TRIGAMMA => Complex {
-                re: 0.0_f64.copysign(x),
-                im: -0.0,
-            },
-            _ => Complex {
-                re: if x.is_infinite() { -0.0 } else { 0.0 },
-                im: 0.0_f64.copysign(x),
-            },
-        };
-    }
-    let nearest = Rounding::round(x);
-    let fraction = x - nearest;
-    if x < 0.5 && fraction.abs() < POLE && y < POLE {
-        return pole::<ORDER>(nearest, fraction, y);
-    }
-    let magnitude = x.abs();
-    if y < TINY {
-        return slight::<ORDER>(x, y);
-    }
-    let along = if magnitude < TINY { 0.0 } else { x };
-    if along > -HALVES && along < LARGE && y < LARGE {
-        value::<Dekker, ORDER>(along, y)
-    } else {
-        huge::<ORDER>(along, y)
-    }
-}
-
 /// $\zeta = g + iy$ beside the pole $r = -n$, $|g|$ and $y$ below $2^{-60}$,
 /// $y > 0$: the Laurent terms at $2^{-e}\zeta$ with $e$ the binade of $\zeta$,
 /// rounded once via `Wide`.
-#[cold]
-fn pole<const ORDER: u8>(nearest: f64, x: f64, y: f64) -> Complex<f64> {
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn pole<M: Multiplier, const ORDER: u8>(nearest: f64, x: f64, y: f64) -> Complex<f64> {
     let binade = x.abs().max(y).exponent();
     let [(real, real_low), (imaginary, imaginary_low)] =
-        ComplexGamma::power::<Dekker, ORDER>(x.scale(-binade), 0.0, y.scale(-binade));
+        ComplexGamma::power::<M, ORDER>(x.scale(-binade), 0.0, y.scale(-binade));
     let factor = match ORDER {
         DIGAMMA => -1.0,
         TRIGAMMA => 1.0,
@@ -316,10 +372,10 @@ fn pole<const ORDER: u8>(nearest: f64, x: f64, y: f64) -> Complex<f64> {
         TRIGAMMA => {
             let d2 = PolygammaFunction::tetragamma(next);
             (
-                Dekker::mul_add(
+                M::mul_add(
                     d2,
                     x,
-                    Dekker::mul_add(
+                    M::mul_add(
                         2.0,
                         PolygammaFunction::trigamma(1.0),
                         -PolygammaFunction::trigamma(next),
@@ -330,26 +386,27 @@ fn pole<const ORDER: u8>(nearest: f64, x: f64, y: f64) -> Complex<f64> {
         }
         _ => (PolygammaFunction::tetragamma(next), 0.0),
     };
-    let [re, im] = [
-        (real, real_low, constant),
-        (imaginary, imaginary_low, slope),
-    ]
-    .map(|(high, low, addend)| {
-        Wide::new((factor * high, factor * low), shift)
-            .plus(Wide::new((addend, 0.0), 0))
-            .round()
-    });
+    let re = Wide::new((factor * real, factor * real_low), shift)
+        .plus(Wide::new((constant, 0.0), 0))
+        .round();
+    let im = Wide::new((factor * imaginary, factor * imaginary_low), shift)
+        .plus(Wide::new((slope, 0.0), 0))
+        .round();
     Complex { re, im }
 }
 
 /// $0 < y < 2^{-400}$ at a distance of at least $2^{-60}$ from the poles: the
 /// value at $y_{0} = 2^{-399}$ with the imaginary part times $y/y_{0}$.
-#[cold]
-fn slight<const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn slight<M: Multiplier, const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
     let probe = if x > -HALVES && x < LARGE {
-        value::<Dekker, ORDER>(x, PROBE)
+        value::<M, ORDER>(x, PROBE)
     } else {
-        huge::<ORDER>(x, PROBE)
+        huge::<M, ORDER>(x, PROBE)
     };
     Complex {
         re: probe.re,
@@ -365,18 +422,23 @@ fn slight<const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
 /// $y \ge 2^{-400}$ with $x \ge 2^{400}$, $y \ge 2^{400}$, or $x \le -2^{51}$:
 /// the leading terms evaluated at the unit-scaled reciprocal $2^{e}/w$ and
 /// rounded once via `Wide` so subnormal outputs never double-round.
-#[cold]
-fn huge<const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside the cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn huge<M: Multiplier, const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
     let direct = x >= -y;
     let (along, sign) = if direct { (x, -1.0) } else { (-x, 1.0) };
     let binade = along.abs().max(y).exponent();
-    let unit = ComplexGamma::power::<Dekker, DIGAMMA>(along.scale(-binade), 0.0, y.scale(-binade));
-    let unit_sq = Dekker::double_complex_square(unit);
+    let unit = ComplexGamma::power::<M, DIGAMMA>(along.scale(-binade), 0.0, y.scale(-binade));
+    let unit_sq = M::double_complex_square(unit);
     let [u_re, u_im] = unit;
     let [sq_re, sq_im] = unit_sq;
     let [lead_re, lead_im] = match ORDER {
         DIGAMMA => {
-            let [l_re, l_im] = ComplexGamma::asymptotic_logarithm::<false>((along, 0.0), (y, 0.0));
+            let [l_re, l_im] =
+                ComplexGamma::asymptotic_logarithm::<M, false>((along, 0.0), (y, 0.0));
             [
                 Wide::new(l_re, 0).plus(Wide::new(
                     (0.5 * sign * u_re.0, 0.5 * sign * u_re.1),
@@ -399,7 +461,7 @@ fn huge<const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
             )),
         ],
         _ => {
-            let [cu_re, cu_im] = Dekker::double_complex_product(unit_sq, unit);
+            let [cu_re, cu_im] = M::double_complex_product(unit_sq, unit);
             [
                 Wide::new((-sq_re.0, -sq_re.1), -2 * binade)
                     .plus(Wide::new((sign * cu_re.0, sign * cu_re.1), -3 * binade)),
@@ -412,7 +474,7 @@ fn huge<const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
         [lead_re, lead_im]
     } else {
         let nearest = Rounding::round(x);
-        let [t_re, t_im] = ComplexGamma::reflection_term::<Dekker, ORDER>(x - nearest, y);
+        let [t_re, t_im] = ComplexGamma::reflection_term::<M, ORDER>(x - nearest, y);
         let (ref_re, ref_im) = if ORDER == TRIGAMMA {
             (lead_re.negated(), lead_im)
         } else {
@@ -426,26 +488,5 @@ fn huge<const ORDER: u8>(x: f64, y: f64) -> Complex<f64> {
     Complex {
         re: out_re.round(),
         im: out_im.round(),
-    }
-}
-
-/// The real trigamma or imaginary tetragamma coordinate on $1/2 + iy$,
-/// from half the reflection term and its small-$y$ expansion.
-#[cold]
-fn half_line_component<const ORDER: u8>(y: f64) -> f64 {
-    if y >= 9.0 {
-        return ComplexHigherPolygamma::half_line_fourier(y, u64::from(ORDER));
-    }
-    if y >= TINY {
-        let [re, im] = ComplexGamma::reflection_term::<Dekker, ORDER>(0.5, y);
-        let (high, low) = if ORDER == TRIGAMMA { re } else { im };
-        return f64::midpoint(high, low);
-    }
-    let pi = Wide::new(Tables::PI.into(), 0);
-    let square = pi.times(pi);
-    if ORDER == TRIGAMMA {
-        square.scale(-1).round()
-    } else {
-        square.times(square).times(Wide::new((y, 0.0), 0)).round()
     }
 }

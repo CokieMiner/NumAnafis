@@ -1,7 +1,7 @@
 //! Real and complex gamma and log-gamma kernels, series, and Euler reflection.
 
 use super::{
-    Angle, Bearing, Beta, Binary, ComplexLogarithm, ComplexQuotient, DIGAMMA, Dekker, FixedPower,
+    Angle, Bearing, Beta, Binary, ComplexLogarithm, ComplexQuotient, DIGAMMA, FixedPower,
     HyperbolicPair, Kernel, Multiplier, NATURAL_BASE, NATURAL_LOGARITHM, Polygamma,
     PolygammaFunction, Power, Reduction, Rounding, SHIFT, Scaled, Tables,
 };

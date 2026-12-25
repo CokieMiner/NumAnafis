@@ -169,12 +169,19 @@ fn approximate_distance_does_not_wrap_or_narrow_exact_components() {
     assert!(!c(i64::MIN, 0).approx_eq_number(&c(i64::MAX, 1), &n(1)));
     assert!(!n((1_i64 << 53) + 1).approx_eq_number(&n(9_007_199_254_740_992.0), &n(0)));
     assert!(!n(0.1).approx_eq_number(&n(0), &r(1, 10)));
-    let a = Real::from_rational(RationalType::from_parts(i64::MIN, u64::MAX));
-    let b = Real::from_rational(RationalType::from_parts(i64::MAX, u64::MAX - 2));
+    let a = Real::from_rational(
+        RationalType::from_parts(i64::MIN, u64::MAX).expect("nonzero denominator"),
+    );
+    let b = Real::from_rational(
+        RationalType::from_parts(i64::MAX, u64::MAX - 2).expect("nonzero denominator"),
+    );
     assert!(!a.distance_within(&b, &Real::one()));
     assert!(a.distance_within(&b, &Real::from_float(f64::from_bits(1.0_f64.to_bits() + 1))));
-    let tiny_positive = Real::from_rational(RationalType::from_parts(1, u64::MAX));
-    let tiny_negative = Real::from_rational(RationalType::from_parts(-1, u64::MAX - 2));
+    let tiny_positive =
+        Real::from_rational(RationalType::from_parts(1, u64::MAX).expect("nonzero denominator"));
+    let tiny_negative = Real::from_rational(
+        RationalType::from_parts(-1, u64::MAX - 2).expect("nonzero denominator"),
+    );
     let bound = f64::from_bits(0x3c00_0000_0000_0000);
     assert!(!tiny_positive.distance_within(&tiny_negative, &Real::from_float(bound)));
     assert!(tiny_positive.distance_within(
@@ -210,9 +217,16 @@ proptest! {
 proptest! {
     #[test]
     fn exact_distances_match_unsigned_cross_products(a in -1000_i64..1000, b in -1000_i64..1000, da in 1_u64..1000, db in 1_u64..1000, t in -1000_i64..1000, dt in 1_u64..1000) {
-        let first = Real::from_rational(RationalType::from_parts(a, da));
-        let second = Real::from_rational(RationalType::from_parts(b, db));
-        let bound = Real::from_rational(RationalType::from_parts(t, dt)).abs();
+        let first = Real::from_rational(
+            RationalType::from_parts(a, da).expect("positive denominator"),
+        );
+        let second = Real::from_rational(
+            RationalType::from_parts(b, db).expect("positive denominator"),
+        );
+        let bound = Real::from_rational(
+            RationalType::from_parts(t, dt).expect("positive denominator"),
+        )
+        .abs();
         let numerator = (i128::from(a) * i128::from(db) - i128::from(b) * i128::from(da)).unsigned_abs();
         let expected = numerator * u128::from(dt) <= u128::from(t.unsigned_abs()) * u128::from(da) * u128::from(db);
         prop_assert_eq!(first.distance_within(&second, &bound), expected);
@@ -250,7 +264,10 @@ fn complex_component_construction_preserves_flattening_and_normalization() {
 
     // Symmetric constants, predicates, and single-rounding f32 projections across Real, Complex, Number.
     assert_eq!(Real::e().to_f64().to_bits(), Number::e().to_f64().to_bits());
-    assert!(Real::from_rational(RationalType::from_parts(2, 3)).is_rational());
+    assert!(
+        Real::from_rational(RationalType::from_parts(2, 3).expect("nonzero denominator"))
+            .is_rational()
+    );
     assert!(!Real::from_int(2).is_rational());
     assert!(Complex::nan().is_nan());
     assert!(Complex::zero().is_zero() && Complex::zero().is_exact() && Complex::zero().is_finite());

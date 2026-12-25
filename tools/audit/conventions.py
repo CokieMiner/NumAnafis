@@ -27,14 +27,30 @@ COHESION_LIMIT = 600
 # mathematics in one document, a `Numeric` block is one trait contract, and the
 # two Arb modules would have to export the wrappers and layout they share.
 SIZE_EXEMPT = {
+    "src/functions/logic/algebraic/norm.rs":
+        "norm, direction, sqrt, and rsqrt share `SquareRoot` and read against one proof",
+    "src/functions/logic/bessel/bessel_ordinary.rs":
+        "ordinary Bessel J and Y share the continuous-order regimes and one proof",
     "src/functions/logic/error/complex_error.rs":
         "the component selectors and both precisions read against one branch table",
-    "src/functions/logic/eulerian/polygamma_higher/complex_polygamma_higher.rs":
-        "one `Kernel` impl per precision, selected by the tier dispatch in front of them",
+    "src/functions/logic/eulerian/beta/complex_beta_series.rs":
+        "the separated-pole series tier of one kernel; a split file needs a proof of its own",
+    "src/functions/logic/eulerian/gamma/complex_gamma.rs":
+        "fast, slight, huge, and fixed tiers of complex gamma read against one proof",
+    "src/functions/logic/eulerian/polygamma_higher/complex_polygamma_fourier.rs":
+        "the Fourier reflection tier of one kernel; a split file needs a proof of its own",
     "src/functions/logic/eulerian/polygamma_higher/complex_polygamma_higher_cold.rs":
         "the cold tier of one kernel; a split file needs a proof of its own",
     "src/functions/logic/eulerian/polygamma_higher/complex_polygamma_higher_wide.rs":
         "the wide tier of one kernel; a split file needs a proof of its own",
+    "src/functions/logic/exponential/exp.rs":
+        "all three bases, expm1, and `Power` share one reduction and one proof",
+    "src/functions/logic/hyperbolic/tangent.rs":
+        "complex tan, cot, tanh, and coth share one quotient kernel and one proof",
+    "src/functions/logic/orthogonal/legendre/legendre_continuous.rs":
+        "the continuous-order Legendre regimes read against one proof",
+    "src/functions/logic/zeta/zeta/complex_zeta_rs.rs":
+        "the Riemann-Siegel and fixed-point cold tiers of complex zeta read against one proof",
     "src/functions/logic/zeta/zeta_deriv/complex_zeta_deriv_cauchy.rs":
         "the Cauchy tier of one kernel; a split file needs a proof of its own",
     "src/functions/logic/zeta/zeta_deriv/complex_zeta_deriv_cold.rs":
@@ -47,6 +63,10 @@ SIZE_EXEMPT = {
         "the jet tier of one kernel; a split file needs a proof of its own",
     "src/functions/logic/zeta/zeta_deriv/complex_zeta_deriv_lhp.rs":
         "the large-height tier of one kernel; a split file needs a proof of its own",
+    "src/functions/logic/zeta/zeta_deriv/complex_zeta_deriv_rs.rs":
+        "the Riemann-Siegel jet tier of one kernel; a split file needs a proof of its own",
+    "src/functions/logic/zeta/zeta_deriv/zeta_deriv_neg_cold.rs":
+        "the cold negative-axis tier of one kernel; a split file needs a proof of its own",
     "src/types/logic/complex/numeric.rs":
         "one `impl Numeric for Complex`; the trait contract is reviewed as one block",
     "src/types/logic/real/numeric.rs":

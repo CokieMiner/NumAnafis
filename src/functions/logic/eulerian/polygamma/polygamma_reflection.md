@@ -171,7 +171,7 @@ results on $x < -1/4$.
     otherwise evaluates $-(2^{341}x)^{-3}\cdot 2^{1024}$ in double words
     ($\le 0.5 + 2^{-47}$ ULP).
 - **Large positive $x \ge L_{m}$:**
-  - $m = 0$ ($x \ge 2^{969}$): `Reduction::extended` (`Dekker`) gives $\ln x$
+  - $m = 0$ ($x \ge 2^{969}$): `Reduction::extended` gives $\ln x$
     within $0.5 + 2^{-15}$ ULP.
   - $m = 1$ ($x \ge 2^{969}$): $\operatorname{RN}(1/x)$ gives normal and
     subnormal results within $0.5 + 2^{-967}$ ULP.

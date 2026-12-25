@@ -2,18 +2,18 @@
 
 This file proves `zeta_deriv_neg_cold.rs`, which evaluates real
 $\zeta^{(n)}(x)$ for $x < -1$ outside the pole-dominance disk
-$|x - 1| \le R_{\text{pole}}(n)$ and outside `ZetaDeriv::neg_fast`.
+$|x - 1| \le R_{\text{pole}}(n)$ and outside `NegFast`.
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ZetaDeriv::neg_cold` (moderate) | $-270 < x < -1$, $1 \le n \le 600$ | $\le 0.5 + 2^{-4}$ ULP when the `Wide` guard clears, $\le 0.5 + 2^{-3}$ ULP when the `Quad` $D$-domain and separation gates pass; `NaN` otherwise |
-| `ZetaDeriv::neg_cold` (far, $n = 1$) | $x \le -270$, $n = 1$ | exact signed overflow, or $\le 0.5 + 2^{-4}$ ULP when separated past $2^{-205}$; `NaN` otherwise |
-| `ZetaDeriv::neg_cold` (far, $n \ge 2$) | $x \le -270$, $2 \le n \le 600$ | exact signed overflow when sign test clears; `NaN` otherwise |
-| `ZetaDeriv::neg_cold` (high order) | $n > 600$, $x < 1 - R_{\text{pole}}(n)$ | `NaN` |
+| `NegCold` (moderate) | $-270 < x < -1$, $1 \le n \le 600$ | $\le 0.5 + 2^{-4}$ ULP when the `Wide` guard clears, $\le 0.5 + 2^{-3}$ ULP when the `Quad` $D$-domain and separation gates pass; `NaN` otherwise |
+| `NegCold` (far, $n = 1$) | $x \le -270$, $n = 1$ | exact signed overflow, or $\le 0.5 + 2^{-4}$ ULP when separated past $2^{-205}$; `NaN` otherwise |
+| `NegCold` (far, $n \ge 2$) | $x \le -270$, $2 \le n \le 600$ | exact signed overflow when sign test clears; `NaN` otherwise |
+| `NegCold` (high order) | $n > 600$, $x < 1 - R_{\text{pole}}(n)$ | `NaN` |
 
 ## Moderate negative half-line ($-270 < x < -1$, $1 \le n \le 600$)
 
-For $n \le 60$ or $n \le 2(1 - x)$, `neg_jet_wide_core` evaluates the merged
+For $n \le 60$ or $n \le 2(1 - x)$, `NegJetRun` evaluates the merged
 complex-exponential reflection jet (`zeta_deriv_neg.md`, DLMF 25.4.2) in `Wide`
 double-word arithmetic (`wide.md`) so exponents never overflow or underflow up
 to $n = 600$ and $w = 1 - x \le \Omega_{64}$.
@@ -51,7 +51,7 @@ inside $2^{-87}G_{n}$ (resp. $2^{-80}G_{n}$) and guarantees relative error
 $\le 2^{-58}$ before final rounding ($\le 0.5 + 2^{-4}$ ULP).
 
 Whenever this guard does not clear (near real zeros or when $n > 2(1 - x)$ and
-$n > 60$), evaluation delegates to 256-bit `ZetaDeriv::quad_riemann`
+$n > 60$), evaluation delegates to 256-bit `QuadRiemann`
 (`zeta_deriv_quad.md`). Its result is accepted only on the certified domain $D$
 and when its exponent clears the per-tier separation gate $A - 62$; otherwise
 the kernel returns `NaN`.
@@ -73,7 +73,7 @@ Outer $\ln\Gamma(w)$ uses `Gamma::lgamma` (`gamma.md`), valid for all $w \ge 1/2
   exact sign $(-1)^{m}$. On $-2^{53} < x \le -270$, the double-word bracket
   $\frac{\pi}{2}\cos(\pi x/2) - A(x)\sin(\pi x/2)$ (DLMF 5.11.2) certifies
   signed overflow whenever it exceeds $2^{-35}(|A(x)| + 2)$, falling back to
-  `ZetaDeriv::quad_far_neg_first` otherwise.
+  `QuadFarNegFirst` otherwise.
 - **$2 \le n \le 600$:** Since $w \ge 271$, $\zeta(w - \varepsilon) = 1$ to
   $> 135$ bits relative to $h_{n}$. The `Wide` merged jet (`far_only = true`,
   per-order shift with $m_{k} = 0$ for $k \le 223$) certifies signed infinity
@@ -85,7 +85,7 @@ Outer $\ln\Gamma(w)$ uses `Gamma::lgamma` (`gamma.md`), valid for all $w \ge 1/2
 
 ## Scaled projection for tiny complex heights
 
-For $2 \le n \le 600$, `ZetaDeriv::neg_cold(x, n, s)` multiplies by the height
+For $2 \le n \le 600$, `NegCold` multiplies by the height
 $s$ before rounding the `Wide` jet or the `Quad` integral. Multiplication
 preserves the relative error bound even when the derivative itself overflows.
 On $-512 < x \le -270$, the separated far-negative jet retains its magnitude

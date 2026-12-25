@@ -2,10 +2,13 @@
 //! geometrically. Steep-angle tests live in `complex_polygamma_steep.rs`.
 //! The component tests are proved in `complex_polygamma_overflow.md`.
 
+use core::marker::PhantomData;
+
 use crate::types::Complex;
 
 use super::{
-    Binary, ComplexHigherPolygamma, Dekker, FixedPower, HigherPolygamma, Multiplier, Root, Wide,
+    Binary, ComplexHigherPolygamma, FixedPower, FourierWindowOverflow, Kernel, Multiplier, Root,
+    SteepOverflow, Wide,
 };
 
 /// Absolute error allowance in units of the leading term's magnitude.
@@ -19,30 +22,124 @@ const FINE_SHIFTS: i32 = 393_216;
 /// Smallest height ratio used by the Euler–Maclaurin overflow sign test.
 const EM_HEIGHT: f64 = 0.1875;
 
-impl ComplexHigherPolygamma {
-    /// Certify each signed overflow for $n \ge 16384$ and
-    /// $\frac{1}{2}\sqrt{n + 1} < |z| < 9 + \frac{11}{32}(n + 1)$.
-    /// Also used on $-1/2\le x<1/2$ below the upper Fourier cutoff.
-    #[cold]
-    pub fn complex_wedge_overflow(
-        x: f64,
-        y: f64,
-        order: u64,
-        half_line_fourier: bool,
-    ) -> Complex<f64> {
+/// Mutable certification state shared across steep and direct overflow passes,
+/// avoiding closure parameters across `Multiplier`-generic helpers.
+pub struct OverflowState {
+    pub mask: u8,
+    pub overflow: [f64; 2],
+    pub margins: [f64; 2],
+}
+
+impl OverflowState {
+    /// Certify any uncertified components whose magnitude clears `tail + margin`.
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    pub fn certify(&mut self, parts: [Wide; 2], tail: f64, errors: Option<[f64; 2]>) -> bool {
+        let margins = errors.unwrap_or(self.margins);
+        for (bit, ((part, out), margin)) in [1, 2]
+            .into_iter()
+            .zip(parts.into_iter().zip(&mut self.overflow).zip(margins))
+        {
+            if self.mask & bit != 0 && part.round().abs() > tail + margin {
+                *out = f64::INFINITY.copysign(part.high());
+                self.mask &= !bit;
+            }
+        }
+        self.mask == 0
+    }
+}
+
+/// Anchor for shifted Hurwitz ratios $(z / (z + k))^{s}$ or oriented terms
+/// $|z|^{s} (z + k)^{-s}$ in `FixedPower`.
+pub struct HurwitzTerms {
+    anchor: FixedPower,
+    x: (f64, f64),
+    y: f64,
+    factors: [(f64, f64); 2],
+}
+
+impl HurwitzTerms {
+    /// Build the shared `FixedPower` anchor for shifted Hurwitz ratios.
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    pub fn new(x: (f64, f64), y: f64, power: (f64, f64), oriented: bool) -> Self {
+        let factors = [(-power.0, 0.0), (-power.1, 0.0)];
+        let mut anchor = FixedPower::new();
+        if oriented {
+            let halves = [(0.5 * power.0, 0.0), (0.5 * power.1, 0.0)];
+            anchor.base(x, (y, 0.0), 0, &halves);
+            anchor.base(x, (-y, 0.0), 0, &halves);
+        } else {
+            anchor.base(x, (y, 0.0), 0, &[(power.0, 0.0), (power.1, 0.0)]);
+        }
+        Self {
+            anchor,
+            x,
+            y,
+            factors,
+        }
+    }
+}
+
+/// Outlined evaluator for the $k$-th shifted Hurwitz term in `[Wide; 2]`,
+/// keeping the working `FixedPower` copy off callers that hold `HurwitzTerms`.
+#[derive(Clone, Copy, Debug)]
+pub struct HurwitzTerm<'buf>(PhantomData<&'buf ()>);
+
+impl<'buf> Kernel for HurwitzTerm<'buf> {
+    type First = &'buf HurwitzTerms;
+    type Second = i32;
+    type Third = ();
+    type Output = [Wide; 2];
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(terms: &'buf HurwitzTerms, k: i32, (): ()) -> [Wide; 2] {
+        let mut term = terms.anchor;
+        let (high, low) = terms.x.0.two_sum(f64::from(k));
+        term.base((high, low + terms.x.1), (terms.y, 0.0), 0, &terms.factors);
+        term.finish_wide::<M>()
+    }
+}
+
+/// Certify each signed overflow for $n \ge 16384$ and
+/// $\frac{1}{2}\sqrt{n + 1} < |z| < 9 + \frac{11}{32}(n + 1)$ (and on
+/// $-1/2 \le x < 1/2$ below the upper Fourier cutoff), dispatched via
+/// `Kernel::evaluate_cold`.
+#[derive(Clone, Copy, Debug)]
+pub struct ComplexWedgeOverflow;
+
+impl Kernel for ComplexWedgeOverflow {
+    type First = f64;
+    type Second = f64;
+    type Third = (u64, bool);
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, y: f64, (order, half_line_fourier): (u64, bool)) -> Complex<f64> {
         let sign = if order & 1 != 0 { 1.0 } else { -1.0 };
         let [re, im] = if order & 1 != 0 && x.to_bits() == y.to_bits() {
             // The leading term is on an axis. Determine the other sign using
             // the first nonzero term as the scale of that component.
             let quarter = ((order + 1) >> 1) & 3;
             let real_axis = quarter & 1 == 0;
-            let [re, im] = overflow_components(
-                x.two_sum(1.0),
-                y,
-                order,
-                if real_axis { 2 } else { 1 },
+            let [re, im] = OverflowComponents::evaluate_cold(
+                (x.two_sum(1.0), y, order),
+                (if real_axis { 2 } else { 1 }, 0.0),
                 None,
-                0.0,
             );
             let major = if matches!(quarter, 1 | 2) {
                 f64::NEG_INFINITY
@@ -56,7 +153,7 @@ impl ComplexHigherPolygamma {
             } else {
                 0b11
             };
-            overflow_components((x, 0.0), y, order, mask, None, 0.0)
+            OverflowComponents::evaluate_cold(((x, 0.0), y, order), (mask, 0.0), None)
         };
         let mut result = Complex {
             re: sign * re,
@@ -66,333 +163,415 @@ impl ComplexHigherPolygamma {
             let odd = order & 1 != 0;
             let part = if odd { &mut result.re } else { &mut result.im };
             if part.is_nan() {
-                let [real, imaginary] = Self::fourier_window_overflow(0.5, y, order, false);
+                let [real, imaginary] =
+                    FourierWindowOverflow::evaluate_cold((0.5, y), order, false);
                 *part = if odd { real } else { imaginary };
             }
         }
         result
     }
+}
 
+impl ComplexHigherPolygamma {
     /// Reflection in the wedge with the Fourier term in units of the leading Hurwitz term.
-    #[cold]
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
     pub fn reflected_wedge_overflow(
         x: (f64, f64),
         y: f64,
         order: u64,
         [(real, real_scale), imaginary]: [(Wide, Wide); 2],
     ) -> Complex<f64> {
-        let [re, im] = overflow_components(
-            x,
-            y,
-            order,
-            0b11,
+        let [re, im] = OverflowComponents::evaluate_cold(
+            (x, y, order),
+            (0b11, 0.0),
             Some([(real.negated(), real_scale), imaginary]),
-            0.0,
         );
         Complex { re: -re, im }
     }
 
     /// Sum the Hurwitz terms in both directions from the nearest pole.
-    #[cold]
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
     pub fn lower_wedge_overflow(x: f64, g: f64, y: f64, order: u64) -> [f64; 2] {
         let odd = order & 1 != 0;
         let axis = g == 0.0 || g.abs().to_bits() == 0.5_f64.to_bits();
         let mask = if axis { 1 << u32::from(!odd) } else { 0b11 };
-        let [re, im] = overflow_components((g, 0.0), y, order, mask, None, g - x);
+        let [re, im] = OverflowComponents::evaluate_cold(((g, 0.0), y, order), (mask, g - x), None);
         if odd {
             [re, if axis { 0.0 } else { im }]
         } else {
             [if axis { 0.0 } else { -re }, -im]
         }
     }
+}
 
-    /// Shifted Hurwitz terms in units of the leading magnitude. Keep the
-    /// leading phase in the ratio unless the sum uses its final orientation.
-    #[cold]
-    pub fn hurwitz_terms(
-        x: (f64, f64),
-        y: f64,
-        power: (f64, f64),
-        oriented: bool,
-    ) -> impl Fn(i32) -> [Wide; 2] {
-        let factors = [(-power.0, 0.0), (-power.1, 0.0)];
-        let mut anchor = FixedPower::new();
-        if oriented {
-            let halves = [(0.5 * power.0, 0.0), (0.5 * power.1, 0.0)];
-            anchor.base(x, (y, 0.0), 0, &halves);
-            anchor.base(x, (-y, 0.0), 0, &halves);
-        } else {
-            anchor.base(x, (y, 0.0), 0, &[(power.0, 0.0), (power.1, 0.0)]);
+/// Out-of-line cold dispatcher testing overflow in units of $n!|z|^{-s}$,
+/// returning NaN for uncertified components.
+#[derive(Clone, Copy, Debug)]
+struct OverflowComponents;
+
+impl Kernel for OverflowComponents {
+    type First = ((f64, f64), f64, u64);
+    type Second = (u8, f64);
+    type Third = Option<[(Wide, Wide); 2]>;
+    type Output = [f64; 2];
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(
+        (x, y, order): ((f64, f64), f64, u64),
+        (mask, left): (u8, f64),
+        correction: Option<[(Wide, Wide); 2]>,
+    ) -> [f64; 2] {
+        let power = Wide::split_u64(order + 1);
+        let s = power.0 + power.1;
+        let (mut shifts, sum_margin) = match x.0 {
+            real if real >= y => (48, WEDGE_MARGIN),
+            real if real >= y * 0.0625 => (256, WEDGE_MARGIN),
+            real if s <= 32_768.0 || real >= y / 256.0 || y * y <= 4096.0 * s => {
+                (2048, WEDGE_MARGIN)
+            }
+            real if y < EM_HEIGHT * s && (real >= y / 1024.0 || y * y <= 65_536.0 * s) => {
+                (8192, LONG_SUM_MARGIN)
+            }
+            _ => (0, WEDGE_MARGIN),
+        };
+        let mut state = OverflowState {
+            mask,
+            overflow: [f64::NAN; 2],
+            margins: [if left > 0.0 {
+                2.0 * sum_margin
+            } else {
+                sum_margin
+            }; 2],
+        };
+        if let Some(parts) = correction {
+            // The sum of the absolute Hurwitz term magnitudes is below 2^32.
+            for (bit, (((part, scale), out), margin)) in [1, 2].into_iter().zip(
+                parts
+                    .into_iter()
+                    .zip(&mut state.overflow)
+                    .zip(&mut state.margins),
+            ) {
+                let error = scale.scale(-40);
+                let guard = Wide::new((-8_589_934_592.0, 0.0), 0);
+                if part.size().plus(error.negated()).plus(guard).high() > 0.0 {
+                    *out = f64::INFINITY.copysign(part.high());
+                    state.mask &= !bit;
+                } else {
+                    *margin += error.round();
+                }
+            }
         }
-        move |k| {
-            let mut term = anchor;
-            let (high, low) = x.0.two_sum(f64::from(k));
-            term.base((high, low + x.1), (y, 0.0), 0, &factors);
-            term.finish_wide()
+        if state.mask == 0 {
+            return state.overflow;
+        }
+        let phase = WedgePhase::evaluate_cold(x, y, power);
+        let (q_parts, correction_error) = match correction {
+            Some([(r_val, r_sc), (i_val, i_sc)]) => (
+                [r_val, i_val],
+                [r_sc.scale(-39).round(), i_sc.scale(-39).round()],
+            ),
+            None => ([Wide::new((0.0, 0.0), 0); 2], [0.0; 2]),
+        };
+        if shifts == 0 {
+            let width = y / Root::sqrt(s);
+            if left == 0.0
+                && SteepOverflow::evaluate_cold(
+                    &mut state,
+                    ((x, y), (order, power, width)),
+                    (phase, q_parts, correction_error),
+                )
+            {
+                return state.overflow;
+            }
+            shifts = if width <= DIRECT_WIDTH {
+                EXTENDED_SHIFTS
+            } else if width <= FINE_WIDTH && left == 0.0 {
+                FINE_SHIFTS
+            } else {
+                return state.overflow;
+            };
+        }
+        DirectOverflow::evaluate_cold(
+            &mut state,
+            (x, y, order + 1, left),
+            ((shifts, sum_margin), phase, q_parts, correction),
+        );
+        state.overflow
+    }
+}
+
+/// Subtract conjugate logarithms before exponentiation to keep only the phase,
+/// outlined so `FixedPower` stays off `OverflowComponents`.
+#[derive(Clone, Copy, Debug)]
+struct WedgePhase;
+
+impl Kernel for WedgePhase {
+    type First = (f64, f64);
+    type Second = f64;
+    type Third = (f64, f64);
+    type Output = [Wide; 2];
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: (f64, f64), y: f64, power: (f64, f64)) -> [Wide; 2] {
+        let (half_high, half_low) = (0.5 * power.0, 0.5 * power.1);
+        let mut fixed = FixedPower::new();
+        fixed.base(x, (y, 0.0), 0, &[(-half_high, 0.0), (-half_low, 0.0)]);
+        fixed.base(x, (-y, 0.0), 0, &[(half_high, 0.0), (half_low, 0.0)]);
+        let (quadrant, angle) = fixed.phase_quadrant::<M>();
+        if angle.size().round() < 1.0_f64.scale(-58) {
+            // Keep the full fixed-point displacement when the angle is almost on an axis.
+            return fixed.finish_wide::<M>();
+        }
+        let [cosine_m1, sine] =
+            ComplexHigherPolygamma::steep_expm1::<M>([Wide::new((0.0, 0.0), 0), angle], 4);
+        let cosine = cosine_m1.plus(Wide::new((1.0, 0.0), 0));
+        match quadrant {
+            0 => [cosine, sine],
+            1 => [sine.negated(), cosine],
+            2 => [cosine.negated(), sine.negated()],
+            _ => [sine, cosine.negated()],
         }
     }
 }
 
-/// Test overflow in units of $n!|z|^{-s}$, returning NaN for uncertified components.
-fn overflow_components(
-    x: (f64, f64),
-    y: f64,
-    order: u64,
-    mut mask: u8,
-    correction: Option<[(Wide, Wide); 2]>,
-    left: f64,
-) -> [f64; 2] {
-    let power = HigherPolygamma::split_u64(order + 1);
-    let s = power.0 + power.1;
-    let (mut shifts, sum_margin) = match x.0 {
-        real if real >= y => (48, WEDGE_MARGIN),
-        real if real >= y * 0.0625 => (256, WEDGE_MARGIN),
-        real if s <= 32_768.0 || real >= y / 256.0 || y * y <= 4096.0 * s => (2048, WEDGE_MARGIN),
-        real if y < EM_HEIGHT * s && (real >= y / 1024.0 || y * y <= 65_536.0 * s) => {
-            (8192, LONG_SUM_MARGIN)
-        }
-        _ => (0, WEDGE_MARGIN),
-    };
-    let mut overflow = [f64::NAN; 2];
-    let mut margins = [if left > 0.0 {
-        2.0 * sum_margin
-    } else {
-        sum_margin
-    }; 2];
-    if let Some(parts) = correction {
-        // The sum of the absolute Hurwitz term magnitudes is below 2^32.
-        for (bit, (((part, scale), out), margin)) in [1, 2]
-            .into_iter()
-            .zip(parts.into_iter().zip(&mut overflow).zip(&mut margins))
-        {
-            let error = scale.scale(-40);
-            let guard = Wide::new((-8_589_934_592.0, 0.0), 0);
-            if part.size().plus(error.negated()).plus(guard).high() > 0.0 {
-                *out = f64::INFINITY.copysign(part.high());
-                mask &= !bit;
+/// Retry uncertain signs with ratio, integer-power, or term-wise oriented
+/// phase reduction, outlined so `HurwitzTerms` stays off `OverflowComponents`.
+#[derive(Clone, Copy, Debug)]
+struct DirectOverflow<'buf>(PhantomData<&'buf mut ()>);
+
+impl<'buf> Kernel for DirectOverflow<'buf> {
+    type First = &'buf mut OverflowState;
+    type Second = ((f64, f64), f64, u64, f64);
+    type Third = ((i32, f64), [Wide; 2], [Wide; 2], Option<[(Wide, Wide); 2]>);
+    type Output = ();
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(
+        state: &'buf mut OverflowState,
+        (x, y, exponent, left): ((f64, f64), f64, u64, f64),
+        ((shifts, min_tail), phase, q_parts, correction): (
+            (i32, f64),
+            [Wide; 2],
+            [Wide; 2],
+            Option<[(Wide, Wide); 2]>,
+        ),
+    ) {
+        let power = Wide::split_u64(exponent);
+        let s = power.0 + power.1;
+        let geometry = (x.0, y, s, left);
+        let fine_only = shifts == FINE_SHIFTS;
+        if !fine_only {
+            let ratio = HurwitzTerms::new(x, y, power, false);
+            let unit = [Wide::new((1.0, 0.0), 0), Wide::new((0.0, 0.0), 0)];
+            let extra_margin = if shifts == EXTENDED_SHIFTS {
+                16.0 * LONG_SUM_MARGIN
             } else {
-                *margin += error.round();
+                0.0
+            };
+            if sum_overflow::<M, false>(
+                state,
+                geometry,
+                (shifts, min_tail),
+                unit,
+                OverflowTerm::Ratio(&ratio, phase, q_parts, extra_margin),
+            ) {
+                return;
             }
         }
-    }
-    if mask == 0 {
-        return overflow;
-    }
-    let phase = wedge_phase(x, y, power);
-    let correction_error = correction.map_or([0.0; 2], |parts| {
-        parts.map(|(_, scale)| scale.scale(-39).round())
-    });
-    let mut certify = |parts: [Wide; 2], tail: f64, errors: Option<[f64; 2]>| {
-        for (bit, ((part, out), margin)) in [1, 2].into_iter().zip(
-            parts
-                .into_iter()
-                .zip(&mut overflow)
-                .zip(errors.unwrap_or(margins)),
-        ) {
-            if mask & bit != 0 && part.round().abs() > tail + margin {
-                *out = f64::INFINITY.copysign(part.high());
-                mask &= !bit;
+        let retry_shifts = if shifts == 48 { 64 } else { shifts };
+        let tiny_correction = match correction {
+            Some([(r_val, r_sc), (i_val, i_sc)]) => {
+                let bound = f64::from_bits(0x39b0_0000_0000_0000); // 2^-100
+                r_val.size().plus(r_sc.scale(-40)).round() < bound
+                    && i_val.size().plus(i_sc.scale(-40)).round() < bound
             }
-        }
-        mask == 0
-    };
-    let [qr, qi] = correction.map_or_else(
-        || [Wide::new((0.0, 0.0), 0); 2],
-        |parts| parts.map(|(value, _)| value),
-    );
-    let rotate_and_correct = |ratios| {
-        let [re, im] = Wide::complex_product(phase, ratios);
-        [re.plus(qr), im.plus(qi)]
-    };
-    if shifts == 0 {
-        let width = y / Root::sqrt(s);
-        if left == 0.0
-            && ComplexHigherPolygamma::steep_overflow(
-                (x, y),
-                (order, power, width),
-                phase,
-                ([qr, qi], correction_error),
-                &mut certify,
+            None => true,
+        };
+        if exponent <= 1_u64 << 40
+            && tiny_correction
+            && RecipPowerOverflow::evaluate_cold(
+                state,
+                (x, y, exponent, left),
+                (retry_shifts, fine_only),
             )
         {
-            return overflow;
+            return;
         }
-        shifts = if width <= DIRECT_WIDTH {
-            EXTENDED_SHIFTS
-        } else if width <= FINE_WIDTH && left == 0.0 {
-            FINE_SHIFTS
-        } else {
-            return overflow;
-        };
+        if !fine_only && correction.is_none() {
+            let oriented = HurwitzTerms::new(x, y, power, true);
+            let leading = HurwitzTerm::evaluate_cold(&oriented, 0, ());
+            let _ = sum_overflow::<M, true>(
+                state,
+                geometry,
+                (retry_shifts, ORIENTED_MARGIN),
+                leading,
+                OverflowTerm::Oriented(&oriented),
+            );
+        }
     }
-    direct_overflow(
-        x,
-        y,
-        order + 1,
-        left,
-        (shifts, sum_margin),
-        correction,
-        |sum, tail, errors| {
-            let parts = if errors.is_some() {
-                sum
-            } else {
-                rotate_and_correct(sum)
-            };
-            certify(parts, tail, errors)
-        },
-    );
-    overflow
 }
 
-/// Retry uncertain signs with integer powers or term-wise phase reduction.
-fn direct_overflow(
-    x: (f64, f64),
-    y: f64,
-    exponent: u64,
-    left: f64,
-    (shifts, min_tail): (i32, f64),
-    correction: Option<[(Wide, Wide); 2]>,
-    mut certify: impl FnMut([Wide; 2], f64, Option<[f64; 2]>) -> bool,
-) {
-    let power = HigherPolygamma::split_u64(exponent);
-    let s = power.0 + power.1;
-    let geometry = (x.0, y, s, left);
-    let fine_only = shifts == FINE_SHIFTS;
-    if !fine_only {
-        let ratio = ComplexHigherPolygamma::hurwitz_terms(x, y, power, false);
-        let unit = [Wide::new((1.0, 0.0), 0), Wide::new((0.0, 0.0), 0)];
-        let extra_margin = if shifts == EXTENDED_SHIFTS {
-            16.0 * LONG_SUM_MARGIN
-        } else {
-            0.0
-        };
-        if sum_overflow::<false>(geometry, (shifts, min_tail), unit, ratio, |sum, tail, _| {
-            certify(sum, tail + extra_margin, None)
-        }) {
-            return;
-        }
-    }
-    let retry_shifts = if shifts == 48 { 64 } else { shifts };
-    if exponent <= 1_u64 << 40
-        && correction.is_none_or(|parts| {
-            parts.into_iter().all(|(value, error_scale)| {
-                value.size().plus(error_scale.scale(-40)).round()
-                    < f64::from_bits(0x39b0_0000_0000_0000) // 2^-100
-            })
-        })
-    {
+/// Outlined integer-power retry pass for `DirectOverflow` ($s \le 2^{40}$ with
+/// absent or negligible Fourier correction), keeping its `Wide::complex_power`
+/// loop spills separate from `HurwitzTerms`'s stack frame.
+#[derive(Clone, Copy, Debug)]
+struct RecipPowerOverflow<'buf>(PhantomData<&'buf mut ()>);
+
+impl<'buf> Kernel for RecipPowerOverflow<'buf> {
+    type First = &'buf mut OverflowState;
+    type Second = ((f64, f64), f64, u64, f64);
+    type Third = (i32, bool);
+    type Output = bool;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(
+        state: &'buf mut OverflowState,
+        (x, y, exponent, left): ((f64, f64), f64, u64, f64),
+        (retry_shifts, fine_only): (i32, bool),
+    ) -> bool {
+        let power = Wide::split_u64(exponent);
+        let s = power.0 + power.1;
         let (real, imag) = (Wide::new(x, 0), Wide::new((y, 0.0), 0));
-        let reciprocal_power = |k| {
-            let shifted = real.plus(Wide::new((f64::from(k), 0.0), 0));
-            let inverse = Wide::complex_reciprocal(shifted, imag);
-            Wide::complex_power(inverse, exponent)
-        };
-        let leading = reciprocal_power(0);
-        let scale = -leading
-            .into_iter()
-            .filter(|v| v.high() != 0.0)
-            .map(Wide::exponent)
-            .max()
-            .unwrap_or(0);
-        let margin = s.scale(if fine_only { -81 } else { -84 });
-        if sum_overflow::<false>(
-            geometry,
-            (retry_shifts, margin.scale(-2)),
-            leading.map(|v| v.scale(scale)),
-            |k| reciprocal_power(k).map(|v| v.scale(scale)),
-            |sum, tail, _| certify(sum, tail, Some([margin; 2])),
-        ) {
-            return;
+        let leading = Wide::complex_power::<M>(Wide::complex_reciprocal::<M>(real, imag), exponent);
+        let mut max_exp = i64::MIN;
+        for v in leading {
+            if v.high() != 0.0 {
+                max_exp = max_exp.max(v.exponent());
+            }
         }
+        let scale = if max_exp == i64::MIN { 0 } else { -max_exp };
+        let margin = s.scale(if fine_only { -81 } else { -84 });
+        sum_overflow::<M, false>(
+            state,
+            (x.0, y, s, left),
+            (retry_shifts, margin.scale(-2)),
+            [leading[0].scale(scale), leading[1].scale(scale)],
+            OverflowTerm::ReciprocalPower(real, imag, exponent, scale, margin),
+        )
     }
-    if !fine_only && correction.is_none() {
-        let oriented = ComplexHigherPolygamma::hurwitz_terms(x, y, power, true);
-        let _ = sum_overflow::<true>(
-            geometry,
-            (retry_shifts, ORIENTED_MARGIN),
-            oriented(0),
-            oriented,
-            |sum, tail, sizes| {
-                certify(
-                    sum,
-                    tail,
-                    Some(sizes.map(|v| v.scale(-49) + ORIENTED_MARGIN)),
-                )
-            },
-        );
-    }
+}
+
+/// Term generator and certification rule for the three `DirectOverflow` passes.
+#[derive(Clone, Copy)]
+enum OverflowTerm<'buf> {
+    Ratio(&'buf HurwitzTerms, [Wide; 2], [Wide; 2], f64),
+    ReciprocalPower(Wide, Wide, u64, i64, f64),
+    Oriented(&'buf HurwitzTerms),
 }
 
 /// Walk the terms and bound each uncomputed tail by the first term and an integral.
-fn sum_overflow<const TRACK_MAGNITUDES: bool>(
+#[expect(
+    clippy::inline_always,
+    reason = "Compiled inside DirectOverflow's cold FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn sum_overflow<M: Multiplier, const TRACK_MAGNITUDES: bool>(
+    state: &mut OverflowState,
     (x, y, s, left): (f64, f64, f64, f64),
     (shifts, min_tail): (i32, f64),
     mut total: [Wide; 2],
-    ratio: impl Fn(i32) -> [Wide; 2],
-    mut certify: impl FnMut([Wide; 2], f64, [f64; 2]) -> bool,
+    mode: OverflowTerm<'_>,
 ) -> bool {
     let mut sizes = if TRACK_MAGNITUDES {
-        total.map(|part| part.size().round())
+        [total[0].size().round(), total[1].size().round()]
     } else {
         [0.0; 2]
     };
-    let accumulate = |sum: &mut [Wide; 2], parts: [Wide; 2], magnitudes: &mut [f64; 2]| {
-        for ((value, part), size) in sum.iter_mut().zip(parts).zip(magnitudes) {
-            *value = value.plus(part);
-            if TRACK_MAGNITUDES {
-                *size += part.size().round();
-            }
-        }
-    };
     for k in 1..=shifts {
-        let [re, im] = ratio(k);
-        let factor = |real| match shifts {
-            48 | 64 => 4.0,
-            256 => 16.0,
-            _ => 4.0 * Dekker::mul_add(y / s, y / real, 1.0 + real / s),
-        };
         let distance = f64::from(k);
-        let mut tail = factor(x + distance) * re.size().round().max(im.size().round());
-        let opposite = (distance <= left).then(|| ratio(-k));
-        if let Some([a, b]) = opposite {
-            tail = Dekker::mul_add(
-                factor(distance - x),
-                a.size().round().max(b.size().round()),
+        let mut step_parts = [None; 2];
+        let mut tail = 0.0;
+        for (slot, (offset, real, active)) in step_parts.iter_mut().zip([
+            (k, x + distance, true),
+            (-k, distance - x, distance <= left),
+        ]) {
+            if !active {
+                continue;
+            }
+            let parts = match mode {
+                OverflowTerm::Ratio(terms, ..) | OverflowTerm::Oriented(terms) => {
+                    HurwitzTerm::evaluate_cold(terms, offset, ())
+                }
+                OverflowTerm::ReciprocalPower(base_re, imag, exponent, scale, _) => {
+                    let shifted = base_re.plus(Wide::new((f64::from(offset), 0.0), 0));
+                    let [r_val, i_val] = Wide::complex_power::<M>(
+                        Wide::complex_reciprocal::<M>(shifted, imag),
+                        exponent,
+                    );
+                    [r_val.scale(scale), i_val.scale(scale)]
+                }
+            };
+            let factor = match shifts {
+                48 | 64 => 4.0,
+                256 => 16.0,
+                _ => 4.0 * M::mul_add(y / s, y / real, 1.0 + real / s),
+            };
+            tail = M::mul_add(
+                factor,
+                parts[0].size().round().max(parts[1].size().round()),
                 tail,
             );
+            *slot = Some(parts);
         }
-        if certify(total, tail, sizes) {
+        let certified = match mode {
+            OverflowTerm::Ratio(_, phase, q_parts, extra_margin) => {
+                let [rot_re, rot_im] = Wide::complex_product::<M>(phase, total);
+                state.certify(
+                    [rot_re.plus(q_parts[0]), rot_im.plus(q_parts[1])],
+                    tail + extra_margin,
+                    None,
+                )
+            }
+            OverflowTerm::ReciprocalPower(_, _, _, _, margin) => {
+                state.certify(total, tail, Some([margin; 2]))
+            }
+            OverflowTerm::Oriented(_) => state.certify(
+                total,
+                tail,
+                Some([
+                    sizes[0].scale(-49) + ORIENTED_MARGIN,
+                    sizes[1].scale(-49) + ORIENTED_MARGIN,
+                ]),
+            ),
+        };
+        if certified {
             return true;
         }
         if tail <= min_tail {
             break;
         }
-        accumulate(&mut total, [re, im], &mut sizes);
-        if let Some([a, b]) = opposite {
-            accumulate(&mut total, [a, b], &mut sizes);
+        for parts in step_parts.into_iter().flatten() {
+            for ((value, part), size) in total.iter_mut().zip(parts).zip(&mut sizes) {
+                *value = value.plus(part);
+                if TRACK_MAGNITUDES {
+                    *size += part.size().round();
+                }
+            }
         }
     }
     false
-}
-
-/// Subtract conjugate logarithms before exponentiation to keep only the phase.
-fn wedge_phase(x: (f64, f64), y: f64, power: (f64, f64)) -> [Wide; 2] {
-    let (half_high, half_low) = (0.5 * power.0, 0.5 * power.1);
-    let mut fixed = FixedPower::new();
-    fixed.base(x, (y, 0.0), 0, &[(-half_high, 0.0), (-half_low, 0.0)]);
-    fixed.base(x, (-y, 0.0), 0, &[(half_high, 0.0), (half_low, 0.0)]);
-    let (quadrant, angle) = fixed.phase_quadrant();
-    if angle.size().round() < 1.0_f64.scale(-58) {
-        // Keep the full fixed-point displacement when the angle is almost on an axis.
-        return fixed.finish_wide();
-    }
-    let [cosine_m1, sine] =
-        ComplexHigherPolygamma::steep_expm1([Wide::new((0.0, 0.0), 0), angle], 4);
-    let cosine = cosine_m1.plus(Wide::new((1.0, 0.0), 0));
-    match quadrant {
-        0 => [cosine, sine],
-        1 => [sine.negated(), cosine],
-        2 => [cosine.negated(), sine.negated()],
-        _ => [sine, cosine.negated()],
-    }
 }

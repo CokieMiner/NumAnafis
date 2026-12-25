@@ -15,8 +15,8 @@
 use crate::types::Complex;
 
 use super::{
-    Angle, BetaFunction, Binary, ComplexGamma, ComplexQuotient, Dekker, GAMMA, Kernel, Multiplier,
-    Power, Rounding,
+    Angle, BetaFunction, Binary, ComplexGamma, ComplexQuotient, GAMMA, Kernel, Multiplier, Power,
+    Rounding,
 };
 
 /// The sign bit, $2^{-400}$, $64$, and the real-part bound of $E$ on the fast exponential.
@@ -105,145 +105,157 @@ impl Kernel for Binary64ComplexBeta {
     )]
     #[inline(always)]
     fn run<M: Multiplier>(a: Complex<f64>, b: Complex<f64>, (): ()) -> Complex<f64> {
-        fast::<M>(a, b).unwrap_or_else(|| complete(a, b))
+        let in_re = |val: f64| val == 0.0 || (TINY..LIMIT).contains(&val.abs());
+        if in_re(a.re)
+            && in_re(b.re)
+            && (TINY..LIMIT).contains(&a.im.abs())
+            && (TINY..LIMIT).contains(&b.im.abs())
+        {
+            let sum_re = a.re.two_sum(b.re);
+            let sum_im = a.im.two_sum(b.im);
+            if (sum_re.0 == 0.0 || sum_re.0.abs() >= TINY) && sum_im.0.abs() >= TINY {
+                let mut vals = [[(0.0, 0.0); 2]; 3];
+                let mut parity = 0_u64;
+                let mut ok = true;
+                for (slot, ((x, x_low), (y, y_low))) in vals.iter_mut().zip([
+                    ((a.re, 0.0), (a.im, 0.0)),
+                    ((b.re, 0.0), (b.im, 0.0)),
+                    (sum_re, sum_im),
+                ]) {
+                    let sign = if y < 0.0 { -1.0 } else { 1.0 };
+                    let Some(([real, (im, im_low)], p)) =
+                        ComplexGamma::exponent::<M, GAMMA, false, true>(
+                            (x, x_low),
+                            (y.abs(), sign * y_low),
+                        )
+                    else {
+                        ok = false;
+                        break;
+                    };
+                    *slot = [real, (sign * im, sign * im_low)];
+                    parity ^= p;
+                }
+                if ok {
+                    let [[r1, i1], [r2, i2], [r3, i3]] = vals;
+                    let (ab_re, err_ab_re) = r1.0.two_sum(r2.0);
+                    let (ab_im, err_ab_im) = i1.0.two_sum(i2.0);
+                    let (re, err_re) = ab_re.two_sum(-r3.0);
+                    let (im, err_im) = ab_im.two_sum(-i3.0);
+                    let (high, low) = re.two_sum(err_re + ((err_ab_re + (r1.1 + r2.1)) - r3.1));
+                    if high.abs() < EXPONENT {
+                        let (angle, angle_low) =
+                            im.two_sum(err_im + ((err_ab_im + (i1.1 + i2.1)) - i3.1));
+                        let pairs = Angle::radians_sum::<M>(angle, angle_low).sine_cosine::<M>();
+                        let Complex { re: rx, im: ry } =
+                            Power::reduce_sum::<M>(high, low).rotate::<M>(pairs);
+                        return Complex {
+                            re: f64::from_bits(rx.to_bits() ^ parity),
+                            im: f64::from_bits(ry.to_bits() ^ parity),
+                        };
+                    }
+                }
+            }
+        }
+        CompleteComplexBeta::evaluate_cold(a, b, ())
     }
 }
 
-/// Every component below 64 in magnitude and imaginary parts in
-/// $[2^{-400}, 64)$: the sum of the double words of `ComplexGamma::exponent`
-/// and one exponential.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn fast<M: Multiplier>(a: Complex<f64>, b: Complex<f64>) -> Option<Complex<f64>> {
-    let in_re = |val: f64| val == 0.0 || (TINY..LIMIT).contains(&val.abs());
-    if !(in_re(a.re)
-        && in_re(b.re)
-        && (TINY..LIMIT).contains(&a.im.abs())
-        && (TINY..LIMIT).contains(&b.im.abs()))
-    {
-        return None;
-    }
-    let sum_re = a.re.two_sum(b.re);
-    let sum_im = a.im.two_sum(b.im);
-    if !((sum_re.0 == 0.0 || sum_re.0.abs() >= TINY) && sum_im.0.abs() >= TINY) {
-        return None;
-    }
-    let mut vals = [[(0.0, 0.0); 2]; 3];
-    let mut parity = 0_u64;
-    for (slot, ((x, x_low), (y, y_low))) in vals.iter_mut().zip([
-        ((a.re, 0.0), (a.im, 0.0)),
-        ((b.re, 0.0), (b.im, 0.0)),
-        (sum_re, sum_im),
-    ]) {
-        let sign = if y < 0.0 { -1.0 } else { 1.0 };
-        let ([real, (im, im_low)], p) =
-            ComplexGamma::exponent::<M, GAMMA, false, true>((x, x_low), (y.abs(), sign * y_low))?;
-        *slot = [real, (sign * im, sign * im_low)];
-        parity ^= p;
-    }
-    let [[r1, i1], [r2, i2], [r3, i3]] = vals;
-    let (ab_re, err_ab_re) = r1.0.two_sum(r2.0);
-    let (ab_im, err_ab_im) = i1.0.two_sum(i2.0);
-    let (re, err_re) = ab_re.two_sum(-r3.0);
-    let (im, err_im) = ab_im.two_sum(-i3.0);
-    let (high, low) = re.two_sum(err_re + ((err_ab_re + (r1.1 + r2.1)) - r3.1));
-    if high.abs() >= EXPONENT {
-        return None;
-    }
-    let (angle, angle_low) = im.two_sum(err_im + ((err_ab_im + (i1.1 + i2.1)) - i3.1));
-    let pairs = Angle::radians_sum::<M>(angle, angle_low).sine_cosine::<M>();
-    let Complex { re: rx, im: ry } = Power::reduce_sum::<M>(high, low).rotate::<M>(pairs);
-    Some(Complex {
-        re: f64::from_bits(rx.to_bits() ^ parity),
-        im: f64::from_bits(ry.to_bits() ^ parity),
-    })
-}
+/// Cold binary64 complex $B(a, b)$, dispatched out of line via `Kernel::evaluate_cold`.
+#[derive(Clone, Copy, Debug)]
+struct CompleteComplexBeta;
 
-/// Every operand the fast path leaves, with `Dekker`.
-#[cold]
-#[inline(never)]
-fn complete(a: Complex<f64>, b: Complex<f64>) -> Complex<f64> {
-    let nan = Complex {
-        re: f64::NAN,
-        im: f64::NAN,
-    };
-    if [a.re, a.im, b.re, b.im].iter().any(|value| value.is_nan()) {
-        return nan;
-    }
-    if a.im == 0.0 && b.im == 0.0 {
-        return Complex {
-            re: BetaFunction::beta(a.re, b.re),
-            im: a.im + b.im,
+impl Kernel for CompleteComplexBeta {
+    type First = Complex<f64>;
+    type Second = Complex<f64>;
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(a: Complex<f64>, b: Complex<f64>, (): ()) -> Complex<f64> {
+        let nan = Complex {
+            re: f64::NAN,
+            im: f64::NAN,
         };
-    }
-    if [a.re, a.im, b.re, b.im]
-        .iter()
-        .any(|value| value.is_infinite())
-    {
-        return nan;
-    }
-    let real_pole = |z: Complex<f64>| z.im == 0.0 && z.re <= 0.0 && Rounding::fract(z.re) == 0.0;
-    if real_pole(a) || real_pole(b) {
-        return nan;
-    }
-    if b.im == 0.0 && b.re.to_bits() == 1.0_f64.to_bits() {
-        return ComplexQuotient::reciprocal(a);
-    }
-    if a.im == 0.0 && a.re.to_bits() == 1.0_f64.to_bits() {
-        return ComplexQuotient::reciprocal(b);
-    }
-    let norm = |z: Complex<f64>| Complex {
-        re: z.re,
-        im: if z.im == 0.0 { 0.0 } else { z.im },
-    };
-    let (na, nb) = (norm(a), norm(b));
-    if (na.im == 0.0 && nb.im == 0.0) || (na.im.to_bits() ^ nb.im.to_bits()) == SIGN {
-        let sum_re = na.re.two_sum(nb.re);
-        if sum_re.0.is_finite() && sum_re.1.is_finite() {
-            if (sum_re.0 < 0.0 || (sum_re.0 == 0.0 && sum_re.1 <= 0.0))
-                && Rounding::fract(sum_re.0) == 0.0
-                && Rounding::fract(sum_re.1) == 0.0
-            {
+        if [a.re, a.im, b.re, b.im].iter().any(|value| value.is_nan()) {
+            return nan;
+        }
+        if a.im == 0.0 && b.im == 0.0 {
+            return Complex {
+                re: BetaFunction::beta(a.re, b.re),
+                im: a.im + b.im,
+            };
+        }
+        if [a.re, a.im, b.re, b.im]
+            .iter()
+            .any(|value| value.is_infinite())
+        {
+            return nan;
+        }
+        let real_pole =
+            |z: Complex<f64>| z.im == 0.0 && z.re <= 0.0 && Rounding::fract(z.re) == 0.0;
+        if real_pole(a) || real_pole(b) {
+            return nan;
+        }
+        if b.im == 0.0 && b.re.to_bits() == 1.0_f64.to_bits() {
+            return ComplexQuotient::reciprocal(a);
+        }
+        if a.im == 0.0 && a.re.to_bits() == 1.0_f64.to_bits() {
+            return ComplexQuotient::reciprocal(b);
+        }
+        let norm = |z: Complex<f64>| Complex {
+            re: z.re,
+            im: if z.im == 0.0 { 0.0 } else { z.im },
+        };
+        let (na, nb) = (norm(a), norm(b));
+        if (na.im == 0.0 && nb.im == 0.0) || (na.im.to_bits() ^ nb.im.to_bits()) == SIGN {
+            let sum_re = na.re.two_sum(nb.re);
+            if sum_re.0.is_finite() && sum_re.1.is_finite() {
+                if (sum_re.0 < 0.0 || (sum_re.0 == 0.0 && sum_re.1 <= 0.0))
+                    && Rounding::fract(sum_re.0) == 0.0
+                    && Rounding::fract(sum_re.1) == 0.0
+                {
+                    return Complex { re: 0.0, im: 0.0 };
+                }
+            } else if M::mul_add(0.5, na.re, 0.5 * nb.re) < 0.0 {
                 return Complex { re: 0.0, im: 0.0 };
             }
-        } else if Dekker::mul_add(0.5, na.re, 0.5 * nb.re) < 0.0 {
-            return Complex { re: 0.0, im: 0.0 };
         }
-    }
-    let key = |z: Complex<f64>| (z.re.abs().max(z.im.abs()), z.re.abs(), z.im.abs(), z.re);
-    let (mut p, mut q) = if key(na) > key(nb) || (key(na) == key(nb) && na.im >= nb.im) {
-        (na, nb)
-    } else {
-        (nb, na)
-    };
-    let conjugate_pair = (p.re + 0.0).to_bits() == (q.re + 0.0).to_bits()
-        && (p.im.to_bits() ^ q.im.to_bits()) == SIGN;
-    let flip = !conjugate_pair && (p.im < 0.0 || (p.im == 0.0 && q.im < 0.0));
-    if flip {
-        if p.im != 0.0 {
-            p.im = -p.im;
+        let key = |z: Complex<f64>| (z.re.abs().max(z.im.abs()), z.re.abs(), z.im.abs(), z.re);
+        let (mut p, mut q) = if key(na) > key(nb) || (key(na) == key(nb) && na.im >= nb.im) {
+            (na, nb)
+        } else {
+            (nb, na)
+        };
+        let conjugate_pair = (p.re + 0.0).to_bits() == (q.re + 0.0).to_bits()
+            && (p.im.to_bits() ^ q.im.to_bits()) == SIGN;
+        let flip = !conjugate_pair && (p.im < 0.0 || (p.im == 0.0 && q.im < 0.0));
+        if flip {
+            if p.im != 0.0 {
+                p.im = -p.im;
+            }
+            if q.im != 0.0 {
+                q.im = -q.im;
+            }
         }
-        if q.im != 0.0 {
-            q.im = -q.im;
+        let out = ComplexGamma::cold_beta(p, q).unwrap_or(nan);
+        if out.re.is_nan() {
+            nan
+        } else if conjugate_pair {
+            Complex {
+                re: out.re,
+                im: 0.0,
+            }
+        } else if flip {
+            Complex {
+                re: out.re,
+                im: -out.im,
+            }
+        } else {
+            out
         }
-    }
-    let out = ComplexGamma::cold_beta(p, q).unwrap_or(nan);
-    if out.re.is_nan() {
-        nan
-    } else if conjugate_pair {
-        Complex {
-            re: out.re,
-            im: 0.0,
-        }
-    } else if flip {
-        Complex {
-            re: out.re,
-            im: -out.im,
-        }
-    } else {
-        out
     }
 }

@@ -52,20 +52,24 @@ fn parameter_rounding_uses_nearest_with_ties_away_from_zero() {
         assert_eq!(Real::from_float(value).rounded_integer(), Some(integer));
     }
     for (numerator, expected) in [(5, 3), (-5, -3), (1, 1), (-1, -1)] {
-        let exact = Real::from_rational(RationalType::from_parts(numerator, 2));
+        let exact = Real::from_rational(
+            RationalType::from_parts(numerator, 2).expect("nonzero denominator"),
+        );
         assert_eq!(exact.rounded_integer(), Some(expected));
     }
     // Both project to binary64 midpoint 0.5, but the exact remainder distinguishes them.
     for numerator in [4_611_686_018_427_387_903_i64, -4_611_686_018_427_387_903] {
-        let below_half =
-            Real::from_rational(RationalType::from_parts(numerator, i64::MAX.unsigned_abs()));
+        let below_half = Real::from_rational(
+            RationalType::from_parts(numerator, i64::MAX.unsigned_abs())
+                .expect("nonzero denominator"),
+        );
         assert_eq!(below_half.to_f64().abs().to_bits(), 0.5_f64.to_bits());
         assert_eq!(below_half.rounded_integer(), Some(0));
     }
-    let near_one = Real::from_rational(RationalType::from_parts(
-        i64::MAX,
-        i64::MAX.unsigned_abs() + 1,
-    ));
+    let near_one = Real::from_rational(
+        RationalType::from_parts(i64::MAX, i64::MAX.unsigned_abs() + 1)
+            .expect("nonzero denominator"),
+    );
     assert_eq!(near_one.rounded_integer(), Some(1));
     assert!(
         !near_one.is_int(),
@@ -85,7 +89,9 @@ proptest! {
         let quotient = wide_numerator / wide_denominator;
         let remainder = wide_numerator % wide_denominator;
         let expected = quotient + if 2 * remainder.abs() >= wide_denominator { wide_numerator.signum() } else { 0 };
-        let actual = Real::from_rational(RationalType::from_parts(numerator, denominator));
+        let actual = Real::from_rational(
+            RationalType::from_parts(numerator, denominator).expect("positive denominator"),
+        );
         prop_assert_eq!(actual.rounded_integer(), Some(i64::try_from(expected).expect("rounded rational fits i64")));
     }
 }
@@ -116,9 +122,15 @@ fn discrete_families_round_real_complex_and_number_parameters() {
     };
     for (parameter, k) in [
         (Real::from_float(1.9), 2),
-        (Real::from_rational(RationalType::from_parts(3, 2)), 2),
+        (
+            Real::from_rational(RationalType::from_parts(3, 2).expect("nonzero denominator")),
+            2,
+        ),
         (Real::from_float(0.9), 1),
-        (Real::from_rational(RationalType::from_parts(1, 2)), 1),
+        (
+            Real::from_rational(RationalType::from_parts(1, 2).expect("nonzero denominator")),
+            1,
+        ),
         (Real::from_float(-0.49), 0),
     ] {
         let integer = Real::from_int(k);
@@ -219,7 +231,9 @@ fn continuous_parameters_retain_fractional_and_imaginary_components() {
         expected_beta.im.to_bits()
     );
 
-    let half = Number::from(Real::from_rational(RationalType::from_parts(1, 2)));
+    let half = Number::from(Real::from_rational(
+        RationalType::from_parts(1, 2).expect("nonzero denominator"),
+    ));
     let fractional_beta = n(1).beta(&half);
     assert!((fractional_beta.to_f64() - 2.0).abs() < 2e-15);
     assert_ne!(fractional_beta, n(1).beta(&n(1)));

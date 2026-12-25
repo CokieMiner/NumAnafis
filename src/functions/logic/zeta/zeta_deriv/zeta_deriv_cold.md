@@ -11,10 +11,10 @@ Negative half-line cold paths ($x < -1$) are proved in
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ZetaDeriv::complete` (pole disk) | $n \ge 20$, $\vert x - 1\vert \le R_{\text{pole}}(n)$ | $\le 0.5 + 2^{-4}$ ULP (or exact signed overflow for $n \ge 600$) |
-| `ZetaDeriv::complete` (`Wide` Stieltjes) | $1 \le n \le 26$, $\vert x - 1\vert \le 2$ | $\le 0.5 + 2^{-4}$ ULP (including $\vert x - 1\vert < 2^{-19}$) |
-| `ZetaDeriv::complete` (positive tail) | $x > 3$, $1 \le n \le 2^{63} - 1$ | $\le 0.5 + 2^{-4}$ ULP, including subnormals, exact overflow, and signed zero |
-| `ZetaDeriv::complete` (negative half-line) | $x < -1$ outside $R_{\text{pole}}(n)$ | delegated to `ZetaDeriv::neg_cold` (`zeta_deriv_neg_cold.md`) |
+| `CompleteZetaDeriv` (pole disk) | $n \ge 20$, $\vert x - 1\vert \le R_{\text{pole}}(n)$ | $\le 0.5 + 2^{-4}$ ULP (or exact signed overflow for $n \ge 600$) |
+| `CompleteZetaDeriv` (`Wide` Stieltjes) | $1 \le n \le 26$, $\vert x - 1\vert \le 2$ | $\le 0.5 + 2^{-4}$ ULP (including $\vert x - 1\vert < 2^{-19}$) |
+| `CompleteZetaDeriv` (positive tail) | $x > 3$, $1 \le n \le 2^{63} - 1$ | $\le 0.5 + 2^{-4}$ ULP, including subnormals, exact overflow, and signed zero |
+| `CompleteZetaDeriv` (negative half-line) | $x < -1$ outside $R_{\text{pole}}(n)$ | delegated to `NegCold` (`zeta_deriv_neg_cold.md`) |
 
 ## Pole-dominance bound and `Wide` Stieltjes
 

@@ -62,8 +62,10 @@ impl FixedWord {
                 if value != 0.0 {
                     let (significand, exponent) = Scaled::decode(value);
                     let prod = u128::from(significand) * u128::from(significand);
-                    let words = [prod >> 64, prod & u128::from(u64::MAX)]
-                        .map(|h| u64::try_from(h).unwrap_or(0));
+                    let words = [
+                        u64::try_from(prod >> 64).unwrap_or(0),
+                        u64::try_from(prod & u128::from(u64::MAX)).unwrap_or(0),
+                    ];
                     square = Self::add(
                         &square,
                         &shifted(&words, 0, 1216 + 2 * (exponent - binade_max)),

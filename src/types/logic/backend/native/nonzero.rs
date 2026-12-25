@@ -81,7 +81,7 @@ impl NonZeroU64Ext for NonZeroU64 {
     fn perfect_cube(self) -> Option<Self> {
         let mut low = Self::MIN;
         // A b-bit magnitude has cube root strictly below 2^ceil(b/3).
-        let mut high = 1_u64 << self.get().bit_width().div_ceil(3);
+        let mut high = 1_u64 << (u64::BITS - self.leading_zeros()).div_ceil(3);
         while low.get() + 1 < high {
             // low < middle < high <= 2^22. The typed positive addition cannot
             // saturate and keeps the lower endpoint nonzero throughout.

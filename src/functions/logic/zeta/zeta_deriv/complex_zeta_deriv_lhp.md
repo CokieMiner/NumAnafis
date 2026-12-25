@@ -6,11 +6,11 @@ both multipliers (`Fma` and `Dekker`).
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ComplexZetaDeriv::lhp_fast` | $-64 < x < -1/2$, $0 < y < 64$, $1 \le n \le 35$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$, or `None` when augmented envelope exceeds $2^{28}$ times the result |
+| `LhpFast` | $-64 < x < -1/2$, $0 < y < 64$, $1 \le n \le 35$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$, or `None` when augmented envelope exceeds $2^{28}$ times the result |
 
 ## Merged double-word reflection
 
-On $-64 < x < -1/2$, `ComplexZetaDeriv::lhp_fast` evaluates the merged
+On $-64 < x < -1/2$, `LhpFast` evaluates the merged
 complex-exponential reflection $\zeta(z) = H_{-}(z)[\dots]$ (DLMF 25.4.2,
 `complex_zeta_deriv_jet.md`) in 104-bit FMA double words:
 

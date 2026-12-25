@@ -18,8 +18,8 @@
 use crate::types::Complex;
 
 use super::{
-    Angle, Binary, Binary64HigherPolygamma, HigherPolygamma, Kernel, Multiplier, Power, SHIFT,
-    Tables,
+    Angle, Binary, CompleteComplexHigherPolygamma, HigherPolygamma, Kernel, Multiplier, Power,
+    SHIFT, Tables,
 };
 
 /// Sign bit and fast-path domain constants (`complex_polygamma_higher.py`).
@@ -60,7 +60,7 @@ impl Kernel for Binary32ComplexHigherPolygamma {
         {
             return val;
         }
-        let wide = Binary64ComplexHigherPolygamma::run::<M>(
+        let wide = Binary64ComplexHigherPolygamma::evaluate(
             Complex {
                 re: f64::from(z.re),
                 im: f64::from(z.im),
@@ -98,9 +98,10 @@ impl Kernel for Binary64ComplexHigherPolygamma {
             && (-FAST_LIMIT..FAST_LIMIT).contains(&x)
             && (x == 0.0 || x.abs() >= MIN_FAST_Y)
         {
-            fast_value::<M>(x, y, order).unwrap_or_else(|| complete(x, y, order))
+            fast_value::<M>(x, y, order)
+                .unwrap_or_else(|| CompleteComplexHigherPolygamma::evaluate_cold(x, y, order))
         } else {
-            complete(x, y, order)
+            CompleteComplexHigherPolygamma::evaluate_cold(x, y, order)
         };
         Complex {
             re,
@@ -141,51 +142,48 @@ fn fast_value<M: Multiplier>(x: f64, y: f64, order: u64) -> Option<Complex<f64>>
     if x > -0.5 {
         Some(shifted_fast::<M>(x, y, order))
     } else {
-        Some(reflection_fast::<M>(x, g, y, order))
+        Some(ReflectionFastComplex::evaluate_outlined((x, g), y, order))
     }
 }
 
-/// Cold boundary, axis, infinity, and high-order dispatch ($y \ge +0$).
-#[cold]
-#[inline(never)]
-fn complete(x: f64, y: f64, order: u64) -> Complex<f64> {
-    if x.is_nan() || y.is_nan() {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NAN,
+/// Outlined fast reflection $\psi^{(n)}(x + iy) = (-1)^n\overline{\psi^{(n)}(1 - x + iy)} + T_{n}(g + iy)$
+/// for $-64 < x \le -1/2$ and $2^{-60} \le y < 64$, keeping `q_term_fast` and
+/// `split_term_fast` out of the hot right-half-plane `Binary64ComplexHigherPolygamma` path.
+#[derive(Clone, Copy, Debug)]
+struct ReflectionFastComplex;
+
+impl Kernel for ReflectionFastComplex {
+    type First = (f64, f64);
+    type Second = f64;
+    type Third = u64;
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own outlined FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>((x, g): (f64, f64), y: f64, order: u64) -> Complex<f64> {
+        let (u, u_low) = 1.0_f64.two_sum(-x);
+        let [r_re, r_im] = positive_fast::<M, true>(u, u_low, y, order);
+        let [ref_re, ref_im] = if order & 1 != 0 {
+            [(-r_re.0, -r_re.1), r_im]
+        } else {
+            [r_re, (-r_im.0, -r_im.1)]
         };
-    }
-    if y == 0.0 {
-        let re = Binary64HigherPolygamma::evaluate(x, order, ());
-        return Complex {
-            re,
-            im: if re.is_nan() { re } else { 0.0 },
+        let n_float = f64::from(u32::try_from(order).unwrap_or(0));
+        let [trig_re, trig_im] = if y >= M::mul_add(0.08, n_float, 2.5) {
+            q_term_fast::<M>(g, y, order)
+        } else {
+            split_term_fast::<M>(g, y, order)
         };
+        let (sr, er) = ref_re.0.two_sum(trig_re.0);
+        let (si, ei) = ref_im.0.two_sum(trig_im.0);
+        Complex {
+            re: sr + (er + (ref_re.1 + trig_re.1)),
+            im: si + (ei + (ref_im.1 + trig_im.1)),
+        }
     }
-    if x == f64::NEG_INFINITY {
-        return Complex {
-            re: f64::NAN,
-            im: f64::NAN,
-        };
-    }
-    if x == f64::INFINITY {
-        let odd = order & 1 != 0;
-        return Complex {
-            re: if odd { 0.0 } else { -0.0 },
-            im: if odd { -0.0 } else { 0.0 },
-        };
-    }
-    if y == f64::INFINITY {
-        let side = x - 0.5;
-        let (re, im) = match order & 3 {
-            0 => (-0.0, -0.0_f64.copysign(side)),
-            1 => (0.0_f64.copysign(side), -0.0),
-            2 => (0.0, 0.0_f64.copysign(side)),
-            _ => (-0.0_f64.copysign(side), 0.0),
-        };
-        return Complex { re, im };
-    }
-    ComplexHigherPolygamma::complex_complete(x, y, order)
 }
 
 /// 1-step shift $\psi^{(n)}(x + iy) = \psi^{(n)}(1 + x + iy) + (-1)^{n + 1}n!(x + iy)^{-(n + 1)}$
@@ -204,35 +202,6 @@ fn shifted_fast<M: Multiplier>(x: f64, y: f64, order: u64) -> Complex<f64> {
     Complex {
         re: sr + (er + (pole_re.1 + reg_re.1)),
         im: si + (ei + (pole_im.1 + reg_im.1)),
-    }
-}
-
-/// Reflection $\psi^{(n)}(x + iy) = (-1)^n\overline{\psi^{(n)}(1 - x + iy)} + T_{n}(g + iy)$
-/// for $-64 < x \le -1/2$ and $2^{-60} \le y < 64$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn reflection_fast<M: Multiplier>(x: f64, g: f64, y: f64, order: u64) -> Complex<f64> {
-    let (u, u_low) = 1.0_f64.two_sum(-x);
-    let [r_re, r_im] = positive_fast::<M, true>(u, u_low, y, order);
-    let [ref_re, ref_im] = if order & 1 != 0 {
-        [(-r_re.0, -r_re.1), r_im]
-    } else {
-        [r_re, (-r_im.0, -r_im.1)]
-    };
-    let n_float = f64::from(u32::try_from(order).unwrap_or(0));
-    let [trig_re, trig_im] = if y >= M::mul_add(0.08, n_float, 2.5) {
-        q_term_fast::<M>(g, y, order)
-    } else {
-        split_term_fast::<M>(g, y, order)
-    };
-    let (sr, er) = ref_re.0.two_sum(trig_re.0);
-    let (si, ei) = ref_im.0.two_sum(trig_im.0);
-    Complex {
-        re: sr + (er + (ref_re.1 + trig_re.1)),
-        im: si + (ei + (ref_im.1 + trig_im.1)),
     }
 }
 
@@ -285,7 +254,7 @@ fn positive_fast<M: Multiplier, const SUM: bool>(
         batch_rhp_shifts::<M, SUM>(x, x_low, y, (imag_sq, imag_err), rad_sq, order + 1)
     };
     let bracket = complex_em15::<M>(inv_a, n_float, coefficients);
-    let inv_pow = complex_pow_norm::<M>(inv_a, order);
+    let inv_pow = M::double_complex_power(inv_a, order);
     let [tail_re, tail_im] = M::double_complex_product(inv_pow, bracket);
     let sc_re = M::scale_double(n_float, sum_re);
     let sc_im = M::scale_double(n_float, sum_im);
@@ -379,17 +348,14 @@ fn batch_rhp_shifts<M: Multiplier, const SUM: bool>(
             inv_run = M::double_product_norm(inv_run, cur_mod);
             if cur_mod.0 >= single_cutoff {
                 let im_m = inv_mod.0 + inv_mod.1;
-                let term_s = ComplexHigherPolygamma::cpow_single::<M>(
-                    [(cur_x.0 + cur_x.1) * im_m, -y * im_m],
-                    power,
-                );
+                let term_s = M::complex_power([(cur_x.0 + cur_x.1) * im_m, -y * im_m], power);
                 tail_s_re += term_s[0];
                 tail_s_im += term_s[1];
             } else {
                 let re_inv = M::double_product_norm(cur_x, inv_mod);
                 let im_raw = M::scale_double(-y, inv_mod);
                 let [term_re, term_im] =
-                    complex_pow_norm::<M>([re_inv, im_raw.0.fast_two_sum(im_raw.1)], power);
+                    M::double_complex_power([re_inv, im_raw.0.fast_two_sum(im_raw.1)], power);
                 let (nr, er) = re_hi.two_sum(term_re.0);
                 let (ni, ei) = im_hi.two_sum(term_im.0);
                 re_hi = nr;
@@ -530,7 +496,7 @@ fn pole_fast<M: Multiplier>(g: f64, y: f64, order: u64) -> [(f64, f64); 2] {
         re_raw.0.fast_two_sum(re_raw.1),
         im_raw.0.fast_two_sum(im_raw.1),
     ];
-    let [pr, pi] = complex_pow_norm::<M>(inv, order + 1);
+    let [pr, pi] = M::double_complex_power(inv, order + 1);
     let fac = HigherPolygamma::factorial_exact(order);
     let scaled = [
         M::double_product_norm(pr, fac),
@@ -578,27 +544,4 @@ fn complex_em15<M: Multiplier>(
         sum_re.fast_two_sum((err_re + re.1) + (base_err + half_re.1)),
         sum_im.two_sum(err_im + (half_im.1 + im.1)),
     ]
-}
-
-/// `base^power` in normalized complex double words for `power >= 1`.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn complex_pow_norm<M: Multiplier>(mut base: [(f64, f64); 2], mut power: u64) -> [(f64, f64); 2] {
-    while power & 1 == 0 {
-        base = M::double_complex_square(base);
-        power >>= 1;
-    }
-    let mut acc = base;
-    power >>= 1;
-    while power != 0 {
-        base = M::double_complex_square(base);
-        if power & 1 != 0 {
-            acc = M::double_complex_product(acc, base);
-        }
-        power >>= 1;
-    }
-    acc
 }

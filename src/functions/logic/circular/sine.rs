@@ -9,8 +9,7 @@
 //! binary64 and narrows once. Proofs: `sine.md`; certificate: `sine.py`.
 
 use super::{
-    Angle, Binary, Binary32HalfTurns, Binary64HalfTurns, Dekker, Kernel, Multiplier, NATURAL_BASE,
-    Tables,
+    Angle, Binary, Binary32HalfTurns, Binary64HalfTurns, Kernel, Multiplier, NATURAL_BASE, Tables,
 };
 
 /// The function a circular kernel evaluates.
@@ -216,7 +215,11 @@ impl Kernel for Binary64SineCosine {
         } else if magnitude.wrapping_sub(0x4110_0000_0000_0000) < 0x3ee0_0000_0000_0000 {
             Angle::large::<NATURAL_BASE>(x)
         } else {
-            return extreme_sine_cosine(x);
+            return if x.is_finite() {
+                (x, 1.0)
+            } else {
+                (f64::NAN, f64::NAN)
+            };
         };
         let [(sine, sine_low), (cosine, cosine_low)] = angle.sine_cosine::<M>();
         (sine + sine_low, cosine + cosine_low)
@@ -284,17 +287,80 @@ impl Kernel for Binary32SineCosine {
     #[inline(always)]
     fn run<M: Multiplier>(x: f32, (): (), (): ()) -> (f32, f32) {
         let magnitude = x.to_bits() & 0x7fff_ffff;
-        if magnitude.wrapping_sub(1) < 0x487f_ffff {
-            let (sine, cosine) =
-                Angle::radians_binary32::<M>(f64::from(x)).sine_cosine_binary32::<M>();
-            (sine as f32, cosine as f32)
+        let angle = if magnitude.wrapping_sub(1) < 0x487f_ffff {
+            Angle::radians_binary32::<M>(f64::from(x))
         } else if magnitude.wrapping_sub(0x4880_0000) < 0x3700_0000 {
-            let (sine, cosine) =
-                Angle::large::<NATURAL_BASE>(f64::from(x)).sine_cosine_binary32::<M>();
-            (sine as f32, cosine as f32)
+            Angle::large::<NATURAL_BASE>(f64::from(x))
         } else {
-            (extreme_binary32::<SINE>(x), extreme_binary32::<COSINE>(x))
-        }
+            return (extreme_binary32::<SINE>(x), extreme_binary32::<COSINE>(x));
+        };
+        let (sine, cosine) = angle.sine_cosine_binary32::<M>();
+        (sine as f32, cosine as f32)
+    }
+}
+
+/// Nonfinite operands give NaN (sinc: $+0$); the sinc of $|x| \ge 2^{512}$
+/// divides by $2^{-512} x$; below $2^{-500}$ the first term of each series
+/// rounds to the result.
+#[cold]
+#[inline(never)]
+fn extreme_circular<const FUNCTION: u8>(x: f64) -> f64 {
+    if !x.is_finite() {
+        return if FUNCTION == SINC && x.is_infinite() {
+            0.0
+        } else {
+            f64::NAN
+        };
+    }
+    if FUNCTION == SINC && x.abs() >= f64::from_bits(0x5ff0_0000_0000_0000) {
+        return ExtremeSinc::evaluate_cold(x, (), ());
+    }
+    match FUNCTION {
+        SINE | TANGENT => x,
+        COSINE | SECANT | SINC => 1.0,
+        _ => 1.0 / x,
+    }
+}
+
+/// Out-of-line $\operatorname{sinc} x = (\sin x/(2^{-512}x))2^{-512}$ for
+/// finite $|x| \ge 2^{512}$ so the divisor splits without overflow.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeSinc;
+
+impl Kernel for ExtremeSinc {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        let angle = Angle::large::<NATURAL_BASE>(x);
+        let sine = angle.component::<M>(0);
+        let scale = f64::from_bits(0x1ff0_0000_0000_0000);
+        M::quotient(sine, (x * scale, 0.0)) * scale
+    }
+}
+
+/// Zeros and nonfinite operands.
+#[cold]
+#[inline(never)]
+fn extreme_binary32<const FUNCTION: u8>(x: f32) -> f32 {
+    if !x.is_finite() {
+        return if FUNCTION == SINC && x.is_infinite() {
+            0.0
+        } else {
+            f32::NAN
+        };
+    }
+    match FUNCTION {
+        SINE | TANGENT => x,
+        COSINE | SECANT | SINC => 1.0,
+        _ => 1.0 / x,
     }
 }
 
@@ -498,60 +564,4 @@ fn series<M: Multiplier>(high: f64) -> [f64; 3] {
             even0,
         ),
     ]
-}
-
-/// Nonfinite operands give NaN (sinc: $+0$); the sinc of $|x| \ge 2^{512}$
-/// divides by $2^{-512} x$; below $2^{-500}$ the first term of each series
-/// rounds to the result.
-#[cold]
-#[inline(never)]
-fn extreme_circular<const FUNCTION: u8>(x: f64) -> f64 {
-    if !x.is_finite() {
-        return if FUNCTION == SINC && x.is_infinite() {
-            0.0
-        } else {
-            f64::NAN
-        };
-    }
-    if FUNCTION == SINC && x.abs() >= f64::from_bits(0x5ff0_0000_0000_0000) {
-        // sin(x)/x = (sin(x)/(2^-512 x)) 2^-512: the divisor splits without overflow.
-        let angle = Angle::large::<NATURAL_BASE>(x);
-        let sine = angle.component::<Dekker>(0);
-        let scale = f64::from_bits(0x1ff0_0000_0000_0000);
-        return Dekker::quotient(sine, (x * scale, 0.0)) * scale;
-    }
-    match FUNCTION {
-        SINE | TANGENT => x,
-        COSINE | SECANT | SINC => 1.0,
-        _ => 1.0 / x,
-    }
-}
-
-/// `extreme_circular` for both functions.
-#[cold]
-#[inline(never)]
-const fn extreme_sine_cosine(x: f64) -> (f64, f64) {
-    if x.is_finite() {
-        (x, 1.0)
-    } else {
-        (f64::NAN, f64::NAN)
-    }
-}
-
-/// Zeros and nonfinite operands.
-#[cold]
-#[inline(never)]
-fn extreme_binary32<const FUNCTION: u8>(x: f32) -> f32 {
-    if !x.is_finite() {
-        return if FUNCTION == SINC && x.is_infinite() {
-            0.0
-        } else {
-            f32::NAN
-        };
-    }
-    match FUNCTION {
-        SINE | TANGENT => x,
-        COSINE | SECANT | SINC => 1.0,
-        _ => 1.0 / x,
-    }
 }

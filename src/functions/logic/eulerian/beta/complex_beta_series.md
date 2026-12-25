@@ -3,9 +3,9 @@
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
 | `ComplexGamma::cold_beta` | Finite non-pole $(p, q)$, $\lVert p\rVert_{\infty} \ge \lVert q\rVert_{\infty}$ | Fixed-point evaluation within $0.5 + 2^{-4}\operatorname{ULP}(S)$ ($0.75 + 2^{-4}\operatorname{ULP}(S)$ subnormal) |
-| `separated`, `push_ratio` | $e_{p} \ge 200$, $2e_{q} \le e_{p} - 60$ | $\ln(\Gamma(p)/\Gamma(p + q))$ truncated below $2^{-735}$ (Binet) and $2^{-5290}$ (48-term ratio) |
-| `push_lgamma` | Finite non-pole $z$ | 106-bit decomposition (pole window, recurrence, Stirling) with every approximation error $< 2^{-97}$ |
-| `push_pi_over_sin` | Split $\zeta = g + g_{l} + i(y + y_{l})$ | 106-bit $\ln(\pi/\sin\pi\zeta)$ with error $< 2^{-105}$ (asymptotic error $< 2^{-215}$ for $\vert y\vert \ge 24$) |
+| `SeparatedBeta`, `push_ratio` | $e_{p} \ge 200$, $2e_{q} \le e_{p} - 60$ | $\ln(\Gamma(p)/\Gamma(p + q))$ truncated below $2^{-735}$ (Binet) and $2^{-5290}$ (48-term ratio) |
+| `PushLgamma` | Finite non-pole $z$ | 106-bit decomposition (pole window, recurrence, Stirling) with every approximation error $< 2^{-97}$ |
+| `PushPiOverSin` | Split $\zeta = g + g_{l} + i(y + y_{l})$ | 106-bit $\ln(\pi/\sin\pi\zeta)$ with error $< 2^{-105}$ (asymptotic error $< 2^{-215}$ for $\vert y\vert \ge 24$) |
 
 This file proves `complex_beta_series.rs` (`ComplexGamma::cold_beta`), called by
 `complex_beta.rs` (`complex_beta.md`) on finite non-pole canonicalized operands
@@ -21,7 +21,7 @@ $\lVert q\rVert_{\infty}$ ($-2000$ when $q = 0$).
 
 ### General cold regime ($e_{p} < 200$ or $2e_{q} > e_{p} - 60$)
 
-`cold_beta` pushes $\ln\Gamma(p)$, $\ln\Gamma(q)$, and $-\ln\Gamma(p + q)$ into
+`ColdBetaCore` pushes $\ln\Gamma(p)$, $\ln\Gamma(q)$, and $-\ln\Gamma(p + q)$ into
 `Builder`. When $p_{\text{re}} + q_{\text{re}}$ or
 $p_{\text{im}} + q_{\text{im}}$ overflows binary64, `0.5 * p` and `0.5 * q`
 are summed by `TwoSum` and passed with base scale $s = 1$ while `[p, q]` supply
@@ -36,8 +36,8 @@ $|q|^2/(2|p|) \ge 2^{2e_{q} - e_{p} - 2} \ge 2^{-61} \gg 2^{1024 - 1216} = 2^{-1
 ### Separated regime ($e_{p} \ge 200$ and $2e_{q} \le e_{p} - 60$)
 
 Here $\lVert q\rVert_{\infty}/\lVert p\rVert_{\infty} < 2^{-129}$ and
-$|q|^2/(2|p|) < 2^{-58} < 1$. `separated` pushes $\ln\Gamma(q)$ via
-`push_lgamma` and expands $\ln(\Gamma(p)/\Gamma(p + q))$ around $p$.
+$|q|^2/(2|p|) < 2^{-58} < 1$. `SeparatedBeta` pushes $\ln\Gamma(q)$ via
+`PushLgamma` and expands $\ln(\Gamma(p)/\Gamma(p + q))$ around $p$.
 
 When $p_{\text{re}} \ge 0$ or $|p_{\text{im}}| \ge 2^{-40}|p_{\text{re}}|$
 (so $|p_{\text{im}}| > 2^{159} \gg |q|$, keeping the segment $[p, p + q]$
@@ -69,7 +69,7 @@ free of branch cuts. When $|p_{\text{im}}| < 24$ and
 $\max(|g_{q}|, |q_{\text{im}}|) \le 2^{-60}|p_{\text{im}}|$, the sine-ratio
 logarithm expands to second order in $\pi(g_{q} + iq_{\text{im}})$ using
 106-bit $\sinh\pi|p_{\text{im}}|$ and $\cosh\pi|p_{\text{im}}|$ (remainder
-below $2^{-178}$); otherwise two `push_pi_over_sin` calls evaluate it.
+below $2^{-178}$); otherwise two `PushPiOverSin` calls evaluate it.
 
 ## 106-bit log-gamma decomposition
 
@@ -78,7 +78,7 @@ below $2^{-178}$); otherwise two `push_pi_over_sin` calls evaluate it.
    $\ln\Gamma(r + \zeta) = i\pi r + \ln(\pi/\sin\pi\zeta) - \ln\Gamma(m) + \psi(m)\zeta - \tfrac{1}{2}\psi'(m)\zeta^2 + O(|\zeta|^3\psi''(m))$,
    with $|\zeta|^3\psi''(m) < 2^{-176}$.
 2. **Recurrence ($\max(|x|, |y|) < 128$ outside the pole window):**
-   Reflects $x < 1/2$ to $1 - z$ via `push_pi_over_sin`, multiplies linear
+   Reflects $x < 1/2$ to $1 - z$ via `PushPiOverSin`, multiplies linear
    factors $w + k$ in 106-bit `Wide` up to $\operatorname{Re}(w + n) \ge 128$
    (at most $128$ steps, relative error below $2^{-97}$), and calls
    `push_stirling` at $w + n$.
@@ -88,13 +88,13 @@ below $2^{-178}$); otherwise two `push_pi_over_sin` calls evaluate it.
      and $|y| \ge 32$, conjugation symmetry and
      $|-\ln(1 - e^{\mp 2\pi i z})| \le e^{-62\pi}/(1 - e^{-62\pi}) < 2^{-280}$
      make direct Stirling exact up to $2^{-280}$ modulo $2\pi i$.
-   - For $x < -|y|$ and $|y| < 32$, `push_pi_over_sin` and `push_stirling` on
+   - For $x < -|y|$ and $|y| < 32$, `PushPiOverSin` and `push_stirling` on
      $-z$ with `half = +0.5` evaluate $\ln(\pi/\sin\pi z) - \ln((-z)\Gamma(-z))$.
-   - `stirling_mu` evaluates $c_{0}/z$, $c_{1}/z^3$, and $c_{2}/z^5$ in `Wide`
+   - `StirlingMu` evaluates $c_{0}/z$, $c_{1}/z^3$, and $c_{2}/z^5$ in `Wide`
      and $c_{3}z^{-7} + \dots + c_{11}z^{-23}$ by Estrin blocks ($|z| \ge 128$
      bounds $|c_{3}z^{-7}| < 2^{-59.7}$, single-word tail error $< 2^{-112}$,
      and Stieltjes $|R_{12}(z)| < 2^{-155}$).
-4. **Sine logarithm (`push_pi_over_sin`):**
+4. **Sine logarithm (`PushPiOverSin`):**
    - $|g|, |y| < 2^{-60}$: $-\ln\zeta + \tfrac{\pi^2}{6}\zeta^2$ (omitted
      $\tfrac{\pi^4}{180}\zeta^4 < 2^{-238}$).
    - $|y| \ge 24$: $\ln(2\pi) - \pi|y + y_{l}| + i\pi\operatorname{sgn}(y)(g + g_{l} - \tfrac{1}{2})$
@@ -109,7 +109,7 @@ below $2^{-178}$); otherwise two `push_pi_over_sin` calls evaluate it.
 ## Accumulation count and bound
 
 `Builder` adds every factor and scaled term directly to the two fixed-point
-windows. One `push_lgamma` contributes at most seven logarithm factors (three
+windows. One `PushLgamma` contributes at most seven logarithm factors (three
 for reflection, one for recurrence, three for Stirling) and fourteen additive
 terms (four for the sine, plus either two constants and eight Laurent words or
 eight Stirling words).

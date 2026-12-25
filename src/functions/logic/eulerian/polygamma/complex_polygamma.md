@@ -3,7 +3,7 @@
 Errors are in ulps of the exact value per component (`multiplier.md` notation,
 $u = 2^{-53}$), for both multipliers. Off the real axis $\psi^{(m)}(z)$ cancels
 between its recurrence / series terms and its reflection term, so the bounds
-are mixed (`BOUNDS.md`): for $z = x + iy$ ($y > 0$) and $n = \max(0, \lceil 10 - x\rceil)$,
+are mixed (`docs/BOUNDS.md`): for $z = x + iy$ ($y > 0$) and $n = \max(0, \lceil 10 - x\rceil)$,
 
 $$
 S_{m}(x + iy) = |\psi^{(m)}(z + n)| + m!\sum_{k = 0}^{n - 1}|z + k|^{-m - 1}

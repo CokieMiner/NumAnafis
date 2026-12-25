@@ -3,7 +3,7 @@
 //!
 //! The proofs are in `half_turns.md` (certified by `sine.py`).
 
-use super::{Angle, Binary, Dekker, Kernel, Multiplier, Rounding, Tables};
+use super::{Angle, Binary, Kernel, Multiplier, Rounding, Tables};
 
 /// Binary64 $\sin(\pi x)$ or $\cos(\pi x)$, evaluated at $|x|$; the sine takes
 /// the sign of $x$ back.
@@ -27,7 +27,7 @@ impl<const COSINE: bool> Kernel for Binary64HalfTurns<COSINE> {
         if magnitude.wrapping_sub(0x03f0_0000_0000_0000) < 0x3ed0_0000_0000_0000 {
             half_turns::<M, COSINE>(x, f64::from_bits(magnitude))
         } else {
-            extreme_half_turns::<COSINE>(x)
+            ExtremeHalfTurns::<COSINE>::evaluate_cold(x, (), ())
         }
     }
 }
@@ -68,7 +68,92 @@ impl<const COSINE: bool> Kernel for Binary32HalfTurns<COSINE> {
     }
 }
 
+/// Half turns outside $[2^{-960}, 2^{45})$: $\pi x$ formed in a double word
+/// at $2^{200} x$ for tiny $x$; a magnitude in $[2^{45}, 2^{53})$ reduced
+/// exactly modulo 2; larger values are even integers.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeHalfTurns<const COSINE: bool>;
+
+impl<const COSINE: bool> Kernel for ExtremeHalfTurns<COSINE> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        let magnitude = x.abs();
+        if !x.is_finite() {
+            return f64::NAN;
+        }
+        if magnitude >= f64::from_bits(0x4340_0000_0000_0000) {
+            return if COSINE { 1.0 } else { 0.0_f64.copysign(x) };
+        }
+        if magnitude >= f64::from_bits(0x42c0_0000_0000_0000) {
+            let remainder = M::mul_add(-2.0, Rounding::trunc(magnitude * 0.5), magnitude);
+            return half_turns::<M, COSINE>(x, remainder);
+        }
+        if COSINE {
+            return 1.0;
+        }
+        if x == 0.0 {
+            return x;
+        }
+        let scaled = x * f64::from_bits(0x4c70_0000_0000_0000);
+        let (product, low) = M::scale_double(scaled, Tables::PI.into());
+        (product + low) * f64::from_bits(0x3370_0000_0000_0000)
+    }
+}
+
 impl Angle {
+    /// $(\sin(\pi z), \cos(\pi z))$ as normalized double words for any finite
+    /// normalized double word $z = z_{h} + z_{l}$ (safe up to $|z| < 2^{1024}$
+    /// and down to binary64 subnormals; `half_turns.md`).
+    #[inline(always)]
+    pub fn sin_cos_pi_double<M: Multiplier>((hi, lo): (f64, f64)) -> [(f64, f64); 2] {
+        const TWO_POW_53: f64 = f64::from_bits(0x4340_0000_0000_0000);
+        const TWO_POW_NEG_480: f64 = f64::from_bits(0x21f0_0000_0000_0000);
+        const TWO_POW_200: f64 = f64::from_bits(0x4c70_0000_0000_0000);
+        const TWO_POW_NEG_200: f64 = f64::from_bits(0x3370_0000_0000_0000);
+        let r_hi = if hi.abs() >= TWO_POW_53 {
+            0.0
+        } else if hi.abs() >= 1.0 {
+            M::mul_add(-2.0, Rounding::round(hi * 0.5), hi)
+        } else {
+            hi
+        };
+        let r_lo = if lo.abs() >= TWO_POW_53 {
+            0.0
+        } else if lo.abs() >= 1.0 {
+            M::mul_add(-2.0, Rounding::round(lo * 0.5), lo)
+        } else {
+            lo
+        };
+        let (red_hi, red_lo) = r_hi.two_sum(r_lo);
+        if red_hi.abs() < TWO_POW_NEG_480 {
+            if red_hi == 0.0 {
+                return [(0.0, 0.0), (1.0, 0.0)];
+            }
+            let p = M::double_product_norm(
+                (red_hi * TWO_POW_200, red_lo * TWO_POW_200),
+                Tables::PI.into(),
+            );
+            return [(p.0 * TWO_POW_NEG_200, p.1 * TWO_POW_NEG_200), (1.0, 0.0)];
+        }
+        let [s0, c0] = Self::half_turns::<M>(red_hi).sine_cosine_double::<M>();
+        if red_lo == 0.0 {
+            return [s0, c0];
+        }
+        let d = M::scale_double(red_lo, Tables::PI.into());
+        let s = f64::double_sum_norm(s0, M::double_product(c0, d));
+        let c = f64::double_difference_norm(c0, M::double_product(s0, d));
+        [s, c]
+    }
+
     /// Normalized double-word $(\sin x, \cos x)$ of $x = k\pi/64 + y$ for
     /// `Angle::half_turns` ($|y^\ast| \le \pi/128$,
     /// $|y_{h} + y_{l} - y^\ast| \le 2^{-104.8}|y^\ast|$,
@@ -237,32 +322,4 @@ fn half_turns<M: Multiplier, const COSINE: bool>(x: f64, magnitude: f64) -> f64 
     } else {
         f64::from_bits(value.to_bits() ^ (x.to_bits() & 0x8000_0000_0000_0000))
     }
-}
-
-/// Half turns outside $[2^{-960}, 2^{45})$: $\pi x$ formed in a double word
-/// at $2^{200} x$ for tiny $x$; a magnitude in $[2^{45}, 2^{53})$ reduced
-/// exactly modulo 2; larger values are even integers.
-#[cold]
-#[inline(never)]
-fn extreme_half_turns<const COSINE: bool>(x: f64) -> f64 {
-    let magnitude = x.abs();
-    if !x.is_finite() {
-        return f64::NAN;
-    }
-    if magnitude >= f64::from_bits(0x4340_0000_0000_0000) {
-        return if COSINE { 1.0 } else { 0.0_f64.copysign(x) };
-    }
-    if magnitude >= f64::from_bits(0x42c0_0000_0000_0000) {
-        let remainder = Dekker::mul_add(-2.0, Rounding::trunc(magnitude * 0.5), magnitude);
-        return half_turns::<Dekker, COSINE>(x, remainder);
-    }
-    if COSINE {
-        return 1.0;
-    }
-    if x == 0.0 {
-        return x;
-    }
-    let scaled = x * f64::from_bits(0x4c70_0000_0000_0000);
-    let (product, low) = Dekker::scale_double(scaled, Tables::PI.into());
-    (product + low) * f64::from_bits(0x3370_0000_0000_0000)
 }

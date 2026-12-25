@@ -21,7 +21,7 @@
 //! once. The proofs are in `erf.md`, and `erf.py` generates the tables and
 //! certifies the thresholds and the error sums.
 
-use super::{Dekker, Gaussian, Kernel, Multiplier, Power, SHIFT, Tables, Wide};
+use super::{Gaussian, Kernel, Multiplier, Power, SHIFT, Tables, Wide};
 
 /// The function an error kernel evaluates.
 const ERROR: u8 = 0;
@@ -157,7 +157,7 @@ impl<const FUNCTION: u8> Kernel for Binary64Error<FUNCTION> {
                 let (sum, correction) = complemented::<M>(x, a);
                 sum + correction
             } else {
-                extreme_complement(x)
+                ExtremeComplement::evaluate_cold(x, (), ())
             }
         } else if (0.5..Gaussian::LARGE).contains(&x) {
             let (high, low) = Gaussian::binade::<M>(x, Tables::ERFC_TABLE, BASE);
@@ -192,7 +192,7 @@ impl<const FUNCTION: u8> Kernel for Binary64Error<FUNCTION> {
             let lead = double - high;
             lead + (((double - lead) - high) + M::mul_add(double, power.tail, -low))
         } else {
-            extreme_scaled(x)
+            ExtremeScaled::evaluate_cold(x, (), ())
         }
     }
 }
@@ -284,6 +284,105 @@ impl<const FUNCTION: u8> Kernel for Binary32Error<FUNCTION> {
             f64::INFINITY
         };
         value as f32
+    }
+}
+
+/// $\operatorname{erf}$ of the other operands: NaN, the zero $\pm 0$,
+/// $(c_{0} + c_{0,l})x$ rounded once below $2^{-900}$, and $\pm 1$ from the
+/// saturation on.
+#[cold]
+#[inline(never)]
+fn extreme_error(x: f64) -> f64 {
+    let a = x.abs();
+    if x.is_nan() || a == 0.0 {
+        x
+    } else if a < Gaussian::TINY {
+        Gaussian::tiny(x, Tables::ERF_ODD)
+    } else {
+        1.0_f64.copysign(x)
+    }
+}
+
+/// $\operatorname{erfc}$ of the other operands: NaN, 1 below $2^{-900}$, 2
+/// from `DOUBLED` to the left, $+0$ from `UNDERFLOW` on, and in between
+/// $2^m T(h + \operatorname{RN}(t(h + l) + l))$ as an exact sum of two
+/// products, scaled and rounded once.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeComplement;
+
+impl Kernel for ExtremeComplement {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        if x.is_nan() {
+            x
+        } else if x.abs() < Gaussian::TINY {
+            1.0
+        } else if x < 0.0 {
+            2.0
+        } else if x >= UNDERFLOW {
+            0.0
+        } else {
+            let (square, square_low) = M::two_product(x, x);
+            Gaussian::cold::<M>(
+                Power::reduce_sum::<M>(-square, -square_low),
+                Gaussian::binade::<M>(x, Tables::ERFC_TABLE, BASE),
+            )
+        }
+    }
+}
+
+/// $\operatorname{erfcx}$ of the other operands: NaN, 1 below $2^{-900}$,
+/// $(2/\sqrt\pi)/(2x)$ rounded once in `Wide` from $2^{900}$ on ($+0$ at
+/// $+\infty$), $2e^{x^2}$ by the two-factor scale of `exp.rs` from $-25$ to
+/// `OVERFLOW`, and $+\infty$ beyond.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeScaled;
+
+impl Kernel for ExtremeScaled {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        let a = x.abs();
+        if x.is_nan() {
+            x
+        } else if a < Gaussian::TINY {
+            1.0
+        } else if x == f64::INFINITY {
+            0.0
+        } else if x >= Gaussian::HUGE {
+            let [scale, scale_low] = Tables::TWO_OVER_ROOT_PI;
+            Wide::new((0.5 * scale, 0.5 * scale_low), 0)
+                .over::<M>(Wide::new((x, 0.0), 0))
+                .round()
+        } else if x > -OVERFLOW {
+            // F(-x) < 2^-5 is below 2^-900 of 2e^(x^2).
+            let (square, square_low) = M::two_product(x, x);
+            let power = Power::reduce_sum::<M>(square, square_low);
+            Power {
+                exponent: power.exponent + 1,
+                ..power
+            }
+            .limit::<M>()
+        } else {
+            f64::INFINITY
+        }
     }
 }
 
@@ -399,77 +498,4 @@ fn asymptotic<M: Multiplier>(x: f64) -> f64 {
     let quotient = numerator * inverse;
     let remainder = M::exact_mul_add(-quotient, x, numerator);
     M::mul_add(remainder + numerator_low, inverse, quotient)
-}
-
-/// $\operatorname{erf}$ of the other operands, with `Dekker`: NaN, the zero
-/// $\pm 0$, $(c_{0} + c_{0,l})x$ rounded once below $2^{-900}$, and $\pm 1$
-/// from the saturation on.
-#[cold]
-#[inline(never)]
-fn extreme_error(x: f64) -> f64 {
-    let a = x.abs();
-    if x.is_nan() || a == 0.0 {
-        x
-    } else if a < Gaussian::TINY {
-        Gaussian::tiny(x, Tables::ERF_ODD)
-    } else {
-        1.0_f64.copysign(x)
-    }
-}
-
-/// $\operatorname{erfc}$ of the other operands, with `Dekker`: NaN, 1 below
-/// $2^{-900}$, 2 from `DOUBLED` to the left, $+0$ from `UNDERFLOW` on, and in
-/// between $2^m T(h + \operatorname{RN}(t(h + l) + l))$ as an exact sum of
-/// two products, scaled and rounded once.
-#[cold]
-#[inline(never)]
-fn extreme_complement(x: f64) -> f64 {
-    if x.is_nan() {
-        x
-    } else if x.abs() < Gaussian::TINY {
-        1.0
-    } else if x < 0.0 {
-        2.0
-    } else if x >= UNDERFLOW {
-        0.0
-    } else {
-        let (square, square_low) = Dekker::two_product(x, x);
-        Gaussian::cold(
-            Power::reduce_sum::<Dekker>(-square, -square_low),
-            Gaussian::binade::<Dekker>(x, Tables::ERFC_TABLE, BASE),
-        )
-    }
-}
-
-/// $\operatorname{erfcx}$ of the other operands, with `Dekker`: NaN, 1 below
-/// $2^{-900}$, $(2/\sqrt\pi)/(2x)$ rounded once in `Wide` from $2^{900}$ on ($+0$ at
-/// $+\infty$), $2e^{x^2}$ by the two-factor scale of `exp.rs` from $-25$ to
-/// `OVERFLOW`, and $+\infty$ beyond.
-#[cold]
-#[inline(never)]
-fn extreme_scaled(x: f64) -> f64 {
-    let a = x.abs();
-    if x.is_nan() {
-        x
-    } else if a < Gaussian::TINY {
-        1.0
-    } else if x == f64::INFINITY {
-        0.0
-    } else if x >= Gaussian::HUGE {
-        let [scale, scale_low] = Tables::TWO_OVER_ROOT_PI;
-        Wide::new((0.5 * scale, 0.5 * scale_low), 0)
-            .over(Wide::new((x, 0.0), 0))
-            .round()
-    } else if x > -OVERFLOW {
-        // F(-x) < 2^-5 is below 2^-900 of 2e^(x^2).
-        let (square, square_low) = Dekker::two_product(x, x);
-        let power = Power::reduce_sum::<Dekker>(square, square_low);
-        Power {
-            exponent: power.exponent + 1,
-            ..power
-        }
-        .limit()
-    } else {
-        f64::INFINITY
-    }
 }

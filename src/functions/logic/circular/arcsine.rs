@@ -95,6 +95,26 @@ impl Arcsine for f64 {
     }
 }
 
+/// A binary64 inverse sine function, instantiated per `Multiplier`.
+#[derive(Clone, Copy, Debug)]
+struct Binary64Arcsine<const FUNCTION: u8>;
+
+impl<const FUNCTION: u8> Kernel for Binary64Arcsine<FUNCTION> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "The fast path is compiled inside the FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        evaluate::<M, FUNCTION, false>(x)
+    }
+}
+
 /// A binary32 inverse sine function: single-word table evaluation on the
 /// widened operand, rounded once to binary32.
 #[derive(Clone, Copy, Debug)]
@@ -118,23 +138,30 @@ impl<const FUNCTION: u8> Kernel for Binary32Arcsine<FUNCTION> {
     }
 }
 
-/// A binary64 inverse sine function, instantiated per `Multiplier`.
-#[derive(Clone, Copy, Debug)]
-struct Binary64Arcsine<const FUNCTION: u8>;
-
-impl<const FUNCTION: u8> Kernel for Binary64Arcsine<FUNCTION> {
-    type First = f64;
-    type Second = ();
-    type Third = ();
-    type Output = f64;
-
-    #[expect(
-        clippy::inline_always,
-        reason = "The fast path is compiled inside the FMA-enabled dispatcher"
-    )]
-    #[inline(always)]
-    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
-        evaluate::<M, FUNCTION, false>(x)
+/// NaN, $|x| \ge 1$ for $\arcsin$ and $\arccos$, and $|x| \le 1$ or
+/// $|x| \ge 2^{500}$ for $\operatorname{arccsc}$ and $\operatorname{arcsec}$.
+#[cold]
+#[inline(never)]
+fn extreme<const FUNCTION: u8>(x: f64) -> f64 {
+    let [half_pi, _] = Tables::HALF_PI;
+    let [pi, _] = Tables::PI;
+    let unit = x.abs().to_bits() == 0x3ff0_0000_0000_0000;
+    match FUNCTION {
+        _ if x.is_nan() => x + x,
+        SINE | COSECANT if unit => half_pi.copysign(x),
+        COSINE | SECANT if unit => {
+            if x > 0.0 {
+                0.0
+            } else {
+                pi
+            }
+        }
+        SINE | COSINE => f64::NAN,
+        _ if x.abs() < 1.0 => f64::NAN,
+        // |x| >= 2^500: arcsin(1/x) = 1/x and arccos(1/x) = pi/2 - 1/x within
+        // a relative 2^-1000.
+        COSECANT => 1.0 / x,
+        _ => half_pi,
     }
 }
 
@@ -421,32 +448,5 @@ fn complete_half<const FUNCTION: u8>(high: f64, low: f64, x: f64) -> f64 {
         value.abs()
     } else {
         value.copysign(x)
-    }
-}
-
-/// NaN, $|x| \ge 1$ for $\arcsin$ and $\arccos$, and $|x| \le 1$ or
-/// $|x| \ge 2^{500}$ for $\operatorname{arccsc}$ and $\operatorname{arcsec}$.
-#[cold]
-#[inline(never)]
-fn extreme<const FUNCTION: u8>(x: f64) -> f64 {
-    let [half_pi, _] = Tables::HALF_PI;
-    let [pi, _] = Tables::PI;
-    let unit = x.abs().to_bits() == 0x3ff0_0000_0000_0000;
-    match FUNCTION {
-        _ if x.is_nan() => x + x,
-        SINE | COSECANT if unit => half_pi.copysign(x),
-        COSINE | SECANT if unit => {
-            if x > 0.0 {
-                0.0
-            } else {
-                pi
-            }
-        }
-        SINE | COSINE => f64::NAN,
-        _ if x.abs() < 1.0 => f64::NAN,
-        // |x| >= 2^500: arcsin(1/x) = 1/x and arccos(1/x) = pi/2 - 1/x within
-        // a relative 2^-1000.
-        COSECANT => 1.0 / x,
-        _ => half_pi,
     }
 }

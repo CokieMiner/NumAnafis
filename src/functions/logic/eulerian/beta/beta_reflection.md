@@ -24,7 +24,7 @@ Let $(p, q) = (\min(a, b), \max(a, b))$ and $s = p + q$.
   $\Gamma(p)$ cancels against $\Gamma(p + q)$ if and only if $q = n$ is a
   positive integer with $1 \le n \le m$, where the residue ratio gives
   $B(-m, n) = (-1)^{n}\Gamma(n)\Gamma(m - n + 1)/\Gamma(m + 1) = (-1)^{n}B(n, m - n + 1)$:
-  `complete` forms $m - n + 1$ in exact double words (`TwoSum` of $-p$ and $-q$,
+  `CompleteBeta` forms $m - n + 1$ in exact double words (`TwoSum` of $-p$ and $-q$,
   then $+1$) and evaluates `Beta::sorted` with `Beta::parity(n)`. Every other
   finite $q$ beside $p = -m$ gives NaN; $q = +\infty$ beside non-integer
   $p < 0$ gives $\pm\infty$ with the sign of $\Gamma(p)$, namely
@@ -102,7 +102,7 @@ three `sine_logarithm` calls, $\ln q$ or $\ln(1 - s)$, `Beta::positive` /
 | Path | `Fma` | `Dekker` |
 |---|---|---|
 | fast reflection | $2^{-56.89}$ | $2^{-56.57}$ |
-| cold reflection | — | $2^{-56.12}$ |
+| cold reflection | $2^{-56.12}$ | $2^{-56.12}$ |
 | binary32 reflection | $2^{-35.13}$ | $2^{-35.13}$ |
 
 Before the final rounding, the worst binary64 relative error is $2^{-56.128} < 2^{-56}$,

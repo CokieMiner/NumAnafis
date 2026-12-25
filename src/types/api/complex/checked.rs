@@ -28,9 +28,17 @@ impl Complex {
     }
 
     /// `(a + bi)(c + di) = (ac - bd) + (ad + bc)i`, or `None` on exact overflow.
+    /// Float components use the same scaled native product as the unchecked operator.
     #[inline]
     #[must_use]
     pub fn checked_mul(&self, rhs: &Self) -> Option<Self> {
+        if self.re.is_float() || self.im.is_float() || rhs.re.is_float() || rhs.im.is_float() {
+            let product = self.float_components() * rhs.float_components();
+            return Some(Self {
+                re: Real::from_float(product.re),
+                im: Real::from_float(product.im),
+            });
+        }
         let re = self
             .re
             .checked_mul(&rhs.re)?

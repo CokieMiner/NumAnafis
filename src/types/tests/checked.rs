@@ -52,8 +52,8 @@ proptest! {
     fn small_exact_operations_equal_the_unchecked_operators(
         a in -1000_i64..1000, b in 1_u64..100, c_value in -1000_i64..1000, d in 1_u64..100,
     ) {
-        let left = Number::from_rational(RationalType::from_parts(a, b));
-        let right = Number::from_rational(RationalType::from_parts(c_value, d));
+        let left = Number::from_rational(RationalType::from_parts(a, b).expect("positive denominator"));
+        let right = Number::from_rational(RationalType::from_parts(c_value, d).expect("positive denominator"));
         let sum = left.checked_add(&right).expect("small rationals fit");
         let difference = left.checked_sub(&right).expect("small rationals fit");
         let product = left.checked_mul(&right).expect("small rationals fit");

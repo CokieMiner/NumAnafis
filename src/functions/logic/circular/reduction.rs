@@ -16,7 +16,7 @@
 //! distance of binary64 and binary32 values, and of their products with
 //! $\ln 2$ and $\ln 10$, from the multiples of $\pi/2$.
 
-use super::{BINARY_BASE, Binary, Dekker, Multiplier, NATURAL_BASE, Rounding, SHIFT, Tables};
+use super::{BINARY_BASE, Binary, Kernel, Multiplier, NATURAL_BASE, Rounding, SHIFT, Tables};
 
 /// An angle $x = k\pi/64 + y$ modulo $2\pi$.
 #[derive(Clone, Copy, Debug)]
@@ -238,18 +238,107 @@ impl Angle {
 
     /// A finite binary64 angle $x\ln b$ with $|x| \ge 2^{18}$ (Payne–Hanek),
     /// for $b = e$, 2, or 10 by the base index `BASE` of `exp.rs` ($x$ in
-    /// radians for $b = e$), evaluated out of line with `Dekker`. With
-    /// $|x| = M 2^{E - 52}$, the bits of $\ln b/\pi$ from position $E - 52$ on
-    /// give $64|x|\ln b/\pi$ modulo 128 to within $2^{-127}$; the angle of $-x$
-    /// is $-k$, $-y$.
-    #[cold]
-    #[inline(never)]
+    /// radians for $b = e$), dispatched out of line with hardware FMA when
+    /// available. With $|x| = M 2^{E - 52}$, the bits of $\ln b/\pi$ from
+    /// position $E - 52$ on give $64|x|\ln b/\pi$ modulo 128 to within
+    /// $2^{-127}$; the angle of $-x$ is $-k$, $-y$.
+    #[inline]
+    pub fn large<const BASE: u8>(x: f64) -> Self {
+        LargeAngle::<BASE>::evaluate_cold(x, (), ())
+    }
+
+    /// The angle $x = k\pi/64 + y$ from the three top words of a 192-bit
+    /// window product $P$ with $64|x|/\pi \equiv P2^{-185} \pmod{128}$, for $x$
+    /// of sign bit `negative`: bits 185 to 191 of $P$ are $k$, bits 57 to 184
+    /// the 128-bit fraction $F \ne 0$, rounded to nearest by its sign (read in
+    /// two's complement), and $y = \hat f\pi/64$ as a double word; the angle of
+    /// $-x$ is $-k$, $-y$.
     #[expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        reason = "Words are cut from wider products"
+        clippy::cast_possible_wrap,
+        clippy::cast_precision_loss,
+        clippy::inline_always,
+        reason = "Words are cut from wider products, 53-bit integers convert exactly, and callers run inside an FMA dispatcher"
     )]
-    pub fn large<const BASE: u8>(x: f64) -> Self {
+    #[inline(always)]
+    pub fn fraction<M: Multiplier>([low, middle, high]: [u64; 3], negative: u64) -> Self {
+        let integer = high >> 57;
+        let fraction =
+            (((u128::from(high) << 64) | u128::from(middle)) << 7) | u128::from(low >> 57);
+        let signed = fraction as i128;
+        let magnitude = signed.unsigned_abs();
+        let zeros = magnitude.leading_zeros();
+        let normal = magnitude << zeros;
+        // y has the sign of the fraction times that of x.
+        let sign = negative ^ u64::from(signed < 0);
+        let scale = f64::from_bits((sign << 63) | ((1023 - 53 - u64::from(zeros)) << 52));
+        let leading = ((normal >> 75) as u64 as f64) * scale;
+        let trailing = ((((normal >> 22) as u64) & 0x001f_ffff_ffff_ffff) as f64)
+            * (scale * f64::from_bits(0x3ca0_0000_0000_0000));
+        let [spacing, spacing_low] = Tables::REDUCTION_SPACING;
+        let (product, error) = M::two_product(leading, spacing);
+        let rest = error + M::mul_add(trailing, spacing, leading * spacing_low);
+        // Fast2Sum: |rest| < 3.6u |product|.
+        let (head, head_low) = product.fast_two_sum(rest);
+        Self {
+            // k for |x|, negated modulo 128 for negative x.
+            index: usize::try_from(
+                (integer + (fraction >> 127) as u64).wrapping_mul(1 | negative.wrapping_neg())
+                    & 127,
+            )
+            .unwrap_or(0),
+            high: head,
+            low: head_low,
+        }
+    }
+
+    /// $\sin(\pi b)$ and $\cos(\pi b)$ for any finite nonnegative $b$, with
+    /// the exponent of the sine: from $2^{53}$ every $b$ is an even integer,
+    /// from $2^{45}$ the reduction takes $b$ modulo 2 (exact), and below
+    /// $2^{-500}$ the sine is $2^{500}\pi b$ as a double word with exponent
+    /// $-500$ and the cosine is 1, both within $2^{-997}$.
+    #[expect(
+        clippy::inline_always,
+        reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+    )]
+    #[inline(always)]
+    pub fn cold_turns<M: Multiplier>(b: f64) -> ([(f64, f64); 2], i64) {
+        if b >= f64::from_bits(0x4340_0000_0000_0000) {
+            ([(0.0, 0.0), (1.0, 0.0)], 0)
+        } else if b >= f64::from_bits(0x42c0_0000_0000_0000) {
+            let remainder = M::mul_add(-2.0, Rounding::trunc(b * 0.5), b);
+            (Self::half_turns::<M>(remainder).sine_cosine::<M>(), 0)
+        } else if b == 0.0 || b >= f64::from_bits(0x20b0_0000_0000_0000) {
+            (Self::half_turns::<M>(b).sine_cosine::<M>(), 0)
+        } else {
+            let scaled = b * f64::from_bits(0x5f30_0000_0000_0000);
+            (
+                [M::scale_double(scaled, Tables::PI.into()), (1.0, 0.0)],
+                -500,
+            )
+        }
+    }
+}
+
+/// Out-of-line Payne–Hanek reduction kernel for `Angle::large`.
+#[derive(Clone, Copy, Debug)]
+struct LargeAngle<const BASE: u8>;
+
+impl<const BASE: u8> Kernel for LargeAngle<BASE> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = Angle;
+
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::inline_always,
+        reason = "Words are cut from wider products; dispatched inside the cold FMA entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> Angle {
         let bits = x.to_bits();
         let significand = u128::from((bits & 0x000f_ffff_ffff_ffff) | 0x0010_0000_0000_0000);
         // Bit E - 52 of ln b/pi sits at position E + 11 of its row, E >= 18.
@@ -275,75 +364,6 @@ impl Angle {
         let low = significand * win2;
         let middle = significand * win1 + (low >> 64);
         let high = significand * win0 + (middle >> 64);
-        Self::fraction([low as u64, middle as u64, high as u64], bits >> 63)
-    }
-
-    /// The angle $x = k\pi/64 + y$ from the three top words of a 192-bit
-    /// window product $P$ with $64|x|/\pi \equiv P2^{-185} \pmod{128}$, for $x$
-    /// of sign bit `negative`: bits 185 to 191 of $P$ are $k$, bits 57 to 184
-    /// the 128-bit fraction $F \ne 0$, rounded to nearest by its sign (read in
-    /// two's complement), and $y = \hat f\pi/64$ as a double word with
-    /// `Dekker`; the angle of $-x$ is $-k$, $-y$.
-    #[expect(
-        clippy::as_conversions,
-        clippy::cast_possible_truncation,
-        clippy::cast_possible_wrap,
-        clippy::cast_precision_loss,
-        reason = "Words are cut from wider products, and 53-bit integers convert exactly"
-    )]
-    pub fn fraction([low, middle, high]: [u64; 3], negative: u64) -> Self {
-        let integer = high >> 57;
-        let fraction =
-            (((u128::from(high) << 64) | u128::from(middle)) << 7) | u128::from(low >> 57);
-        let signed = fraction as i128;
-        let magnitude = signed.unsigned_abs();
-        let zeros = magnitude.leading_zeros();
-        let normal = magnitude << zeros;
-        // y has the sign of the fraction times that of x.
-        let sign = negative ^ u64::from(signed < 0);
-        let scale = f64::from_bits((sign << 63) | ((1023 - 53 - u64::from(zeros)) << 52));
-        let leading = ((normal >> 75) as u64 as f64) * scale;
-        let trailing = ((((normal >> 22) as u64) & 0x001f_ffff_ffff_ffff) as f64)
-            * (scale * f64::from_bits(0x3ca0_0000_0000_0000));
-        let [spacing, spacing_low] = Tables::REDUCTION_SPACING;
-        let (product, error) = Dekker::two_product(leading, spacing);
-        let rest = error + Dekker::mul_add(trailing, spacing, leading * spacing_low);
-        // Fast2Sum: |rest| < 3.6u |product|.
-        let (head, head_low) = product.fast_two_sum(rest);
-        Self {
-            // k for |x|, negated modulo 128 for negative x.
-            index: usize::try_from(
-                (integer + (fraction >> 127) as u64).wrapping_mul(1 | negative.wrapping_neg())
-                    & 127,
-            )
-            .unwrap_or(0),
-            high: head,
-            low: head_low,
-        }
-    }
-
-    /// $\sin(\pi b)$ and $\cos(\pi b)$ for any finite nonnegative $b$, with
-    /// the exponent of the sine: from $2^{53}$ every $b$ is an even integer,
-    /// from $2^{45}$ the reduction takes $b$ modulo 2 (exact), and below
-    /// $2^{-500}$ the sine is $2^{500}\pi b$ as a double word with exponent
-    /// $-500$ and the cosine is 1, both within $2^{-997}$.
-    pub fn cold_turns(b: f64) -> ([(f64, f64); 2], i64) {
-        if b >= f64::from_bits(0x4340_0000_0000_0000) {
-            ([(0.0, 0.0), (1.0, 0.0)], 0)
-        } else if b >= f64::from_bits(0x42c0_0000_0000_0000) {
-            let remainder = Dekker::mul_add(-2.0, Rounding::trunc(b * 0.5), b);
-            (
-                Self::half_turns::<Dekker>(remainder).sine_cosine::<Dekker>(),
-                0,
-            )
-        } else if b == 0.0 || b >= f64::from_bits(0x20b0_0000_0000_0000) {
-            (Self::half_turns::<Dekker>(b).sine_cosine::<Dekker>(), 0)
-        } else {
-            let scaled = b * f64::from_bits(0x5f30_0000_0000_0000);
-            (
-                [Dekker::scale_double(scaled, Tables::PI.into()), (1.0, 0.0)],
-                -500,
-            )
-        }
+        Angle::fraction::<M>([low as u64, middle as u64, high as u64], bits >> 63)
     }
 }

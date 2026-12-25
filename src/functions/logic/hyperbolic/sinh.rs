@@ -15,7 +15,7 @@
 //! are in `sinh.md`, and `sinh.py` certifies the weights, the error
 //! sums, and the overflow margins.
 
-use super::{Binary, Dekker, Kernel, Multiplier, SHIFT, Tables};
+use super::{Binary, Kernel, Multiplier, SHIFT, Tables};
 
 /// The function a hyperbolic kernel evaluates.
 const SINE: u8 = 0;
@@ -150,7 +150,7 @@ impl<const FUNCTION: u8> Kernel for Binary64Hyperbolic<FUNCTION> {
             _ => (0, 0x4086_2000_0000_0000),
         };
         if magnitude.wrapping_sub(low) >= high - low {
-            return extreme::<FUNCTION>(x);
+            return ExtremeHyperbolic::<FUNCTION>::evaluate_cold(x, (), ());
         }
         let (exponent, [sine, cosine]) =
             HyperbolicPair::binary64::<M, false>(f64::from_bits(magnitude), 0.0);
@@ -209,7 +209,10 @@ impl Kernel for Binary64HyperbolicPair {
         let bits = x.to_bits();
         let magnitude = bits & 0x7fff_ffff_ffff_ffff;
         if magnitude >= 0x4086_2000_0000_0000 {
-            return (extreme::<SINE>(x), extreme::<COSINE>(x));
+            return (
+                ExtremeHyperbolic::<SINE>::evaluate_cold(x, (), ()),
+                ExtremeHyperbolic::<COSINE>::evaluate_cold(x, (), ()),
+            );
         }
         let (exponent, [sine, cosine]) =
             HyperbolicPair::binary64::<M, false>(f64::from_bits(magnitude), 0.0);
@@ -299,6 +302,52 @@ impl Kernel for Binary32HyperbolicPair {
             (x + x, x + x)
         } else {
             (f32::INFINITY.copysign(x), f32::INFINITY)
+        }
+    }
+}
+
+/// NaN, infinities, $|x| \ge 708$ ($22$ for `tanh` and `coth`), and
+/// $|x| < 2^{-500}$ for `tanh`, `coth`, and `csch`.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeHyperbolic<const FUNCTION: u8>;
+
+impl<const FUNCTION: u8> Kernel for ExtremeHyperbolic<FUNCTION> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        let magnitude = x.abs();
+        if x.is_nan() {
+            return x + x;
+        }
+        match FUNCTION {
+            // Beyond 22, 1 - tanh a < 2^-62 and coth a - 1 < 2^-62.
+            TANGENT | COTANGENT if magnitude >= 22.0 => 1.0_f64.copysign(x),
+            // tanh x = x(1 - x^2/3 + ...), coth x = (1/x)(1 + x^2/3 - ...), and
+            // csch x = (1/x)(1 - x^2/6 + ...) with x^2 < 2^-1000.
+            TANGENT => x,
+            COTANGENT => 1.0 / x,
+            COSECANT if magnitude < 1.0 => 1.0 / x,
+            _ => {
+                // Above 711 sinh and cosh overflow; above 750 sech and csch round
+                // to zero. The value is rounded once and scaled in two exact
+                // factors.
+                let (exponent, [sine, cosine]) =
+                    HyperbolicPair::binary64::<M, false>(magnitude.min(750.0), 0.0);
+                match FUNCTION {
+                    SINE => ((sine.0 + sine.1).scale(exponent)).copysign(x),
+                    COSINE => (cosine.0 + cosine.1).scale(exponent),
+                    SECANT => M::quotient((1.0, 0.0), cosine).scale(-exponent),
+                    _ => M::quotient((1.0, 0.0), sine).scale(-exponent).copysign(x),
+                }
+            }
         }
     }
 }
@@ -423,40 +472,5 @@ impl HyperbolicPair {
             M::mul_add(sum, odd, M::mul_add(difference, even, difference)),
             M::mul_add(difference, odd, M::mul_add(sum, even, sum)),
         ]
-    }
-}
-
-/// NaN, infinities, $|x| \ge 708$ ($22$ for `tanh` and `coth`), and
-/// $|x| < 2^{-500}$ for `tanh`, `coth`, and `csch`.
-#[cold]
-#[inline(never)]
-fn extreme<const FUNCTION: u8>(x: f64) -> f64 {
-    let magnitude = x.abs();
-    if x.is_nan() {
-        return x + x;
-    }
-    match FUNCTION {
-        // Beyond 22, 1 - tanh a < 2^-62 and coth a - 1 < 2^-62.
-        TANGENT | COTANGENT if magnitude >= 22.0 => 1.0_f64.copysign(x),
-        // tanh x = x(1 - x^2/3 + ...), coth x = (1/x)(1 + x^2/3 - ...), and
-        // csch x = (1/x)(1 - x^2/6 + ...) with x^2 < 2^-1000.
-        TANGENT => x,
-        COTANGENT => 1.0 / x,
-        COSECANT if magnitude < 1.0 => 1.0 / x,
-        _ => {
-            // Above 711 sinh and cosh overflow; above 750 sech and csch round
-            // to zero. The value is rounded once and scaled in two exact
-            // factors.
-            let (exponent, [sine, cosine]) =
-                HyperbolicPair::binary64::<Dekker, false>(magnitude.min(750.0), 0.0);
-            match FUNCTION {
-                SINE => ((sine.0 + sine.1).scale(exponent)).copysign(x),
-                COSINE => (cosine.0 + cosine.1).scale(exponent),
-                SECANT => Dekker::quotient((1.0, 0.0), cosine).scale(-exponent),
-                _ => Dekker::quotient((1.0, 0.0), sine)
-                    .scale(-exponent)
-                    .copysign(x),
-            }
-        }
     }
 }

@@ -111,8 +111,9 @@ $2^{-1075} \le 2^{-12}us$, below the $0.0027187us$ counted above. Tiny
 operands make other products underflow, with absolute errors far below $u$ of
 the result $\approx 1$.
 
-**Limits of the format.** The cold path runs the same evaluation with
-`Dekker` and a scale split in two exact factors. For $m > 0$ it forms
+**Limits of the format.** The cold path (`ExtremeExponential`, `Fma` or
+`Dekker`, bounded by `Dekker`) runs the same evaluation with a scale split in
+two exact factors. For $m > 0$ it forms
 $y = \operatorname{RN}(s'(1 + t))$ with $s' = 2^{m-1}T_h$ and returns $2y$,
 which is exact or overflows exactly when $\operatorname{RN}$ of the exact value
 does (the margin above). For $m \le 0$ it uses $s' = 2^{m + 1022}T_h$, normal,
@@ -212,7 +213,7 @@ tail $t$: `scale` forms $2^{m}T$ exactly by exponent addition; `value` forms
 $\operatorname{RN}(2^{m}T + 2^{m}T\cdot t)$; and `pair` returns the normalized
 double word $\text{Fast2Sum}(2^{m}T, \operatorname{RN}(2^{m}T\cdot t))$
 (exact because $|t| < 2^{-7}$). `exponential_sum`, `exponential_wide` (with
-`extreme_sum` beyond $|y| = 700$), and `exponential32` combine base-$e$
+`ExtremeSum` beyond $|y| = 700$), and `exponential32` combine base-$e$
 reduction with `value` under the bounds above.
 
 `wide_exp` evaluates $e^{h + l}$ in `Wide` for $|h| \le 10^{5}$ by reducing

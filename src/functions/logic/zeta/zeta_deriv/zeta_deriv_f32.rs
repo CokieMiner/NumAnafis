@@ -64,12 +64,12 @@ impl Kernel for Binary32ZetaDeriv {
                 return positive_fast32::<M>(wide, order) as f32;
             }
             if wide < -1.0
-                && let Some(val) = neg_fast32::<M>(wide, order)
+                && let Some(val) = NegFast32::evaluate_outlined(wide, order, ())
             {
                 return val as f32;
             }
         }
-        Binary64ZetaDeriv::run::<M>(wide, order, ()) as f32
+        Binary64ZetaDeriv::evaluate(wide, order, ()) as f32
     }
 }
 
@@ -194,68 +194,80 @@ fn positive_fast32<M: Multiplier>(x: f64, order: u64) -> f64 {
 }
 
 /// Single-word binary64 negative half-line jet for `f32` ($x \in (-64, -1)$,
-/// $1 \le n \le 35$). Returns `None` if projection cancels past $10$ bits.
-#[expect(
-    clippy::inline_always,
-    reason = "Fast path stays inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn neg_fast32<M: Multiplier>(x: f64, order: u64) -> Option<f64> {
-    let n_ord = usize::try_from(order).unwrap_or(0);
-    let w = 1.0 - x;
-    let mut inv_k = [0.0_f64; 36];
-    for idx in 1..=n_ord {
-        if let Some(slot) = inv_k.get_mut(idx) {
-            *slot = 1.0 / f64::from(u32::try_from(idx).unwrap_or(1));
+/// $1 \le n \le 35$). Outlined to keep `Binary32ZetaDeriv` stack frames small;
+/// returns `None` if projection cancels past $10$ bits.
+#[derive(Clone, Copy, Debug)]
+struct NegFast32;
+
+impl Kernel for NegFast32 {
+    type First = f64;
+    type Second = u64;
+    type Third = ();
+    type Output = Option<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own outlined FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, order: u64, (): ()) -> Option<f64> {
+        let n_ord = usize::try_from(order).unwrap_or(0);
+        let w = 1.0 - x;
+        let mut inv_k = [0.0_f64; 36];
+        for idx in 1..=n_ord {
+            if let Some(slot) = inv_k.get_mut(idx) {
+                *slot = 1.0 / f64::from(u32::try_from(idx).unwrap_or(1));
+            }
         }
+
+        let mut l_arr = [0.0_f64; 36];
+        fill_stirling_f32::<M>(w, n_ord, &inv_k, &mut l_arr);
+
+        let shift = (l_arr[1].abs() + Tables::HALF_PI[0]).exponent() + 1;
+        let step_s = 1.0_f64.scale(-shift);
+        let (mut f_re, mut f_im, mut g_env) = ([0.0_f64; 36], [0.0_f64; 36], [0.0_f64; 36]);
+        exp_merged_f32::<M>(
+            &l_arr, step_s, n_ord, &inv_k, &mut f_re, &mut f_im, &mut g_env,
+        );
+
+        let mut z_arr = [0.0_f64; 36];
+        fill_zeta_f32::<M>(w, step_s, n_ord, &inv_k, &mut z_arr);
+
+        let (mut h_re, mut h_im, mut total_env) = (0.0_f64, 0.0_f64, 0.0_f64);
+        for j_idx in 0..=n_ord {
+            let fr = f_re.get(j_idx).copied().unwrap_or(0.0);
+            let fi = f_im.get(j_idx).copied().unwrap_or(0.0);
+            let gv = g_env.get(j_idx).copied().unwrap_or(0.0);
+            let zv = z_arr.get(n_ord - j_idx).copied().unwrap_or(0.0);
+            h_re = M::mul_add(fr, zv, h_re);
+            h_im = M::mul_add(fi, zv, h_im);
+            total_env = M::mul_add(gv, zv.abs(), total_env);
+        }
+        let half = 0.5 * x;
+        let whole = Rounding::round(half);
+        let [(sh_hi, sh_lo), (ch_hi, ch_lo)] =
+            Angle::half_turns::<M>(half - whole).sine_cosine::<M>();
+        let (sh, ch) = (sh_hi + sh_lo, ch_hi + ch_lo);
+        let (sin_v, cos_v) = if Rounding::fract(0.5 * whole) == 0.0 {
+            (sh, ch)
+        } else {
+            (-sh, -ch)
+        };
+        let combined = M::mul_add(sin_v, h_re, cos_v * h_im);
+        if combined.abs() < total_env * f64::from_bits(0x3f50_0000_0000_0000) {
+            return None;
+        }
+        let (gam_hi, gam_lo) = Gamma::lgamma::<M, true>(w, 0.0);
+        let ln_f = (gam_hi + gam_lo) + M::mul_add(x, Tables::LOG_TWO_PI[0], -Tables::LOG_PI[0]);
+        let f_x = Power::exponential_wide::<M>(ln_f, 0.0);
+        let fac = Tables::ZETA_DERIV_FACTORIALS
+            .get(n_ord)
+            .copied()
+            .unwrap_or([0.0; 2])[0];
+        let inv_s_pow = 1.0_f64.scale(shift * i64::try_from(order).unwrap_or(0));
+        let out = ((fac * inv_s_pow) * f_x) * combined;
+        out.is_finite().then_some(out)
     }
-
-    let mut l_arr = [0.0_f64; 36];
-    fill_stirling_f32::<M>(w, n_ord, &inv_k, &mut l_arr);
-
-    let shift = (l_arr[1].abs() + Tables::HALF_PI[0]).exponent() + 1;
-    let step_s = 1.0_f64.scale(-shift);
-    let (mut f_re, mut f_im, mut g_env) = ([0.0_f64; 36], [0.0_f64; 36], [0.0_f64; 36]);
-    exp_merged_f32::<M>(
-        &l_arr, step_s, n_ord, &inv_k, &mut f_re, &mut f_im, &mut g_env,
-    );
-
-    let mut z_arr = [0.0_f64; 36];
-    fill_zeta_f32::<M>(w, step_s, n_ord, &inv_k, &mut z_arr);
-
-    let (mut h_re, mut h_im, mut total_env) = (0.0_f64, 0.0_f64, 0.0_f64);
-    for j_idx in 0..=n_ord {
-        let fr = f_re.get(j_idx).copied().unwrap_or(0.0);
-        let fi = f_im.get(j_idx).copied().unwrap_or(0.0);
-        let gv = g_env.get(j_idx).copied().unwrap_or(0.0);
-        let zv = z_arr.get(n_ord - j_idx).copied().unwrap_or(0.0);
-        h_re = M::mul_add(fr, zv, h_re);
-        h_im = M::mul_add(fi, zv, h_im);
-        total_env = M::mul_add(gv, zv.abs(), total_env);
-    }
-    let half = 0.5 * x;
-    let whole = Rounding::round(half);
-    let [(sh_hi, sh_lo), (ch_hi, ch_lo)] = Angle::half_turns::<M>(half - whole).sine_cosine::<M>();
-    let (sh, ch) = (sh_hi + sh_lo, ch_hi + ch_lo);
-    let (sin_v, cos_v) = if ZetaDeriv::is_odd_int(whole) {
-        (-sh, -ch)
-    } else {
-        (sh, ch)
-    };
-    let combined = M::mul_add(sin_v, h_re, cos_v * h_im);
-    if combined.abs() < total_env * f64::from_bits(0x3f50_0000_0000_0000) {
-        return None;
-    }
-    let (gam_hi, gam_lo) = Gamma::lgamma::<M, true>(w, 0.0);
-    let ln_f = (gam_hi + gam_lo) + M::mul_add(x, Tables::LOG_TWO_PI[0], -Tables::LOG_PI[0]);
-    let f_x = Power::exponential_wide::<M>(ln_f, 0.0);
-    let fac = Tables::ZETA_DERIV_FACTORIALS
-        .get(n_ord)
-        .copied()
-        .unwrap_or([0.0; 2])[0];
-    let inv_s_pow = 1.0_f64.scale(shift * i64::try_from(order).unwrap_or(0));
-    let out = ((fac * inv_s_pow) * f_x) * combined;
-    out.is_finite().then_some(out)
 }
 
 /// Single-word Stirling log-derivative jet $l_{1\dots n}$ ($w > 2$, $n \le 35$).

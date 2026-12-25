@@ -13,7 +13,7 @@
 //! otherwise. The proofs are in `beta_reflection.md`.
 
 use super::{
-    Angle, Beta, Binary, Dekker, Gamma, Multiplier, NATURAL_LOGARITHM, Power, Reduction, Rounding,
+    Angle, Beta, Binary, Gamma, Kernel, Multiplier, NATURAL_LOGARITHM, Power, Reduction, Rounding,
     SHIFT, Tables, Wide,
 };
 
@@ -36,24 +36,32 @@ const F32_CLIFF: f64 = 1.0e30;
 /// The sign bit.
 const SIGN: u64 = 0x8000_0000_0000_0000;
 
-impl Beta {
-    /// $B(p, q)$ on the fast reflection path, $-2^{51} < p \le -2^{-1021}$ and
-    /// $2^{-1021} \le |q| < 2^{51}$ with $p \le q$, compiled with `M`.
+/// Outlined fast reflection path for $-2^{51} < p \le -2^{-960}$ and
+/// $2^{-960} \le |q| < 2^{51}$ with $p \le q$; `None` at negative-integer `p`.
+#[derive(Clone, Copy, Debug)]
+pub struct FastReflectedBeta;
+
+impl Kernel for FastReflectedBeta {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = Option<f64>;
+
     #[expect(
         clippy::inline_always,
-        reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+        reason = "Compiled inside its own outlined FMA-enabled dispatcher"
     )]
     #[inline(always)]
-    pub fn fast_reflected<M: Multiplier>(p: f64, q: f64) -> f64 {
+    fn run<M: Multiplier>(p: f64, q: f64, (): ()) -> Option<f64> {
         let p_shifted = p + SHIFT;
         let p_fraction = p - (p_shifted - SHIFT);
         if p_fraction == 0.0 {
-            return Self::complete(p, q);
+            return None;
         }
         let q_shifted = q + SHIFT;
         let q_fraction = q - (q_shifted - SHIFT);
         if q < 0.0 && q_fraction == 0.0 {
-            return f64::NAN;
+            return Some(f64::NAN);
         }
         let (fraction, fraction_low) = p_fraction.two_sum(q_fraction);
         let (sum, sum_low) = p.two_sum(q);
@@ -62,11 +70,11 @@ impl Beta {
             && fraction_low == 0.0
             && (fraction == 0.0 || fraction.abs().to_bits() == 0x3ff0_0000_0000_0000)
         {
-            return 0.0;
+            return Some(0.0);
         }
         let p_parity = p_shifted.to_bits() << 63;
         let q_parity = q_shifted.to_bits() << 63;
-        Self::reflected_core::<M, false>(
+        Some(Beta::reflected_core::<M, false>(
             p,
             q,
             (sum, sum_low),
@@ -75,9 +83,85 @@ impl Beta {
             (fraction, fraction_low),
             p_parity,
             q_parity,
-        )
+        ))
     }
+}
 
+/// Cold binary64 $B(a, b)$: NaN, infinities, zeros, tiny operands, operands
+/// from $2^{51}$ (negative) or $2^{996}$ (positive), and negative integers.
+#[derive(Clone, Copy, Debug)]
+pub struct CompleteBeta;
+
+impl Kernel for CompleteBeta {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside its own cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(a: f64, b: f64, (): ()) -> f64 {
+        if a.is_nan() || b.is_nan() {
+            return a + b;
+        }
+        let (p, q) = if a <= b { (a, b) } else { (b, a) };
+        if p == f64::NEG_INFINITY || q == f64::INFINITY {
+            return if p.is_infinite() || p.is_nan() {
+                f64::NAN
+            } else if p > 0.0 {
+                0.0
+            } else if p == 0.0 {
+                f64::INFINITY.copysign(p)
+            } else if Rounding::fract(p) == 0.0 {
+                f64::NAN
+            } else {
+                // Non-integer p < 0 has p - trunc(p) in (-1, 0), where sin(pi(p - trunc(p))) < 0.
+                f64::from_bits(f64::INFINITY.to_bits() | (SIGN ^ Beta::parity(Rounding::trunc(p))))
+            };
+        }
+        if p == 0.0 || q == 0.0 {
+            let (zero, other) = if p == 0.0 { (p, q) } else { (q, p) };
+            return if other <= 0.0 && Rounding::fract(other) == 0.0 {
+                f64::NAN
+            } else {
+                f64::INFINITY.copysign(zero)
+            };
+        }
+        if p < 0.0 && Rounding::fract(p) == 0.0 {
+            return if q > 0.0 && Rounding::fract(q) == 0.0 && q <= -p {
+                let (difference, error) = (-p).two_sum(-q);
+                let (rest, rest_error) = difference.two_sum(1.0);
+                let (high, low) = Beta::sorted::<M>((q, 0.0), (rest, rest_error + error));
+                let (sum, tail) = high.two_sum(low);
+                let magnitude = Power::exponential_wide::<M>(sum, tail);
+                f64::from_bits(magnitude.to_bits() | Beta::parity(q))
+            } else {
+                f64::NAN
+            };
+        }
+        if q < 0.0 && Rounding::fract(q) == 0.0 {
+            return f64::NAN;
+        }
+        if p.abs() < TINY || q.abs() < TINY {
+            return Beta::tiny::<M>(p, q);
+        }
+        if p > 0.0 {
+            return if p >= BOUND {
+                0.0
+            } else {
+                let (high, low) = Beta::sorted::<M>((p, 0.0), (q, 0.0));
+                let (sum, tail) = high.two_sum(low);
+                Power::exponential_wide::<M>(sum, tail)
+            };
+        }
+        Beta::reflected_cold::<M>(p, q)
+    }
+}
+
+impl Beta {
     /// Binary32 $B(a, b)$ in binary64 single words for widened operands in
     /// $\pm[2^{-14}, 2^{14})$; `None` at negative-integer `p` or right on the
     /// binary32 overflow cliff.
@@ -220,71 +304,14 @@ impl Beta {
         odd << 63
     }
 
-    /// NaN, infinities, zeros, tiny operands, operands from $2^{51}$ (negative)
-    /// or $2^{996}$ (positive), and negative integers, with `Dekker`.
-    #[cold]
-    #[inline(never)]
-    pub fn complete(a: f64, b: f64) -> f64 {
-        if a.is_nan() || b.is_nan() {
-            return a + b;
-        }
-        let (p, q) = if a <= b { (a, b) } else { (b, a) };
-        if p == f64::NEG_INFINITY || q == f64::INFINITY {
-            return if p.is_infinite() || p.is_nan() {
-                f64::NAN
-            } else if p > 0.0 {
-                0.0
-            } else if p == 0.0 {
-                f64::INFINITY.copysign(p)
-            } else if Rounding::fract(p) == 0.0 {
-                f64::NAN
-            } else {
-                // Non-integer p < 0 has p - trunc(p) in (-1, 0), where sin(pi(p - trunc(p))) < 0.
-                f64::from_bits(f64::INFINITY.to_bits() | (SIGN ^ Self::parity(Rounding::trunc(p))))
-            };
-        }
-        if p == 0.0 || q == 0.0 {
-            let (zero, other) = if p == 0.0 { (p, q) } else { (q, p) };
-            return if other <= 0.0 && Rounding::fract(other) == 0.0 {
-                f64::NAN
-            } else {
-                f64::INFINITY.copysign(zero)
-            };
-        }
-        if p < 0.0 && Rounding::fract(p) == 0.0 {
-            return if q > 0.0 && Rounding::fract(q) == 0.0 && q <= -p {
-                let (difference, error) = (-p).two_sum(-q);
-                let (rest, rest_error) = difference.two_sum(1.0);
-                let (high, low) = Self::sorted((q, 0.0), (rest, rest_error + error));
-                let (sum, tail) = high.two_sum(low);
-                let magnitude = Power::exponential_wide::<Dekker>(sum, tail);
-                f64::from_bits(magnitude.to_bits() | Self::parity(q))
-            } else {
-                f64::NAN
-            };
-        }
-        if q < 0.0 && Rounding::fract(q) == 0.0 {
-            return f64::NAN;
-        }
-        if p.abs() < TINY || q.abs() < TINY {
-            return Self::tiny(p, q);
-        }
-        if p > 0.0 {
-            return if p >= BOUND {
-                0.0
-            } else {
-                let (high, low) = Self::sorted((p, 0.0), (q, 0.0));
-                let (sum, tail) = high.two_sum(low);
-                Power::exponential_wide::<Dekker>(sum, tail)
-            };
-        }
-        Self::reflected_cold(p, q)
-    }
-
     /// Cold reflection for non-integers $p < 0$ and $q > p$ outside the fast
     /// window, $|p|, |q| \ge 2^{-1021}$.
-    #[cold]
-    fn reflected_cold(p: f64, q: f64) -> f64 {
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn reflected_cold<M: Multiplier>(p: f64, q: f64) -> f64 {
         let p_whole = Rounding::trunc(p);
         let p_fraction = p - p_whole;
         let p_parity = Self::parity(p_whole);
@@ -302,7 +329,7 @@ impl Beta {
         {
             return 0.0;
         }
-        Self::reflected_core::<Dekker, true>(
+        Self::reflected_core::<M, true>(
             p,
             q,
             (sum, sum_low),
@@ -336,16 +363,7 @@ impl Beta {
         let (left_sine, left_log, left_log_low) =
             Self::sine_logarithm::<M, false>(p_fraction, 0.0, p_parity);
         let one_minus_p = 1.0_f64.two_sum(-p);
-        let pos_pair = |a: (f64, f64), b: (f64, f64)| {
-            if COLD {
-                Self::sorted(a, b)
-            } else if a.0 <= b.0 {
-                Self::positive::<M>(a, b)
-            } else {
-                Self::positive::<M>(b, a)
-            }
-        };
-        let (logarithm, logarithm_low, sign) = if q > 0.0 {
+        let (base_h, base_l, arg_a, arg_b, subtract_pos, sign) = if q > 0.0 {
             if sum > 0.0 {
                 let (log_q, log_q_low) = if !COLD || q < BOUND {
                     Reduction::new::<M, NATURAL_LOGARITHM>(q.to_bits()).extended::<M>(-0.0)
@@ -357,26 +375,28 @@ impl Beta {
                     let (high_q, error_q) = scaled.two_sum(64.0 * two);
                     (high_q, error_q + M::mul_add(64.0, two_low, scaled_low))
                 };
-                let (pos, pos_low) = pos_pair(one_minus_p, (sum, sum_low));
                 let (head, head_err) = log_pi.two_sum(-left_log);
-                let (tail, tail_err) = log_q.two_sum(pos);
-                let (high, err) = head.two_sum(-tail);
+                let (base, base_err) = head.two_sum(-log_q);
                 (
-                    high,
-                    err + ((head_err + (log_pi_low - left_log_low))
-                        - (tail_err + (log_q_low + pos_low))),
+                    base,
+                    base_err + (head_err + ((log_pi_low - left_log_low) - log_q_low)),
+                    one_minus_p,
+                    (sum, sum_low),
+                    true,
                     left_sine,
                 )
             } else {
                 let (total_sine, total_log, total_log_low) =
                     Self::sine_logarithm::<M, true>(fraction, fraction_low, p_parity ^ q_parity);
                 let (rest_h, rest_err) = 1.0_f64.two_sum(-sum);
-                let (pos, pos_low) = pos_pair((q, 0.0), (rest_h, rest_err - sum_low));
+                let rest = (rest_h, rest_err - sum_low);
                 let (ratio, ratio_err) = total_log.two_sum(-left_log);
-                let (high, err) = ratio.two_sum(pos);
                 (
-                    high,
-                    err + (ratio_err + (total_log_low - left_log_low) + pos_low),
+                    ratio,
+                    ratio_err + (total_log_low - left_log_low),
+                    (q, 0.0),
+                    rest,
+                    false,
                     total_sine * left_sine,
                 )
             }
@@ -388,51 +408,71 @@ impl Beta {
             let (rest_h, rest_err) = 1.0_f64.two_sum(-sum);
             let (fac, fac_low) = Reduction::new::<M, NATURAL_LOGARITHM>(rest_h.to_bits())
                 .extended_sum::<M>(rest_err - sum_low);
-            let (pos, pos_low) = pos_pair(one_minus_p, 1.0_f64.two_sum(-q));
+            let one_minus_q = 1.0_f64.two_sum(-q);
             let (num, num_err) = log_pi.two_sum(total_log);
             let (sines, sines_err) = left_log.two_sum(right_log);
-            let (body, body_err) = fac.two_sum(pos);
-            let (den, den_err) = sines.two_sum(body);
-            let (high, err) = num.two_sum(-den);
+            let (den, den_err) = sines.two_sum(fac);
+            let (base, base_err) = num.two_sum(-den);
             let num_tail = num_err + (log_pi_low + total_log_low);
-            let den_tail = den_err
-                + (sines_err + (left_log_low + right_log_low))
-                + (body_err + (fac_low + pos_low));
+            let den_tail = den_err + (sines_err + (left_log_low + right_log_low)) + fac_low;
             (
-                high,
-                err + (num_tail - den_tail),
+                base,
+                base_err + (num_tail - den_tail),
+                one_minus_p,
+                one_minus_q,
+                true,
                 total_sine * left_sine * right_sine,
             )
         };
+        let (u, v) = if arg_a.0 <= arg_b.0 {
+            (arg_a, arg_b)
+        } else {
+            (arg_b, arg_a)
+        };
+        let (pos, pos_low) = if COLD {
+            Self::sorted::<M>(u, v)
+        } else {
+            Self::positive::<M>(u, v)
+        };
+        let (signed_pos, signed_pos_low) = if subtract_pos {
+            (-pos, -pos_low)
+        } else {
+            (pos, pos_low)
+        };
+        let (logarithm, err) = base_h.two_sum(signed_pos);
+        let logarithm_low = err + (base_l + signed_pos_low);
         let (exp_high, exp_low) = logarithm.two_sum(logarithm_low);
         let magnitude = Power::exponential_wide::<M>(exp_high, exp_low);
         f64::from_bits(magnitude.to_bits() | (sign.to_bits() & SIGN))
     }
 
-    /// $\ln B(u, v)$ with `Dekker` for positive double words in either order,
-    /// $u \le v$: `positive` below $v = 2^{996}$; from it on
-    /// $\ln\Gamma(u) - u\ln v$ for $u < 2^{52}$, and $-2^{60}$ for larger $u$.
-    #[cold]
-    fn sorted(first: (f64, f64), second: (f64, f64)) -> (f64, f64) {
+    /// $\ln B(u, v)$ for positive double words in either order, $u \le v$:
+    /// `positive` below $v = 2^{996}$; from it on $\ln\Gamma(u) - u\ln v$ for
+    /// $u < 2^{52}$, and $-2^{60}$ for larger $u$.
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn sorted<M: Multiplier>(first: (f64, f64), second: (f64, f64)) -> (f64, f64) {
         let ((u, u_low), (v, v_low)) = if first.0 <= second.0 {
             (first, second)
         } else {
             (second, first)
         };
         if v < BOUND {
-            return Self::positive::<Dekker>((u, u_low), (v, v_low));
+            return Self::positive::<M>((u, u_low), (v, v_low));
         }
         if u >= INTEGERS {
             return (f64::from_bits(0xc3b0_0000_0000_0000), 0.0);
         }
-        let (gamma, gamma_low) = Gamma::lgamma::<Dekker, true>(u, u_low);
-        let (scaled, scaled_low) =
-            Reduction::new::<Dekker, NATURAL_LOGARITHM>(v.scale(-64).to_bits())
-                .extended_sum::<Dekker>(v_low.scale(-64));
+        let (gamma, gamma_low) = Gamma::lgamma::<M, true>(u, u_low);
+        let (scaled, scaled_low) = Reduction::new::<M, NATURAL_LOGARITHM>(v.scale(-64).to_bits())
+            .extended_sum::<M>(v_low.scale(-64));
         let [two, two_low] = Tables::LN_2;
         let (logarithm, logarithm_error) = scaled.two_sum(64.0 * two);
-        let logarithm_low = logarithm_error + Dekker::mul_add(64.0, two_low, scaled_low);
-        let (product, product_low) = Dekker::double_product((u, u_low), (logarithm, logarithm_low));
+        let logarithm_low = logarithm_error + M::mul_add(64.0, two_low, scaled_low);
+        let (product, product_low) = M::double_product((u, u_low), (logarithm, logarithm_low));
         let (high, high_error) = gamma.two_sum(-product);
         (high, high_error + (gamma_low - product_low))
     }
@@ -440,8 +480,12 @@ impl Beta {
     /// $B(a, b)$ where a nonzero operand is below $2^{-960}$ in magnitude and
     /// neither is a nonpositive integer: $1/a$ when $|b| \ge 2^{-60}$, and
     /// $(a + b)/(ab)$ via `Wide` when both lie below $2^{-60}$.
-    #[cold]
-    fn tiny(p: f64, q: f64) -> f64 {
+    #[expect(
+        clippy::inline_always,
+        reason = "Compiled inside the cold FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn tiny<M: Multiplier>(p: f64, q: f64) -> f64 {
         let (small, other) = if p.abs() < q.abs() { (p, q) } else { (q, p) };
         if other.abs() >= f64::from_bits(0x3c30_0000_0000_0000) {
             return 1.0 / small;
@@ -451,7 +495,7 @@ impl Beta {
         if sum.high() == 0.0 {
             0.0
         } else {
-            sum.over(left.times(right)).round()
+            sum.over::<M>(left.times::<M>(right)).round()
         }
     }
 }

@@ -2,13 +2,25 @@
 name = "num_anafis"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.97.0"
+rust-version = "1.88.0"
 authors = ["CokieMiner"]
 description = "Rust numeric library with exact multi-tier types and proved-bound elementary and special math kernels"
 license = "Apache-2.0"
 repository = "https://github.com/CokieMiner/NumAnaFis"
+documentation = "https://docs.rs/num_anafis"
+readme = "README.md"
 keywords = ["mathematics", "numerics", "no-std", "complex", "special-functions"]
 categories = ["mathematics", "science", "no-std"]
+include = [
+    "/Cargo.toml",
+    "/LICENSE",
+    "/README.md",
+    "/build.rs",
+    "/docs/**/*.md",
+    "/examples/**/*.rs",
+    "/src/**/*.rs",
+    "/src/**/*.md",
+]
 
 [features]
 default = ["std"]

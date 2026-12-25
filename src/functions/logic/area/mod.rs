@@ -4,7 +4,7 @@
 //! Each kernel file has its proof beside it in a `.md` file of the same name.
 
 use super::{
-    Arcsine, Arctangent, Bearing, Binary, Dekker, Kernel, Logarithm, Multiplier, NATURAL_LOGARITHM,
+    Arcsine, Arctangent, Bearing, Binary, Kernel, Logarithm, Multiplier, NATURAL_LOGARITHM,
     Reduction, Root, Scaled, Tables,
 };
 

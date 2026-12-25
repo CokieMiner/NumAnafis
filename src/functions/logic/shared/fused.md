@@ -9,12 +9,18 @@
 value rounded once to nearest, ties to even: the error is at most 0.5 ULP, with
 the special values of IEEE 754-2019 §5.4.1 (fusedMultiplyAdd).
 
-With `std` and a compile-time fused instruction, `f32::mul_add` and
-`f64::mul_add` emit that instruction directly; for binary64 with `std` on x86,
-`f64::mul_add` also lowers to the fused instruction inside FMA-enabled
-dispatchers and calls the platform `fma` elsewhere. For binary32 without a
-compile-time fused instruction (including x86 builds with `std` and without
-`+fma`) and for both formats without `std`, the portable kernels below run.
+With `std` and a compile-time fused instruction (`+fma` on x86/x86-64,
+`AArch64`, RISC-V `+f`/`+d`, LoongArch `+f`/`+d`, ARM `+vfp4` (`+fp64` for
+binary64), PowerPC64, and s390x hard-float), `f32::mul_add` and `f64::mul_add`
+emit that instruction directly; non-test `no_std` builds on the same targets
+emit the same scalar instruction via `core::arch`. On x86/x86-64 builds with
+`std` and without compile-time `+fma`, `Fused::mul_add` checks
+`is_x86_feature_detected!("fma")` and calls either a single
+`#[target_feature(enable = "fma")]` leaf (`mul_add_fma` / `mul_add_fma_f32`) or
+the portable Boldo–Melquiond kernel below, never calling the platform `fma`;
+`Fma` inside `#[target_feature(enable = "fma")]` dispatchers emits `f64::mul_add`
+directly. Every other build (including `no_std` unit tests) runs the portable
+kernels, with binary32 evaluating the odd-rounded binary64 sum inline.
 
 Notation: $u = 2^{-p}$; $\operatorname{RN_p}$ rounds to nearest even in
 precision $p$; $\operatorname{RO_p}$ rounds to odd: an exactly

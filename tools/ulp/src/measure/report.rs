@@ -81,7 +81,9 @@ impl Summary {
             && self.gated_nans + self.unresolved_overflows == self.components
         {
             holds = false;
-            println!("  all components were gate-rejected or unresolved overflows (nothing checked)");
+            println!(
+                "  all components were gate-rejected or unresolved overflows (nothing checked)"
+            );
         }
         if self.regional_components != 0 {
             println!(

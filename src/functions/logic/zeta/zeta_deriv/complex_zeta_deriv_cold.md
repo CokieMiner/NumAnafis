@@ -6,7 +6,7 @@ $\zeta^{(n)}(x + iy)$ ($y > 0$, $1 \le n \le 2^{63} - 1$).
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ComplexZetaDeriv::complete` | finite $x$, $y > 0$, $1 \le n \le 2^{63} - 1$ | $\le 0.5 + 2^{-2}\text{ ULP} + 2^{-3}\text{ ULP}(M)$ on supported domain; `(NaN, NaN)` outside |
+| `CompleteComplexZetaDeriv` | finite $x$, $y > 0$, $1 \le n \le 2^{63} - 1$ | $\le 0.5 + 2^{-2}\text{ ULP} + 2^{-3}\text{ ULP}(M)$ on supported domain; `(NaN, NaN)` outside |
 | `ComplexZetaDeriv::pole_term_wide` | $dx = x - 1$ double word, $y \ge 0$, $1 \le n \le 600$ | $(-1)^{n}\cdot\text{scale}/(z - 1)^{n + 1}$ in `[Wide; 2]` without intermediate overflow/underflow |
 | `ComplexZetaDeriv::unit_phase_wide` | $2 \le k \le 4 \cdot 10^{6}$, $y = y_{h} + y_{l} \ge 0$ | $e^{-iy\ln k}$ within $2^{-88}$ ($y < 2^{16}$) or $2^{-100}$ ($y \ge 2^{16}$) |
 | `ComplexZetaDeriv::complex_ln_dw_wide` | nonzero double-word $u = u_{x} + iu_{y}$ | $(\ln\vert u\vert, \arg u)$ within $2^{-95}$ (norm) and $2^{-100}$ (argument, via one Newton rotation on `Bearing::extended`) |
@@ -15,12 +15,12 @@ $\zeta^{(n)}(x + iy)$ ($y > 0$, $1 \le n \le 2^{63} - 1$).
 
 ## Domain partition of `complete`
 
-Let $r = |z - 1|$ and $E_{n} = 23.5 + 0.7n$. `ComplexZetaDeriv::complete`
+Let $r = |z - 1|$ and $E_{n} = 23.5 + 0.7n$. `CompleteComplexZetaDeriv`
 dispatches in order:
 
 ### Pole-only disk ($n \ge 20$, $r \le R_{\text{pole}}(n)$)
 
-`pole_only_cold` evaluates $(-1)^{n}n!/(z - 1)^{n + 1}$ via `pole_term_wide`
+`PoleOnlyCold` evaluates $(-1)^{n}n!/(z - 1)^{n + 1}$ via `pole_term_wide`
 for $n \le 600$ (binade-scaled by $s = \operatorname{exponent}(\max(|x - 1|, y))$
 to avoid intermediate overflow/underflow).
 
@@ -29,7 +29,7 @@ For $n > 600$, the magnitude exceeds $2^{2135}$ (`zeta_deriv.py`,
 of $(z - 1)^{\pm(n + 1)}$ using exact 32-bit split $n + 1 = n_{h} + n_{l}$.
 A zero component, a near-quarter saturated minor component ($\pm 2^{2048}$
 beside a rescaled minor with exponent $\ge 2047$), or any component more than
-`pole_gap(n)` bits ($\min(50, \max(8, 90 - \lfloor\log_{2} n\rfloor))$) below
+the gap $\min(50, \max(8, 90 - \lfloor\log_{2} n\rfloor))$ bits below
 the dominant norm returns `NaN`; others return $\pm\infty$.
 
 ### `Wide` Stieltjes disk ($r \le 2$, $1 \le n \le 26$)
@@ -43,7 +43,7 @@ total (`complex_zeta_deriv.md`).
 
 ### High-$n$ peak regimes ($x > 1$, $n \ge 50000$)
 
-`positive_peak_complex` reuses `ZetaDeriv::peak_exponent_dw` (212-bit
+`PositivePeakComplex` reuses `ZetaDeriv::peak_exponent_dw` (212-bit
 four-word logs for $k \in \lbrace 13, \dots, 18 \rbrace$, `zeta_deriv.py`)
 and pairs each magnitude with its phase in `Wide` before rounding either
 component. It uses $k = 15$ alone for $n \ge 500000$ and six terms for
@@ -106,12 +106,12 @@ $$
   $+10^{-4}$ padding on $|l_{1}|$ and $\psi(w)$ (absorbing the $< 10^{-6}$
   digamma tail at $u \ge 16$, certified in `complex_zeta_deriv.py`, and
   $y \le 2^{-45}$) plus $1$ bit of evaluation slack. The guard accepts only
-  when both leading values from `ZetaDeriv::neg_cold` are non-NaN and the
+  when both leading values from `NegCold` are non-NaN and the
   certified remainder lies $\ge 70$ bits below the target scale ($M_{0}$ when
   both are finite, $2^{1024}$ when both overflow, or the finite component when
   only one overflows).
 - **Far negative ($x \le -512$):** Both `re0` and `im0` from
-  `ZetaDeriv::neg_cold` overflow when non-NaN (`zeta_deriv_neg_cold.md`), with
+  `NegCold` overflow when non-NaN (`zeta_deriv_neg_cold.md`), with
   $|\zeta^{(n)}(x)| \ge 2^{-24}G(x)|l_{1}|^{n}$ and
   $|y\zeta^{(n + 1)}(x)| \ge 2^{-24}y G(x)|l_{1}|^{n + 1}$ from the $j = 1$
   running-envelope lower bound $n!\thinspace 2^{\text{shift}\cdot n}G_{n} \ge |l_{1}|^{n}$.
@@ -128,14 +128,14 @@ Otherwise `complete` falls through to the stages below.
 
 - **Unsupported high-$|y|$ strip ($y > 2^{28}$, $x > -E_{n}$):** Returns `(NaN, NaN)`.
 - **High-$|y|$ critical strip ($256 < y \le 2^{28}$, $-13 < x < 14$):**
-  Delegates to `ComplexZetaDeriv::rs_eval` (`complex_zeta_deriv_rs.md`).
+  Delegates to `RsEval` (`complex_zeta_deriv_rs.md`).
 - **Direct RHP/strip EM jet ($x \ge -0.5$, $0 < y \le 256$, $1 \le n \le 35$):**
-  Delegates to `ComplexZetaDeriv::rhp_jet` (`complex_zeta_deriv_jet.md`).
+  Delegates to `RhpJet` (`complex_zeta_deriv_jet.md`).
 - **Left half-plane merged jet ($x \le -E_{n}$, or $x < -0.5$ and $y \le 256$):**
-  Delegates to `ComplexZetaDeriv::lhp_jet` (`complex_zeta_deriv_jet.md`),
+  Delegates to `LhpJet` (`complex_zeta_deriv_jet.md`),
   returning `(NaN, NaN)` on failure when $x \le -270$ or $y > 2^{28}$.
 - **Critical strip and transition ($-270 < x < E_{n}$, $y \le 2^{28}$):**
-  Delegates to `ComplexZetaDeriv::cauchy` (`complex_zeta_deriv_cauchy.md`).
+  Delegates to `CauchyCold` (`complex_zeta_deriv_cauchy.md`).
 
 ## Positive-tail component overflow
 
@@ -229,5 +229,5 @@ for odd $w$) yields $(\cos(\pi t), \sin(\pi t))$ to $< 2^{-104}$ error.
 - `complex_ln_dw_wide` rescales $(u_{x}, u_{y})$ by $2^{-s}$
   ($s = \operatorname{exponent}(\max(|u_{x}|, |u_{y}|))$) so
   $1 \le |2^{-s}u|^{2} < 8$, evaluates $\frac{1}{2}\ln|2^{-s}u|^{2} + s\ln 2$
-  via `ZetaDeriv::ln_dw_pair`, and evaluates $\arg u$ via `Bearing::extended`
+  via `ComplexZetaCold::ln_dw`, and evaluates $\arg u$ via `Bearing::extended`
   plus the first-order correction $(s_{x}s_{y,\text{lo}} - s_{y}s_{x,\text{lo}})/|s|^{2}$.

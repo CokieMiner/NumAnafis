@@ -163,8 +163,9 @@ $|x - y| \le \eta S$ for the exact component $y$, and the rounding lemma of
 the subnormal grid) with $uS < \operatorname{ulp}(S)$ gives
 $0.5$ ULP $+ 1.5\eta/u$ ULP(S) $\le 0.5$ ULP $+ 2^{-6.33}$ ULP(S).
 
-**Cold path.** Every other finite operand off the real axis takes the same
-formula with `Dekker` in `Wide` double words $(h + l)2^{e}$ (`scaled.md`):
+**Cold path.** Every other finite operand off the real axis dispatches via
+`CompleteComplexSinc` (`Fma` or `Dekker`, bounded by `Dekker`) and takes the
+same formula in `Wide` double words $(h + l)2^{e}$ (`wide.md`):
 two products, a sum, the norm, and a quotient add at most $40u^2$ of $S$ per
 component, and each component rounds once through `Scaled` (subnormal
 results and overflow included). The factors are those of

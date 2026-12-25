@@ -165,12 +165,27 @@ fn complex_gamma_and_log_variants_keep_exact_and_float_components_distinct() {
     .signum();
     assert_eq!(exact_sign.re, Real::from_int(0));
     assert_eq!(exact_sign.im, Real::from_int(-1));
+    let exact_rat_sign = Complex {
+        re: Real::from_rational(
+            crate::RationalType::from_parts(1, 3).expect("nonzero denominator"),
+        ),
+        im: Real::zero(),
+    }
+    .signum();
+    assert_eq!(exact_rat_sign.re, Real::one());
+    assert_eq!(exact_rat_sign.im, Real::zero());
+    assert!(exact_rat_sign.re.is_exact() && exact_rat_sign.im.is_exact());
     let float_sign = Complex {
         re: Real::from_float(0.0),
         im: Real::from_float(-7.0),
     }
     .signum();
     assert!(float_sign.re.is_float() && float_sign.im.is_float());
+
+    // Float operand with integer degree 0 stays in the float tier for hermite.
+    let float_h0 = n(2.0).hermite(&n(0));
+    assert_eq!(float_h0, n(1.0));
+    assert!(float_h0.is_float());
 }
 
 #[test]
@@ -268,7 +283,7 @@ fn exact_powers_project_to_floats_when_capacity_is_exceeded() {
     assert_eq!(r(2, 3).pow(&n(-3)), r(27, 8));
     assert!(r(1, 3).pow(&n(50)).is_float());
     assert!(
-        Real::from_rational(crate::RationalType::from_parts(1, 3))
+        Real::from_rational(crate::RationalType::from_parts(1, 3).expect("nonzero denominator"))
             .pow(&Real::from_int(50))
             .is_float()
     );
@@ -342,7 +357,10 @@ fn component_step_selection_and_remainder_methods_cover_all_scalar_types() {
         (Numeric::im(&z), ComplexType::new(-4.0, 0.0)),
         (Numeric::conj(&z), ComplexType::new(3.0, 4.0)),
         (
-            Numeric::modulo(&ComplexType::new(-7.0_f64, 0.0), &ComplexType::new(3.0, 0.0)),
+            Numeric::modulo(
+                &ComplexType::new(-7.0_f64, 0.0),
+                &ComplexType::new(3.0, 0.0),
+            ),
             ComplexType::new(2.0, 0.0),
         ),
         (
@@ -398,7 +416,7 @@ fn component_step_selection_and_remainder_methods_cover_all_scalar_types() {
     }
     assert_eq!(
         Real::from_int(0).heaviside(),
-        Real::from_rational(crate::RationalType::new(1, 2))
+        Real::from_rational(crate::RationalType::new(1, 2).expect("nonzero denominator"))
     );
 }
 
@@ -493,14 +511,14 @@ fn rational_pole_neighbours_mixed_sqrt_and_tiny_modulo_keep_accuracy() {
     assert_eq!(got_sqrt.im.to_f64().to_bits(), expected_sqrt.im.to_bits());
 
     // Rational neighbours of ±1 keep their exact distance to the singularity/branch.
-    let near_below = Real::from_rational(crate::RationalType::from_parts(
-        (1_i64 << 62) - 1,
-        1_u64 << 62,
-    ));
-    let near_above = Real::from_rational(crate::RationalType::from_parts(
-        (1_i64 << 62) + 1,
-        1_u64 << 62,
-    ));
+    let near_below = Real::from_rational(
+        crate::RationalType::from_parts((1_i64 << 62) - 1, 1_u64 << 62)
+            .expect("nonzero denominator"),
+    );
+    let near_above = Real::from_rational(
+        crate::RationalType::from_parts((1_i64 << 62) + 1, 1_u64 << 62)
+            .expect("nonzero denominator"),
+    );
     let expected_atanh = 0.5 * Numeric::ln(&f64::from_bits(0x43e0_0000_0000_0000));
     let expected_root = Numeric::sqrt(&f64::from_bits(0x3c20_0000_0000_0000));
     assert!((near_below.atanh().to_f64() - expected_atanh).abs() < 1e-13);

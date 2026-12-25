@@ -2,31 +2,42 @@
 
 use crate::traits::Numeric;
 
-use super::{Complex, IntMath, IntType, Real, RealArithmetic};
+use super::{Complex, IntMath, IntType, Real, RealArithmetic, RealProjection};
 
 /// Exact complex arithmetic shared by the evaluator.
 pub struct ComplexArithmetic;
 
 impl ComplexArithmetic {
     /// Evaluates a complex product plus an addend without cloning scalar storage.
-    /// Each component retains exact arithmetic or uses two nested native FMAs.
-    /// Rational capacity failure selects the native component from its original operands.
+    /// When any factor component or both addend components are floats, both
+    /// outputs are approximate and delegate to the proved native `Complex<f64>`
+    /// kernel; otherwise each component retains exact arithmetic (falling back
+    /// to nested native FMAs on rational capacity loss or a single float addend).
     #[inline]
     pub fn mul_add_parts(
         value: (&Real, &Real),
         multiplier: (&Real, &Real),
         addend: (&Real, &Real),
     ) -> Complex {
-        if let (
-            (Real::Float(a), Real::Float(b)),
-            (Real::Float(c), Real::Float(d)),
-            (Real::Float(e), Real::Float(f)),
-        ) = (value, multiplier, addend)
+        if value.0.is_float()
+            || value.1.is_float()
+            || multiplier.0.is_float()
+            || multiplier.1.is_float()
+            || (addend.0.is_float() && addend.1.is_float())
         {
             let result = Numeric::mul_add(
-                &Complex { re: *a, im: *b },
-                &Complex { re: *c, im: *d },
-                &Complex { re: *e, im: *f },
+                &Complex {
+                    re: value.0.float_value(),
+                    im: value.1.float_value(),
+                },
+                &Complex {
+                    re: multiplier.0.float_value(),
+                    im: multiplier.1.float_value(),
+                },
+                &Complex {
+                    re: addend.0.float_value(),
+                    im: addend.1.float_value(),
+                },
             );
             return Complex {
                 re: Real::from_float(result.re),

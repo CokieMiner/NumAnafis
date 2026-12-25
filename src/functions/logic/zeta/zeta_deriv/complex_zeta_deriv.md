@@ -62,7 +62,7 @@ $$
 
 When $|w|^{2} \ge 2^{-38}$ and $|w|^{-(n + 1)} \le 2^{769}$ (the guard
 `0x7000_0000_0000_0000`), `stieltjes_fast` evaluates $w^{-(n + 1)}$ by
-double-word binary exponentiation (`dw_cpow`) and multiplies by
+double-word binary exponentiation (`M::double_complex_power`) and multiplies by
 `ZETA_DERIV_FACTORIALS[n]`.
 
 - For $27 \le n \le 35$, `zeta_deriv.py` certifies
@@ -86,7 +86,7 @@ $$
 $$
 
 with $K = 4$ for $x \ge 52 + n$, $K = 8$ for $x \ge 34 + 0.7n$, and $K = 16$
-otherwise. Each term uses double-word `ZETA_DERIV_LOGS[k]`, `dw_pow`,
+otherwise. Each term uses double-word `ZETA_DERIV_LOGS[k]`, `M::double_power`,
 `Power::reduce_sum`, and `Angle::radians` with linear low-word shift
 ($|y\ln k| < 180$, so phase accuracy exceeds $64$ bits).
 

@@ -31,10 +31,10 @@ exports the public types through explicit reexports.
 
 ## Arithmetic and capacity
 
-- Integer addition, subtraction, and multiplication wrap. Exact division and rational results outside native capacity fall back to the float operation on the projected operands, so operators and evaluator methods do not panic.
+- Integer addition, subtraction, and multiplication wrap. Exact division and rational results outside native capacity fall back to the float operation on the projected operands, so operators and evaluator methods do not panic. Complex `*`, `/`, and `mul_add` delegate float-component cases to the proved native scaled Annex G kernels.
 - `checked_*` methods return `None` instead of wrapping or projecting.
 - Integer and rational projections to `f64` (`to_f64`) and `f32` (`to_f32`) each round once to nearest, ties to even.
-- The validating constructors `RationalType::new` and `RationalType::from_parts` panic for a zero denominator, and `new` also for a reduced value outside native capacity. `r` returns NaN and a float instead.
+- `RationalType::new` and `RationalType::from_parts` return `None` for a zero denominator, and `new` also for a reduced value outside native capacity; `r` returns NaN and a float instead. No public API panics.
 
 ## Evaluator dispatch and parameters
 
@@ -45,7 +45,7 @@ exports the public types through explicit reexports.
 - Discrete parameters: Derivative orders and Lambert branches use `round(Re(argument))` (nearest integer with halfway ties away from zero, fitting `i64`), ignoring `Im(argument)` and keeping the receiver's domain.
 - Exact discrete rounding: Rational rounding compares remainders with `ceil(denom / 2)` without float projection; saturated float conversions are rejected.
 - Continuous parameters: Beta, power, logarithm, Bessel, Hermite, and Legendre parameters retain continuous real and complex values.
-- Exact cells: Integer powers that fit, perfect roots and norms, integer exponentials of 2 and 10, integer logarithms of exact powers, factorials through 20!, the rational values of `sin_pi` and `cos_pi` (Niven), and the values at 0 or 1 of the elementary functions preserve exact tiers; other values project to binary64.
+- Exact cells: Integer powers that fit, perfect roots and norms, integer exponentials of 2 and 10, integer logarithms of exact powers, factorials through 20!, the rational values of `sin_pi` and `cos_pi` (Niven), exact `zeta` cells (0, pole 1, negative even integers, small negative odd Bernoulli rationals), `bessel_j`/`bessel_i` at exact zero, exact integer-degree `hermite` (up to degree 32) and `assoc_legendre` (`m > n`, `m = 0` up to degree 24, `x = ±1`) cells, and the values at 0 or 1 of the elementary functions preserve exact tiers; other values project to binary64.
 
 ## Testing
 

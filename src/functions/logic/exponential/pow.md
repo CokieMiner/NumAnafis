@@ -32,7 +32,7 @@ the result is 1: $|y\ln x| < 2^{-65} \cdot 745.2 < 2^{-55.4}$, less than half
 an ulp below 1. For $|y| \ge 2^{63}$, $|\ln x| \ge 2^{-53}$ gives
 $|y\ln x| \ge 2^{10}$, so the result is $+\infty$ for $x > 1$ with $y > 0$ and
 for $x < 1$ with $y < 0$, and $+0$ otherwise. Every other pair takes the kernel
-below, with `Dekker` when $x$ is subnormal.
+below (via `ExtremePow`, `Fma` or `Dekker`, when $x$ is subnormal).
 
 ## Binary64 logarithm as a double word
 
@@ -149,9 +149,9 @@ $0.5 + 0.025214 < 0.5 + 2^{-5}$ ULP.
 
 **Range.** The fast path takes $|E| < 700$, where $|m| \le 1010$: the scale
 and the result are normal, and a subnormal `Dekker` product is within the
-term counted in `exp.md`. For $700 \le |E| < 746$ the cold path runs the same
-evaluation with `Dekker` and the two-factor scale of `exp.md` (limits of the
-format): a normal result keeps the bound. A subnormal result has
+term counted in `exp.md`. For $700 \le |E| < 746$ the cold path (`ExtremeSum`,
+`Fma` or `Dekker`) runs the same evaluation and the two-factor scale of `exp.md`
+(limits of the format): a normal result keeps the bound. A subnormal result has
 $|y\ln x| \le 1075\ln 2$, a relative error $\delta' \le 0.0261u$ before
 scaling, and one more rounding:
 $0.5 + \tfrac12(0.5 + 0.0261) < 0.75 + 2^{-6}$ subnormal ulps (`pow.py`).

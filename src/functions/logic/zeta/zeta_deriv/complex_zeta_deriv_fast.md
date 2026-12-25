@@ -7,8 +7,8 @@ Saddle-Radius Cauchy (`cauchy_fast`) for both multipliers (`Fma` and `Dekker`).
 
 | Helper | Hypotheses | Guarantee |
 |---|---|---|
-| `ComplexZetaDeriv::rhp_fast` | $-1/2 \le x < 23.5 + 0.7n$, $0 < y < 64$, $1 \le n \le 35$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$, or `None` when augmented envelope exceeds $2^{26}$ times the result |
-| `ComplexZetaDeriv::cauchy_fast` | $\vert x \vert < 64$, $0 < y < 64$, $1 \le n \le 35$, $y + R \le 96$, $1 - x + R \le 114$ | `Some` within $0.5 + 2^{-2}\text{ ULP} + 2^{-3}\text{ ULP}(M)$, or `None` when any Cauchy gate fails |
+| `RhpFast` | $-1/2 \le x < 23.5 + 0.7n$, $0 < y < 64$, $1 \le n \le 35$ | `Some` within $0.5 + 2^{-3}\text{ ULP} + 2^{-4}\text{ ULP}(M)$, or `None` when augmented envelope exceeds $2^{26}$ times the result |
+| `CauchyFast` | $\vert x \vert < 64$, $0 < y < 64$, $1 \le n \le 35$, $y + R \le 96$, $1 - x + R \le 114$ | `Some` within $0.5 + 2^{-2}\text{ ULP} + 2^{-3}\text{ ULP}(M)$, or `None` when any Cauchy gate fails |
 
 ## Direct single-order RHP Euler–Maclaurin (`rhp_fast`)
 
@@ -52,7 +52,7 @@ $1 - x + R \le 114$, every circle node stays in normal binary64 range
 aliasing node count, and all four acceptance gates of
 `complex_zeta_deriv_cauchy.md` (`cauchy_gates_pass` with
 $\delta_{\text{node}} = 2^{-84}C_{\max} + (H_{\max} + 3)(U_{\max}2^{-95} + 2^{-89})$
-and $U_{\max} = d_{1} + R + 24$), delegating to `ComplexZetaDeriv::cauchy` on
+and $U_{\max} = d_{1} + R + 24$), delegating to `CauchyCold` on
 any gate failure.
 
 Roots of unity are refreshed every $16$ steps, and $\zeta(w) - 1$ is evaluated

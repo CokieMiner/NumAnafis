@@ -120,6 +120,13 @@ impl Mul for &Complex {
 
     #[inline]
     fn mul(self, rhs: Self) -> Complex {
+        if self.re.is_float() || self.im.is_float() || rhs.re.is_float() || rhs.im.is_float() {
+            let product = self.float_components() * rhs.float_components();
+            return Complex {
+                re: Real::from_float(product.re),
+                im: Real::from_float(product.im),
+            };
+        }
         Complex {
             re: &self.re * &rhs.re - &self.im * &rhs.im,
             im: &self.re * &rhs.im + &self.im * &rhs.re,

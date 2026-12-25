@@ -91,8 +91,8 @@ at least $2^{-618}$.
 
 ## Other operands
 
-The real axis and nonfinite components follow the special values above, with
-`Dekker`. Otherwise `Accumulator` (`accumulator.md`) holds $X$ and $Y$
+The real axis and nonfinite components follow the special values above.
+Otherwise `Accumulator` (`accumulator.md`) holds $X$ and $Y$
 exactly. If both vanish the result is the branch point value.
 
 Otherwise let $e$ be the larger of their exponents and $h = \lfloor e/2 \rfloor$:
@@ -103,8 +103,9 @@ $2^{-901}$ at most, and $|X| + |Q|$ by $2^{-449}$. $Y$ always enters the
 division as a numerator, scaled to $[1, 2)$ by its own exponent when it is
 left out of the norm, and its exact sign orients the result.
 
-`SquareRoot::parts` with `Dekker` then gives each part within
-$87u^2 + 2^{-119}$, relative, and the parts are scaled by $2^{h}$ (the small
+`SquareRoot::parts` in `CompleteComplexHypot` (`Fma` or `Dekker`, bounded by
+`Dekker`) then gives each part within $87u^2 + 2^{-119}$, relative, and the
+parts are scaled by $2^{h}$ (the small
 part by its own exponent), one rounding each (`binary.md`). That is exact for
 normal results, gives $+\infty$ on overflow, and for a subnormal result adds
 half a subnormal ulp to at most $(0.5 + 2^{-46})$ ulp of the exact scaled

@@ -42,12 +42,6 @@ const ZERO_EDGE32: f64 = 1.0 / 128.0;
 const MAGIC_26: f64 = f64::from_bits(0x4338_0000_0000_001a);
 const MAGIC_13: f64 = f64::from_bits(0x4338_0000_0000_000d);
 
-/// Binade-index bit masks and midpoint bits for 8 and 16 rows per binade.
-const MASK_8: u64 = !((1_u64 << 49) - 1);
-const HALF_8: u64 = 1_u64 << 48;
-const MASK_16: u64 = !((1_u64 << 48) - 1);
-const HALF_16: u64 = 1_u64 << 47;
-
 /// Base shifted-exponent offsets for binade tables (`bits >> 49` for 8/binade,
 /// `bits >> 48` for 16/binade).
 const BASE_NEG64: u64 = 0x3f60; // 1/512, 16/binade
@@ -117,6 +111,11 @@ impl LambertFunction for f32 {
         }
     }
 
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "Single IEEE-754 rounding of the binary64 approximation to binary32"
+    )]
     #[inline]
     fn lambert_w_branch(self, branch: i64) -> Self {
         let x = f64::from(self);
@@ -127,7 +126,7 @@ impl LambertFunction for f32 {
             if self.is_infinite() {
                 return Self::INFINITY;
             }
-            return narrow(W0Kernel32::evaluate(x, (), ()));
+            return W0Kernel32::evaluate(x, (), ()) as Self;
         }
         if branch == -1 {
             if x <= MIN_BELOW || self > 0.0 || x.is_nan() {
@@ -136,21 +135,10 @@ impl LambertFunction for f32 {
             if self == 0.0 {
                 return Self::NEG_INFINITY;
             }
-            return narrow(Wm1Kernel32::evaluate(x, (), ()));
+            return Wm1Kernel32::evaluate(x, (), ()) as Self;
         }
         Self::NAN
     }
-}
-
-/// Narrowing cast for binary32 results computed in binary64.
-#[expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    reason = "Single IEEE-754 rounding of the binary64 approximation to binary32"
-)]
-#[inline]
-const fn narrow(value: f64) -> f32 {
-    value as f32
 }
 
 /// Finite in-domain binary64 kernel for $W_{0}(x)$, $x \in (-1/e, \infty)$.
@@ -170,15 +158,40 @@ impl Kernel for W0Kernel64 {
     fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
         if x > ZERO_EDGE64 {
             if x < 4.0 {
-                return eval_w0_pos64::<M>(x);
+                let (index, center) = binade::<49>(x, BASE_POS64);
+                let row = Tables::LAMBERT_W0_POS
+                    .get(index)
+                    .copied()
+                    .unwrap_or([0.0; 14]);
+                return eval_dw_row11::<M, false>(&row, x - center, 0.0);
             }
-            return eval_w0_log64::<M>(x);
+            let (ell_h, ell_l) =
+                Reduction::new::<M, NATURAL_LOGARITHM>(x.to_bits()).extended::<M>(-0.0);
+            let (index, center) = binade::<49>(ell_h, BASE_LOG);
+            let row = Tables::LAMBERT_W0_LOG
+                .get(index)
+                .copied()
+                .unwrap_or([0.0; 14]);
+            return eval_dw_row11::<M, true>(&row, ell_h - center, ell_l);
         }
         if x >= -ZERO_EDGE64 {
-            return eval_w0_zero64::<M>(x);
+            if x == 0.0 {
+                return x;
+            }
+            let (sq_h, sq_l) = M::two_product(x, x);
+            let r = eval_sw_deg5::<M>(x, &Tables::LAMBERT_W0_ZERO);
+            let low_term = M::mul_add(sq_h * x, r, -sq_l);
+            let (head, tail) = x.fast_two_sum(-sq_h);
+            return head + (tail + low_term);
         }
         if x > -0.25 {
-            return eval_w0_neg64::<M>(-x);
+            let u = -x;
+            let (index, center) = binade::<48>(u, BASE_NEG64);
+            let row = Tables::LAMBERT_W0_NEG
+                .get(index)
+                .copied()
+                .unwrap_or([0.0; 14]);
+            return eval_dw_row11::<M, false>(&row, u - center, 0.0);
         }
         eval_branch64::<M>(x, false)
     }
@@ -202,7 +215,24 @@ impl Kernel for Wm1Kernel64 {
         if x <= -0.25 {
             return eval_branch64::<M>(x, true);
         }
-        eval_wm1_log64::<M>(-x)
+        let (ln_h, ln_l) =
+            Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(-x)).extended::<M>(-0.0);
+        let (ell_h, ell_l) = (-ln_h, -ln_l);
+        if ell_h < 8.0 {
+            let (index, center) = binade::<48>(ell_h, BASE_WM1_LOW);
+            let row = Tables::LAMBERT_WM1_LOW
+                .get(index)
+                .copied()
+                .unwrap_or([0.0; 14]);
+            eval_dw_row11::<M, true>(&row, ell_h - center, ell_l)
+        } else {
+            let (index, center) = binade::<49>(ell_h, BASE_WM1_HIGH);
+            let row = Tables::LAMBERT_WM1_HIGH
+                .get(index)
+                .copied()
+                .unwrap_or([0.0; 14]);
+            eval_dw_row11::<M, true>(&row, ell_h - center, ell_l)
+        }
     }
 }
 
@@ -224,15 +254,34 @@ impl Kernel for W0Kernel32 {
     fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
         if x > ZERO_EDGE32 {
             if x < 4.0 {
-                return eval_w0_pos32::<M>(x);
+                let (index, center) = binade::<49>(x, BASE_POS32);
+                let row = Tables::LAMBERT_W0_POS32
+                    .get(index)
+                    .copied()
+                    .unwrap_or([0.0; 8]);
+                return eval_sw_deg7::<M>(x - center, &row);
             }
-            return eval_w0_log32::<M>(x);
+            let ell = Reduction::new32::<M, NATURAL_LOGARITHM>(x.to_bits())
+                .evaluate32::<M, NATURAL_LOGARITHM>();
+            let (index, center) = binade::<49>(ell, BASE_LOG);
+            let row = Tables::LAMBERT_W0_LOG32
+                .get(index)
+                .copied()
+                .unwrap_or([0.0; 8]);
+            return eval_sw_deg7::<M>(ell - center, &row);
         }
         if x >= -ZERO_EDGE32 {
-            return eval_w0_zero32::<M>(x);
+            let q = eval_sw_deg5::<M>(x, &Tables::LAMBERT_W0_ZERO32);
+            return M::mul_add(x * x, q, x);
         }
         if x > -0.25 {
-            return eval_w0_neg32::<M>(-x);
+            let u = -x;
+            let (index, center) = binade::<49>(u, BASE_NEG32);
+            let row = Tables::LAMBERT_W0_NEG32
+                .get(index)
+                .copied()
+                .unwrap_or([0.0; 9]);
+            return eval_sw_deg8::<M>(u - center, &row);
         }
         eval_branch32::<M>(x, false)
     }
@@ -257,45 +306,31 @@ impl Kernel for Wm1Kernel32 {
         if x <= -0.25 {
             return eval_branch32::<M>(x, true);
         }
-        eval_wm1_log32::<M>(-x)
+        let ell = -Reduction::new32::<M, NATURAL_LOGARITHM>((-x).to_bits())
+            .evaluate32::<M, NATURAL_LOGARITHM>();
+        if ell < 8.0 {
+            let (index, center) = binade::<48>(ell, BASE_WM1_LOW);
+            let row = Tables::LAMBERT_WM1_LOW32
+                .get(index)
+                .copied()
+                .unwrap_or([0.0; 8]);
+            eval_sw_deg7::<M>(ell - center, &row)
+        } else {
+            let (index, center) = binade::<49>(ell, BASE_WM1_HIGH);
+            let row = Tables::LAMBERT_WM1_HIGH32
+                .get(index)
+                .copied()
+                .unwrap_or([0.0; 8]);
+            eval_sw_deg7::<M>(ell - center, &row)
+        }
     }
-}
-
-/// Near-zero $W_{0}(x) = x - x^{2} + x^{3}r(x)$ on $|x| \le 2^{-9}$,
-/// preserving $\pm 0$ and subnormals without branches.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_w0_zero64<M: Multiplier>(x: f64) -> f64 {
-    if x == 0.0 {
-        return x;
-    }
-    let (sq_h, sq_l) = M::two_product(x, x);
-    let r = eval_sw_deg5::<M>(x, &Tables::LAMBERT_W0_ZERO);
-    let cube = sq_h * x;
-    let low_term = M::mul_add(cube, r, -sq_l);
-    let (head, tail) = x.fast_two_sum(-sq_h);
-    head + (tail + low_term)
-}
-
-/// Near-zero binary32 $W_{0}(x) = x + x^{2}q(x)$ on $|x| \le 2^{-7}$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_w0_zero32<M: Multiplier>(x: f64) -> f64 {
-    let q = eval_sw_deg5::<M>(x, &Tables::LAMBERT_W0_ZERO32);
-    M::mul_add(x * x, q, x)
 }
 
 /// Branch-point evaluation on $-1/e < x \le -1/4$ for $W_{0}$ (`neg_p = false`)
 /// and $W_{-1}$ (`neg_p = true`) in binary64.
 #[expect(
     clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    reason = "Hot path stays inside the FMA-enabled dispatcher"
 )]
 #[inline(always)]
 fn eval_branch64<M: Multiplier>(x: f64, neg_p: bool) -> f64 {
@@ -316,7 +351,10 @@ fn eval_branch64<M: Multiplier>(x: f64, neg_p: bool) -> f64 {
     let shifted = M::mul_add(p_h, 32.0, MAGIC_26);
     let index = usize::try_from(shifted.to_bits() & 0x3f).unwrap_or(0);
     let center = (shifted - MAGIC_26) * (1.0 / 32.0);
-    let row = Tables::LAMBERT_BRANCH.get(index).copied().unwrap_or([0.0; 12]);
+    let row = Tables::LAMBERT_BRANCH
+        .get(index)
+        .copied()
+        .unwrap_or([0.0; 12]);
     eval_dw_row9::<M>(&row, p_h - center, p_l)
 }
 
@@ -324,7 +362,7 @@ fn eval_branch64<M: Multiplier>(x: f64, neg_p: bool) -> f64 {
 /// binary64).
 #[expect(
     clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    reason = "Hot path stays inside the FMA-enabled dispatcher"
 )]
 #[inline(always)]
 fn eval_branch32<M: Multiplier>(x: f64, neg_p: bool) -> f64 {
@@ -335,154 +373,28 @@ fn eval_branch32<M: Multiplier>(x: f64, neg_p: bool) -> f64 {
     let shifted = M::mul_add(p, 16.0, MAGIC_13);
     let index = usize::try_from(shifted.to_bits() & 0x1f).unwrap_or(0);
     let center = (shifted - MAGIC_13) * (1.0 / 16.0);
-    let row = Tables::LAMBERT_BRANCH32.get(index).copied().unwrap_or([0.0; 9]);
+    let row = Tables::LAMBERT_BRANCH32
+        .get(index)
+        .copied()
+        .unwrap_or([0.0; 9]);
     eval_sw_deg8::<M>(p - center, &row)
 }
 
-/// Binade row index and exact subinterval midpoint for 8 rows per binade.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn binade8(t: f64, base: u64) -> (usize, f64) {
+/// Binade row index and exact subinterval midpoint for 8 (`SHIFT = 49`) or
+/// 16 (`SHIFT = 48`) rows per binade.
+#[inline]
+fn binade<const SHIFT: u32>(t: f64, base: u64) -> (usize, f64) {
     let bits = t.to_bits();
-    let index = usize::try_from((bits >> 49).wrapping_sub(base)).unwrap_or(0);
-    (index, f64::from_bits((bits & MASK_8) | HALF_8))
-}
-
-/// Binade row index and exact subinterval midpoint for 16 rows per binade.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn binade16(t: f64, base: u64) -> (usize, f64) {
-    let bits = t.to_bits();
-    let index = usize::try_from((bits >> 48).wrapping_sub(base)).unwrap_or(0);
-    (index, f64::from_bits((bits & MASK_16) | HALF_16))
-}
-
-/// Binary64 $W_{0}(-u)$ on $u \in (2^{-9}, 1/4)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_w0_neg64<M: Multiplier>(u: f64) -> f64 {
-    let (index, center) = binade16(u, BASE_NEG64);
-    let row = Tables::LAMBERT_W0_NEG.get(index).copied().unwrap_or([0.0; 14]);
-    eval_dw_row11::<M, false>(&row, u - center, 0.0)
-}
-
-/// Binary32 $W_{0}(-u)$ on $u \in (2^{-7}, 1/4)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_w0_neg32<M: Multiplier>(u: f64) -> f64 {
-    let (index, center) = binade8(u, BASE_NEG32);
-    let row = Tables::LAMBERT_W0_NEG32.get(index).copied().unwrap_or([0.0; 9]);
-    eval_sw_deg8::<M>(u - center, &row)
-}
-
-/// Binary64 $W_{0}(x)$ on $x \in (2^{-9}, 4)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_w0_pos64<M: Multiplier>(x: f64) -> f64 {
-    let (index, center) = binade8(x, BASE_POS64);
-    let row = Tables::LAMBERT_W0_POS.get(index).copied().unwrap_or([0.0; 14]);
-    eval_dw_row11::<M, false>(&row, x - center, 0.0)
-}
-
-/// Binary32 $W_{0}(x)$ on $x \in (2^{-7}, 4)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_w0_pos32<M: Multiplier>(x: f64) -> f64 {
-    let (index, center) = binade8(x, BASE_POS32);
-    let row = Tables::LAMBERT_W0_POS32.get(index).copied().unwrap_or([0.0; 8]);
-    eval_sw_deg7::<M>(x - center, &row)
-}
-
-/// Binary64 $W_{0}(x)$ on $x \ge 4$ via $\ell = \ln x \in [1, 768)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_w0_log64<M: Multiplier>(x: f64) -> f64 {
-    let (ell_h, ell_l) = Reduction::new::<M, NATURAL_LOGARITHM>(x.to_bits()).extended::<M>(-0.0);
-    let (index, center) = binade8(ell_h, BASE_LOG);
-    let row = Tables::LAMBERT_W0_LOG.get(index).copied().unwrap_or([0.0; 14]);
-    eval_dw_row11::<M, true>(&row, ell_h - center, ell_l)
-}
-
-/// Binary32 $W_{0}(x)$ on $x \ge 4$ via $\ell = \ln x \in [1, 128)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_w0_log32<M: Multiplier>(x: f64) -> f64 {
-    let ell = Reduction::new32::<M, NATURAL_LOGARITHM>(x.to_bits())
-        .evaluate32::<M, NATURAL_LOGARITHM>();
-    let (index, center) = binade8(ell, BASE_LOG);
-    let row = Tables::LAMBERT_W0_LOG32.get(index).copied().unwrap_or([0.0; 8]);
-    eval_sw_deg7::<M>(ell - center, &row)
-}
-
-/// Binary64 $W_{-1}(-u)$ on $u \in (0, 1/4)$ via $\ell = -\ln u \in [1.375, 768)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_wm1_log64<M: Multiplier>(u: f64) -> f64 {
-    let (ln_h, ln_l) =
-        Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(u)).extended::<M>(-0.0);
-    let (ell_h, ell_l) = (-ln_h, -ln_l);
-    if ell_h < 8.0 {
-        let (index, center) = binade16(ell_h, BASE_WM1_LOW);
-        let row = Tables::LAMBERT_WM1_LOW.get(index).copied().unwrap_or([0.0; 14]);
-        eval_dw_row11::<M, true>(&row, ell_h - center, ell_l)
-    } else {
-        let (index, center) = binade8(ell_h, BASE_WM1_HIGH);
-        let row = Tables::LAMBERT_WM1_HIGH.get(index).copied().unwrap_or([0.0; 14]);
-        eval_dw_row11::<M, true>(&row, ell_h - center, ell_l)
-    }
-}
-
-/// Binary32 $W_{-1}(-u)$ on $u \in (0, 1/4)$ via $\ell = -\ln u \in [1.375, 128)$.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn eval_wm1_log32<M: Multiplier>(u: f64) -> f64 {
-    let ell = -Reduction::new32::<M, NATURAL_LOGARITHM>(u.to_bits())
-        .evaluate32::<M, NATURAL_LOGARITHM>();
-    if ell < 8.0 {
-        let (index, center) = binade16(ell, BASE_WM1_LOW);
-        let row = Tables::LAMBERT_WM1_LOW32.get(index).copied().unwrap_or([0.0; 8]);
-        eval_sw_deg7::<M>(ell - center, &row)
-    } else {
-        let (index, center) = binade8(ell, BASE_WM1_HIGH);
-        let row = Tables::LAMBERT_WM1_HIGH32.get(index).copied().unwrap_or([0.0; 8]);
-        eval_sw_deg7::<M>(ell - center, &row)
-    }
+    let mask = !((1_u64 << SHIFT) - 1);
+    let half = 1_u64 << (SHIFT - 1);
+    let index = usize::try_from((bits >> SHIFT).wrapping_sub(base)).unwrap_or(0);
+    (index, f64::from_bits((bits & mask) | half))
 }
 
 /// Degree-9 double-word row evaluation with linear low-word propagation.
 #[expect(
     clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    reason = "Hot polynomial evaluator stays inside the FMA-enabled dispatcher"
 )]
 #[inline(always)]
 fn eval_dw_row9<M: Multiplier>(row: &[f64; 12], v_h: f64, v_l: f64) -> f64 {
@@ -511,7 +423,7 @@ fn eval_dw_row9<M: Multiplier>(row: &[f64; 12], v_h: f64, v_l: f64) -> f64 {
 /// propagation selected at compile time by `HAS_LOW`.
 #[expect(
     clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    reason = "Hot polynomial evaluator stays inside the FMA-enabled dispatcher"
 )]
 #[inline(always)]
 fn eval_dw_row11<M: Multiplier, const HAS_LOW: bool>(row: &[f64; 14], v_h: f64, v_l: f64) -> f64 {
@@ -544,7 +456,7 @@ fn eval_dw_row11<M: Multiplier, const HAS_LOW: bool>(row: &[f64; 14], v_h: f64, 
 /// Single-word degree-5 Estrin polynomial evaluation.
 #[expect(
     clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    reason = "Hot polynomial evaluator stays inside the FMA-enabled dispatcher"
 )]
 #[inline(always)]
 fn eval_sw_deg5<M: Multiplier>(t: f64, c: &[f64; 6]) -> f64 {
@@ -560,7 +472,7 @@ fn eval_sw_deg5<M: Multiplier>(t: f64, c: &[f64; 6]) -> f64 {
 /// Single-word degree-7 Estrin polynomial evaluation.
 #[expect(
     clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    reason = "Hot polynomial evaluator stays inside the FMA-enabled dispatcher"
 )]
 #[inline(always)]
 fn eval_sw_deg7<M: Multiplier>(t: f64, c: &[f64; 8]) -> f64 {
@@ -579,7 +491,7 @@ fn eval_sw_deg7<M: Multiplier>(t: f64, c: &[f64; 8]) -> f64 {
 /// Single-word degree-8 Estrin polynomial evaluation.
 #[expect(
     clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+    reason = "Hot polynomial evaluator stays inside the FMA-enabled dispatcher"
 )]
 #[inline(always)]
 fn eval_sw_deg8<M: Multiplier>(t: f64, c: &[f64; 9]) -> f64 {

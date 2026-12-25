@@ -51,24 +51,6 @@ impl Real {
             Self::Float(value) => value.to_bits().hash(state),
         }
     }
-
-    /// Representation tier: integer, rational, or float.
-    const fn tier(value: &Self) -> u8 {
-        match value {
-            Self::Int(_) => 0,
-            Self::Rational(_) => 1,
-            Self::Float(_) => 2,
-        }
-    }
-
-    /// Orders negative infinity, finite values, and positive infinity as 0, 1, 2.
-    const fn infinity_class(value: &Self) -> u8 {
-        if value.is_infinite() {
-            if value.is_negative() { 0 } else { 2 }
-        } else {
-            1
-        }
-    }
 }
 
 impl PartialEq for Real {
@@ -121,6 +103,26 @@ impl Hash for Real {
         } else {
             1_u8.hash(state);
             FiniteKey::new(self).hash(state);
+        }
+    }
+}
+
+impl Real {
+    /// Representation tier: integer, rational, or float.
+    const fn tier(value: &Self) -> u8 {
+        match value {
+            Self::Int(_) => 0,
+            Self::Rational(_) => 1,
+            Self::Float(_) => 2,
+        }
+    }
+
+    /// Orders negative infinity, finite values, and positive infinity as 0, 1, 2.
+    const fn infinity_class(value: &Self) -> u8 {
+        if value.is_infinite() {
+            if value.is_negative() { 0 } else { 2 }
+        } else {
+            1
         }
     }
 }

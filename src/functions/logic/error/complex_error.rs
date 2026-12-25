@@ -11,13 +11,17 @@
 //!   on the near-imaginary strip and $1 - e^{-z^2}\overline{w(b + ia)}$ elsewhere.
 //!
 //! Fast paths cover $[2^{-900}, 2^{20})$ with $|y^2 - x^2| < 700$ plus direct
-//! saturation from $|y^2 - x^2| \ge 750$; `extreme` handles axes, nonfinites,
-//! and `Wide` evaluations (`faddeeva_wide.rs`). Binary32 runs the single-word
-//! binary64 path (`faddeeva_narrow.rs`) and narrows once. Proofs: `complex_error.md`.
+//! saturation from $|y^2 - x^2| \ge 750$; `ExtremeComplexError` handles axes,
+//! nonfinites, and `Wide` evaluations (`faddeeva_wide.rs`). Binary32 runs the
+//! single-word binary64 path (`faddeeva_narrow.rs`) and narrows once. Proofs:
+//! `complex_error.md`.
 
 use crate::types::Complex;
 
-use super::{Binary, DawsonIntegral, ErrorFunction, Faddeeva, Kernel, Multiplier, Tables, Wide};
+use super::{
+    Binary, DawsonIntegral, ErrorFunction, Faddeeva, Kernel, Multiplier, Tables, Wide, WideDawson,
+    WideExponential, WideFaddeeva,
+};
 
 /// The function a kernel evaluates.
 const FADDEEVA: u8 = 0;
@@ -241,7 +245,7 @@ fn faddeeva<M: Multiplier, const NARROW: bool>(x: f64, y: f64) -> Complex<f64> {
                 };
             }
         }
-        return extreme::<FADDEEVA>(x, y);
+        return ExtremeComplexError::evaluate_cold(x, y, FADDEEVA);
     }
     let ([(real, real_low), (imaginary, imaginary_low)], done) =
         Faddeeva::quadrant_band::<M, NARROW>(a, b, !upper);
@@ -302,7 +306,7 @@ fn dawson<M: Multiplier, const NARROW: bool>(x: f64, y: f64) -> Complex<f64> {
                 };
             }
         }
-        extreme::<DAWSON>(x, y)
+        ExtremeComplexError::evaluate_cold(x, y, DAWSON)
     }
 }
 
@@ -330,11 +334,11 @@ fn error_or_complement<M: Multiplier, const COMPLEMENT_FN: bool, const NARROW: b
         {
             return saturated;
         }
-        return if COMPLEMENT_FN {
-            extreme::<COMPLEMENT>(x, y)
-        } else {
-            extreme::<ERROR>(x, y)
-        };
+        return ExtremeComplexError::evaluate_cold(
+            x,
+            y,
+            if COMPLEMENT_FN { COMPLEMENT } else { ERROR },
+        );
     }
     #[expect(
         clippy::needless_bitwise_bool,
@@ -470,78 +474,104 @@ fn scale_subnormal(pair: (f64, f64), exponent: i64) -> f64 {
 /// The operands outside the fast paths of $w$, $D$, $\operatorname{erf}$,
 /// and $\operatorname{erfc}$: NaN, axes, infinities, and remaining finite
 /// operands in `Wide`.
-#[cold]
-#[inline(never)]
-fn extreme<const FUNCTION: u8>(x: f64, y: f64) -> Complex<f64> {
-    let axis = match FUNCTION {
-        _ if x.is_nan() || y.is_nan() => Some((f64::NAN, f64::NAN)),
-        FADDEEVA if x == 0.0 => Some((ErrorFunction::erfcx(y), x)),
-        DAWSON if y == 0.0 => Some((DawsonIntegral::dawson(x), y)),
-        DAWSON if x == 0.0 && y.is_infinite() => Some((x, y)),
-        ERROR if y == 0.0 => Some((ErrorFunction::erf(x), y)),
-        ERROR if x == 0.0 => Some((x, DawsonIntegral::erfi(y))),
-        COMPLEMENT if y == 0.0 => Some((ErrorFunction::erfc(x), -y)),
-        COMPLEMENT if x == 0.0 => Some((1.0, -DawsonIntegral::erfi(y))),
-        _ if x.is_infinite() || y.is_infinite() => Some(infinite::<FUNCTION>(x, y)),
-        _ => None,
-    };
-    if let Some((re, im)) = axis {
-        return Complex { re, im };
-    }
-    let lift = |component: f64, other: f64| {
-        if component < Faddeeva::TINY && other < Faddeeva::HUGE {
-            (component * Faddeeva::LIFT, Faddeeva::LIFT_EXPONENT)
-        } else {
-            (component, 0)
-        }
-    };
-    let (a, a_lift) = lift(x.abs(), y.abs());
-    let (b, b_lift) = if FUNCTION == FADDEEVA {
-        (y.abs(), 0)
-    } else {
-        lift(y.abs(), x.abs())
-    };
-    let flip =
-        |value: f64, source: f64| f64::from_bits(value.to_bits() ^ (source.to_bits() & SIGN));
-    match FUNCTION {
-        FADDEEVA => {
-            let [real, imaginary] = if y >= 0.0 {
-                Faddeeva::wide(a, b)
-            } else {
-                let [g_re, g_im] = Faddeeva::exponential(a, b);
-                let [w_re, w_im] = Faddeeva::wide(a, b);
-                [
-                    g_re.plus(g_re).plus(w_re.negated()),
-                    w_im.plus(g_im.plus(g_im).negated()),
-                ]
-            };
-            let im = flip(imaginary.scale(-a_lift).round(), x);
-            Complex {
-                re: real.round(),
-                im,
+#[derive(Clone, Copy, Debug)]
+struct ExtremeComplexError;
+
+impl Kernel for ExtremeComplexError {
+    type First = f64;
+    type Second = f64;
+    type Third = u8;
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, y: f64, function: u8) -> Complex<f64> {
+        let zero = |sign: f64| 0.0_f64.copysign(sign);
+        let special = match function {
+            _ if x.is_nan() || y.is_nan() => Some((f64::NAN, f64::NAN)),
+            FADDEEVA if x == 0.0 => Some((ErrorFunction::erfcx(y), x)),
+            DAWSON if y == 0.0 => Some((DawsonIntegral::dawson(x), y)),
+            DAWSON if x == 0.0 && y.is_infinite() => Some((x, y)),
+            ERROR if y == 0.0 => Some((ErrorFunction::erf(x), y)),
+            ERROR if x == 0.0 => Some((x, DawsonIntegral::erfi(y))),
+            COMPLEMENT if y == 0.0 => Some((ErrorFunction::erfc(x), -y)),
+            COMPLEMENT if x == 0.0 => Some((1.0, -DawsonIntegral::erfi(y))),
+            FADDEEVA if (x.is_infinite() || y.is_infinite()) && y >= 0.0 => Some((0.0, zero(x))),
+            FADDEEVA if x.is_infinite() && y.is_finite() => Some((-0.0, zero(x))),
+            DAWSON if x.is_infinite() && y.is_finite() => Some((zero(x), zero(-y))),
+            ERROR if x.is_infinite() && y.is_finite() => Some((1.0_f64.copysign(x), zero(y))),
+            COMPLEMENT if x.is_infinite() && y.is_finite() => {
+                Some((if x > 0.0 { 0.0 } else { 2.0 }, zero(-y)))
             }
+            _ if x.is_infinite() || y.is_infinite() => Some((f64::NAN, f64::NAN)),
+            _ => None,
+        };
+        if let Some((re, im)) = special {
+            return Complex { re, im };
         }
-        DAWSON => {
-            let [real, imaginary] = Faddeeva::wide_dawson(a, b);
-            let re = if x == 0.0 {
-                x
+        let lift = |component: f64, other: f64| {
+            if component < Faddeeva::TINY && other < Faddeeva::HUGE {
+                (component * Faddeeva::LIFT, Faddeeva::LIFT_EXPONENT)
             } else {
-                flip(real.scale(-a_lift).round(), x)
-            };
-            let im = flip(imaginary.scale(-b_lift).round(), y);
-            Complex { re, im }
+                (component, 0)
+            }
+        };
+        let (a, a_lift) = lift(x.abs(), y.abs());
+        let (b, b_lift) = if function == FADDEEVA {
+            (y.abs(), 0)
+        } else {
+            lift(y.abs(), x.abs())
+        };
+        let flip =
+            |value: f64, source: f64| f64::from_bits(value.to_bits() ^ (source.to_bits() & SIGN));
+        match function {
+            FADDEEVA => {
+                let [w_re, w_im] = WideFaddeeva::evaluate_cold(a, b, ());
+                let [real, imaginary] = if y >= 0.0 {
+                    [w_re, w_im]
+                } else {
+                    let [g_re, g_im] = WideExponential::evaluate_cold(a, b, ());
+                    [
+                        g_re.plus(g_re).plus(w_re.negated()),
+                        w_im.plus(g_im.plus(g_im).negated()),
+                    ]
+                };
+                Complex {
+                    re: real.round(),
+                    im: flip(imaginary.scale(-a_lift).round(), x),
+                }
+            }
+            DAWSON => {
+                let [real, imaginary] = WideDawson::evaluate_cold(a, b, ());
+                let re = if x == 0.0 {
+                    x
+                } else {
+                    flip(real.scale(-a_lift).round(), x)
+                };
+                Complex {
+                    re,
+                    im: flip(imaginary.scale(-b_lift).round(), y),
+                }
+            }
+            _ => wide_error::<M>(x, y, function, (a, a_lift), (b, b_lift)),
         }
-        _ => wide_error::<FUNCTION>(x, y, (a, a_lift), (b, b_lift)),
     }
 }
 
 /// $\operatorname{erf}$ and $\operatorname{erfc}$ in `Wide` at the lifted
 /// components $(a, k_{a})$ and $(b, k_{b})$ of $x + iy$.
-#[cold]
-#[inline(never)]
-fn wide_error<const FUNCTION: u8>(
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn wide_error<M: Multiplier>(
     x: f64,
     y: f64,
+    function: u8,
     (a, a_lift): (f64, i64),
     (b, b_lift): (f64, i64),
 ) -> Complex<f64> {
@@ -550,12 +580,12 @@ fn wide_error<const FUNCTION: u8>(
     let flip =
         |value: f64, source: f64| f64::from_bits(value.to_bits() ^ (source.to_bits() & SIGN));
     let shifted = |value: Wide, shift: i64| value.scale(-shift).round();
-    let [g_re, g_im] = Faddeeva::exponential(a, b);
-    if a < 0.5 && (FUNCTION == ERROR || a_lift != 0) {
-        let [alpha, beta] = Faddeeva::wide_dawson(b, a);
-        let [prod_re, prod_im] = Wide::complex_product([beta, alpha], [g_re, g_im]);
-        let (real, imaginary) = (kappa.times(prod_re), kappa.times(prod_im));
-        if FUNCTION == ERROR {
+    let [g_re, g_im] = WideExponential::evaluate_cold(a, b, ());
+    if a < 0.5 && (function == ERROR || a_lift != 0) {
+        let [alpha, beta] = WideDawson::evaluate_cold(b, a, ());
+        let [prod_re, prod_im] = Wide::complex_product::<M>([beta, alpha], [g_re, g_im]);
+        let (real, imaginary) = (kappa.times::<M>(prod_re), kappa.times::<M>(prod_im));
+        if function == ERROR {
             return Complex {
                 re: flip(shifted(real, a_lift), x),
                 im: flip(shifted(imaginary, b_lift), y),
@@ -568,21 +598,21 @@ fn wide_error<const FUNCTION: u8>(
             im: flip(-shifted(imaginary, b_lift), y),
         };
     }
-    let [part, part_im] = Faddeeva::wide(b, a);
-    let [product, other] = Wide::complex_product([part, part_im.negated()], [g_re, g_im]);
-    let real = if FUNCTION == ERROR {
+    let [part, part_im] = WideFaddeeva::evaluate_cold(b, a, ());
+    let [product, other] = Wide::complex_product::<M>([part, part_im.negated()], [g_re, g_im]);
+    let real = if function == ERROR {
         one.plus(product.negated())
     } else if x < 0.0 {
         one.plus(one).plus(product.negated())
     } else {
         product
     };
-    let imaginary = if FUNCTION == ERROR {
+    let imaginary = if function == ERROR {
         other.negated()
     } else {
         other
     };
-    let re = if FUNCTION == ERROR {
+    let re = if function == ERROR {
         flip(real.round(), x)
     } else {
         real.round()
@@ -590,20 +620,5 @@ fn wide_error<const FUNCTION: u8>(
     Complex {
         re,
         im: flip(shifted(imaginary, b_lift), y),
-    }
-}
-
-/// The values at an infinite component off the axes (no NaN).
-#[cold]
-#[inline(never)]
-fn infinite<const FUNCTION: u8>(x: f64, y: f64) -> (f64, f64) {
-    let zero = |sign: f64| 0.0_f64.copysign(sign);
-    match FUNCTION {
-        FADDEEVA if y >= 0.0 => (0.0, zero(x)),
-        FADDEEVA if y.is_finite() => (-0.0, zero(x)),
-        DAWSON if y.is_finite() => (zero(x), zero(-y)),
-        ERROR if y.is_finite() => (1.0_f64.copysign(x), zero(y)),
-        COMPLEMENT if y.is_finite() => (if x > 0.0 { 0.0 } else { 2.0 }, zero(-y)),
-        _ => (f64::NAN, f64::NAN),
     }
 }

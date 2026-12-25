@@ -191,16 +191,17 @@ mod exact_path {
         reason = "the addend is the rounded textbook product, which the kernel must cancel"
     )]
     fn mul_add_cancelling(bencher: Bencher<'_, '_>) {
-        let inputs: Vec<_> = Complex::<f64>::triples(Domain::Moderate, Domain::Moderate, Domain::Moderate)
-            .into_iter()
-            .map(|(z, w, _)| {
-                let addend = Complex {
-                    re: -(z.re * w.re - z.im * w.im),
-                    im: -(z.re * w.im + z.im * w.re),
-                };
-                (z, w, addend)
-            })
-            .collect();
+        let inputs: Vec<_> =
+            Complex::<f64>::triples(Domain::Moderate, Domain::Moderate, Domain::Moderate)
+                .into_iter()
+                .map(|(z, w, _)| {
+                    let addend = Complex {
+                        re: -(z.re * w.re - z.im * w.im),
+                        im: -(z.re * w.im + z.im * w.re),
+                    };
+                    (z, w, addend)
+                })
+                .collect();
         Measure::ternary(bencher, &inputs, |z, w, v| Numeric::mul_add(&z, &w, &v));
     }
 
@@ -212,10 +213,11 @@ mod exact_path {
             re: value.re * factor,
             im: value.im * factor,
         };
-        let inputs: Vec<_> = Complex::<f64>::triples(Domain::Moderate, Domain::Moderate, Domain::Moderate)
-            .into_iter()
-            .map(|(z, w, v)| (scale(z, 2.0_f64.powi(450)), scale(w, 2.0_f64.powi(-450)), v))
-            .collect();
+        let inputs: Vec<_> =
+            Complex::<f64>::triples(Domain::Moderate, Domain::Moderate, Domain::Moderate)
+                .into_iter()
+                .map(|(z, w, v)| (scale(z, 2.0_f64.powi(450)), scale(w, 2.0_f64.powi(-450)), v))
+                .collect();
         Measure::ternary(bencher, &inputs, |z, w, v| Numeric::mul_add(&z, &w, &v));
     }
 }

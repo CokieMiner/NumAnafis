@@ -109,8 +109,9 @@ rounding, and both parts are normal.
 
 ## Other operands
 
-The cold path uses `Dekker`. Beyond the special values and the axes, with
-$w = z$ or $1/z$:
+The cold path dispatches via `Kernel::evaluate_cold` (`Fma` or `Dekker`,
+bounded by the `Dekker` worst case). Beyond the special values and the axes,
+with $w = z$ or $1/z$:
 
 ### Large $|w|$ ($|z| \ge 2^{240}$, or $|z| < 2^{-180}$ at $1/z$)
 

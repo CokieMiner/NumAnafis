@@ -82,6 +82,51 @@ impl AreaTangent for f64 {
     }
 }
 
+/// A binary64 inverse hyperbolic tangent function, instantiated per
+/// `Multiplier`.
+#[derive(Clone, Copy, Debug)]
+struct Binary64AreaTangent<const FUNCTION: u8>;
+
+impl<const FUNCTION: u8> Kernel for Binary64AreaTangent<FUNCTION> {
+    type First = f64;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "The fast path is compiled inside the FMA-enabled dispatcher"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
+        let magnitude = x.abs();
+        if FUNCTION == TANGENT {
+            if magnitude < UPPER_LIMIT {
+                let (high, low) = Tangent::of::<M, false, false>(magnitude, 0.0);
+                (high + low).copysign(x)
+            } else if magnitude < 1.0 {
+                // ln(2/m - 1)/2 with m = 1 - |x| exact (Sterbenz).
+                Tangent::logarithm::<M>(1.0 - magnitude, -1.0).copysign(x)
+            } else {
+                extreme::<FUNCTION>(x)
+            }
+        } else if magnitude > 1.0 && magnitude < HUGE {
+            if magnitude >= NEAR_LIMIT {
+                let inverse = 1.0 / magnitude;
+                // 1/|x| as a double word.
+                let inverse_low = M::exact_mul_add(-inverse, magnitude, 1.0) * inverse;
+                let (high, low) = Tangent::of::<M, true, false>(inverse, inverse_low);
+                (high + low).copysign(x)
+            } else {
+                // ln(2/d + 1)/2 with d = |x| - 1 exact (Sterbenz).
+                Tangent::logarithm::<M>(magnitude - 1.0, 1.0).copysign(x)
+            }
+        } else {
+            extreme::<FUNCTION>(x)
+        }
+    }
+}
+
 /// A binary32 inverse hyperbolic tangent function: the binary64 kernel on the
 /// widened operand, rounded once to binary32.
 #[derive(Clone, Copy, Debug)]
@@ -131,48 +176,22 @@ impl<const FUNCTION: u8> Kernel for Binary32AreaTangent<FUNCTION> {
     }
 }
 
-/// A binary64 inverse hyperbolic tangent function, instantiated per
-/// `Multiplier`.
-#[derive(Clone, Copy, Debug)]
-struct Binary64AreaTangent<const FUNCTION: u8>;
-
-impl<const FUNCTION: u8> Kernel for Binary64AreaTangent<FUNCTION> {
-    type First = f64;
-    type Second = ();
-    type Third = ();
-    type Output = f64;
-
-    #[expect(
-        clippy::inline_always,
-        reason = "The fast path is compiled inside the FMA-enabled dispatcher"
-    )]
-    #[inline(always)]
-    fn run<M: Multiplier>(x: f64, (): (), (): ()) -> f64 {
-        let magnitude = x.abs();
-        if FUNCTION == TANGENT {
-            if magnitude < UPPER_LIMIT {
-                let (high, low) = Tangent::of::<M, false, false>(magnitude, 0.0);
-                (high + low).copysign(x)
-            } else if magnitude < 1.0 {
-                // ln(2/m - 1)/2 with m = 1 - |x| exact (Sterbenz).
-                Tangent::logarithm::<M>(1.0 - magnitude, -1.0).copysign(x)
-            } else {
-                extreme::<FUNCTION>(x)
-            }
-        } else if magnitude > 1.0 && magnitude < HUGE {
-            if magnitude >= NEAR_LIMIT {
-                let inverse = 1.0 / magnitude;
-                // 1/|x| as a double word.
-                let inverse_low = M::exact_mul_add(-inverse, magnitude, 1.0) * inverse;
-                let (high, low) = Tangent::of::<M, true, false>(inverse, inverse_low);
-                (high + low).copysign(x)
-            } else {
-                // ln(2/d + 1)/2 with d = |x| - 1 exact (Sterbenz).
-                Tangent::logarithm::<M>(magnitude - 1.0, 1.0).copysign(x)
-            }
-        } else {
-            extreme::<FUNCTION>(x)
-        }
+/// NaN, $|x| \ge 1$ for $\operatorname{atanh}$, and $|x| \le 1$ or
+/// $|x| \ge 2^{500}$ for $\operatorname{acoth}$.
+#[cold]
+#[inline(never)]
+fn extreme<const FUNCTION: u8>(x: f64) -> f64 {
+    let magnitude = x.abs();
+    if x.is_nan() {
+        x + x
+    } else if magnitude.to_bits() == 0x3ff0_0000_0000_0000 {
+        f64::INFINITY.copysign(x)
+    } else if FUNCTION == COTANGENT && magnitude >= HUGE {
+        // 1/x is a zero for an infinity, and within a relative 2^-1000 of
+        // atanh(1/x) from 2^500 on.
+        1.0 / x
+    } else {
+        f64::NAN
     }
 }
 
@@ -300,24 +319,5 @@ impl Tangent {
             .evaluate_sum::<M, NATURAL_LOGARITHM>(low);
         let value = high + tail;
         0.5 * value
-    }
-}
-
-/// NaN, $|x| \ge 1$ for $\operatorname{atanh}$, and $|x| \le 1$ or
-/// $|x| \ge 2^{500}$ for $\operatorname{acoth}$.
-#[cold]
-#[inline(never)]
-fn extreme<const FUNCTION: u8>(x: f64) -> f64 {
-    let magnitude = x.abs();
-    if x.is_nan() {
-        x + x
-    } else if magnitude.to_bits() == 0x3ff0_0000_0000_0000 {
-        f64::INFINITY.copysign(x)
-    } else if FUNCTION == COTANGENT && magnitude >= HUGE {
-        // 1/x is a zero for an infinity, and within a relative 2^-1000 of
-        // atanh(1/x) from 2^500 on.
-        1.0 / x
-    } else {
-        f64::NAN
     }
 }

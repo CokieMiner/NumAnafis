@@ -7,9 +7,45 @@
 use proptest::prelude::*;
 
 use super::{
-    Dekker, Fused, Multiplier, Quad, Root, Rounding,
+    Fused, Kernel, Multiplier, Quad, Root, Rounding, Wide,
     support::{CASES, any32, any64, binade64, positive64, same32, same64},
 };
+
+struct DoubleSqrtKernel;
+impl Kernel for DoubleSqrtKernel {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = (f64, f64);
+
+    fn run<M: Multiplier>(high: f64, low: f64, (): ()) -> (f64, f64) {
+        M::double_sqrt((high, low))
+    }
+}
+
+struct TwoProductKernel;
+impl Kernel for TwoProductKernel {
+    type First = f64;
+    type Second = f64;
+    type Third = ();
+    type Output = (f64, f64);
+
+    fn run<M: Multiplier>(a: f64, b: f64, (): ()) -> (f64, f64) {
+        M::two_product(a, b)
+    }
+}
+
+struct WideSquareKernel;
+impl Kernel for WideSquareKernel {
+    type First = Wide;
+    type Second = ();
+    type Third = ();
+    type Output = f64;
+
+    fn run<M: Multiplier>(value: Wide, (): (), (): ()) -> f64 {
+        value.times::<M>(value).round()
+    }
+}
 
 /// Values near the edges of each rounding branch, both signs.
 const EDGES64: [f64; 18] = [
@@ -225,7 +261,7 @@ fn double_sqrt_tracks_the_operand_sum() {
         (f64::from_bits(0x7e80_0000_0000_0000), 1.0e285),
         (f64::from_bits(0x0370_0000_0000_0000), 0.0), // 2^-968, near (R) edge
     ] {
-        let (root, root_low) = Dekker::double_sqrt((high, low));
+        let (root, root_low) = DoubleSqrtKernel::evaluate(high, low, ());
         assert!(
             root_low.abs() <= 1.52 * u * root,
             "low word out of bound: ({high:e}, {low:e}) -> ({root:e}, {root_low:e})"
@@ -238,7 +274,7 @@ fn double_sqrt_tracks_the_operand_sum() {
         } else {
             (high, low, root, root_low)
         };
-        let (sq, sq_err) = Dekker::two_product(sr, sr);
+        let (sq, sq_err) = TwoProductKernel::evaluate(sr, sr, ());
         let residual = ((sq - sh) + (sq_err - sl)) + (2.0 * sr).mul_add(srl, srl * srl);
         assert!(
             residual.abs() <= 12.0 * u * u * sh,
@@ -246,10 +282,10 @@ fn double_sqrt_tracks_the_operand_sum() {
             12.0 * u * u * sh
         );
     }
-    assert!(same64(Dekker::double_sqrt((0.0, 0.0)).0, 0.0));
-    assert!(same64(Dekker::double_sqrt((0.0, 4.0)).0, 2.0));
-    assert!(Dekker::double_sqrt((-1.0, 0.0)).0.is_nan());
-    assert!(Dekker::double_sqrt((0.0, -1.0)).0.is_nan());
+    assert!(same64(DoubleSqrtKernel::evaluate(0.0, 0.0, ()).0, 0.0));
+    assert!(same64(DoubleSqrtKernel::evaluate(0.0, 4.0, ()).0, 2.0));
+    assert!(DoubleSqrtKernel::evaluate(-1.0, 0.0, ()).0.is_nan());
+    assert!(DoubleSqrtKernel::evaluate(0.0, -1.0, ()).0.is_nan());
 }
 
 /// `Quad::sqrt` and `Quad::to_wide` agree with 256-bit squaring and double-word
@@ -268,7 +304,7 @@ fn quad_sqrt_and_to_wide_preserve_precision() {
             diff.exponent()
         );
         let wide = root.to_wide();
-        let back = wide.times(wide).round();
+        let back = WideSquareKernel::evaluate(wide, (), ());
         assert!(
             same64(back, value),
             "Quad::to_wide(sqrt({value:e}))^2 = {back:e}"
@@ -286,9 +322,9 @@ proptest! {
         // the double-word root of the exact sum is the more accurate value.
         prop_assume!(high >= f64::MIN_POSITIVE);
         let low = (f64::from_bits(0x3f00_0000_0000_0000 | (word >> 12)) - 0.5) * high * 2.0_f64.powi(-51);
-        let (root, root_low) = Dekker::double_sqrt((high, low));
+        let (root, root_low) = DoubleSqrtKernel::evaluate(high, low, ());
         let sum = high + low;
-        let (square, error) = Dekker::two_product(root, root);
+        let (square, error) = TwoProductKernel::evaluate(root, root, ());
         let back = root_low.mul_add(root_low, (2.0 * root).mul_add(root_low, square + error));
         prop_assert!((back - sum).abs() <= 64.0 * sum * f64::EPSILON);
         prop_assert!((root - sum.sqrt()).abs() <= 4.0 * sum.sqrt() * f64::EPSILON);

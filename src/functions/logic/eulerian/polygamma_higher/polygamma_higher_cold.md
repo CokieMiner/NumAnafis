@@ -13,7 +13,7 @@ truncation remainders, and error sums (`polygamma_higher.md`).
 | `factorial_exact` | $2 \le k \le 35$ | exact ($k! = F_{h} + F_{l}$) |
 | `positive_complete` | $x \ge 1/2$, $3 \le n \le 2^{63} - 1$ | $\le 0.5 + 2^{-5}$ ULP, including subnormals |
 | `scaled_positive_complete` | $322 \le n \le 2^{63}$, $x\ge1/2$, binary64 $y>0$ | $\le 0.5 + 2^{-5}$ ULP for finite results, including subnormals |
-| `reflection_complete` | $-2^{52} < x < -1/4$, $3 \le n \le 155$ | $\le 0.5 + 2^{-10}$ ULP (odd $n$), $\le 0.5 + 2^{-6}$ ULP (even $n \le 34$), $\le 0.5 + 2^{-8}$ ULP (even $n \ge 36$) |
+| `ReflectionCompleteHigher` | $-2^{52} < x < -1/4$, $3 \le n \le 155$ | $\le 0.5 + 2^{-10}$ ULP (odd $n$), $\le 0.5 + 2^{-6}$ ULP (even $n \le 34$), $\le 0.5 + 2^{-8}$ ULP (even $n \ge 36$) |
 
 Here $s = n + 1$ and $e_{z} = \lfloor\log_{2} z\rfloor$.
 
@@ -50,7 +50,7 @@ Here $s = n + 1$ and $e_{z} = \lfloor\log_{2} z\rfloor$.
 
 #### Below the Euler–Maclaurin cutoff ($x < \tfrac{11}{32}s + 9$, $n < 15000$)
 
-`positive_fixed` computes the positive unit factor $U = z^{s}\zeta(s, z) \in [1, 48)$
+`PositiveFixedHigher` computes the positive unit factor $U = z^{s}\zeta(s, z) \in [1, 48)$
 in `Wide` along one of two inlined branches. For $x \le 0.35s$ it sums the
 direct Hurwitz series (up to 47 terms including the leading one), stopping
 early once a term $a_{k_0} = (x/(x + k_{0}))^{s}$ falls below $2^{-70}$. Since
@@ -60,7 +60,7 @@ tail satisfies
 $\sum_{k \ge k_{0}} (x/(x + k))^{s} \le a_{k_0}(1 + (x + k_{0})/(s - 1)) < 1.65 \cdot 2^{-70} < 2^{-69.2}$.
 For $0.35s < x < \tfrac{11}{32}s + 9$ it shifts at most 9 times to
 $a \ge \tfrac{11}{32}s + 9$ and applies the 32-term Euler–Maclaurin
-`em32_pair`. `fixed_factorial_scale` then evaluates $\Gamma(s)z^{-s}U$ via
+`em32_pair`, then evaluates $\Gamma(s)z^{-s}U$ via
 `FixedPower::exponential_wide`.
 
 `scaled_positive_complete` reuses this sum for $s \le 32769$. The propagated
@@ -71,7 +71,7 @@ most twice that term; if all shifts are taken, the tail from $k = 47$ is
 below $2^{-130}$.
 
 Multiplying $U$ by $y$ in `Wide` folds its exponent into
-`fixed_factorial_scale` before rounding. For $s \ge 32770$ below the same
+`PositiveFixedHigher` before rounding. For $s \ge 32770$ below the same
 threshold, the lower bound $\Gamma(s)x^{-s} > 2^{3098}$ in
 `complex_polygamma_overflow.md` proves overflow even after multiplication by
 the least positive subnormal. In the Euler–Maclaurin region the same scaling
@@ -89,7 +89,7 @@ even with $E_{32} < 3$, the magnitude stays below $2^{-1085}$ and rounds to
 signed zero.
 
 Otherwise `em32_pair` computes $E_{32}(n, x + x_{l}) \in [1, 3)$ and
-`fixed_factorial_scale` evaluates $\Gamma(n)z^{-n}E_{32}$ via
+`PositiveFixedHigher` evaluates $\Gamma(n)z^{-n}E_{32}$ via
 `FixedPower::exponential_wide` (`complex_power_fixed.md`). Because all bases
 are positive and all exponents are real, the phase is zero and the real
 coordinate equals the magnitude. Saturation at log magnitudes outside

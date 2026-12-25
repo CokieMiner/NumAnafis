@@ -135,22 +135,49 @@ impl Root for f32 {
     )]
     #[inline]
     fn sqrt(self) -> Self {
-        cfg_select! {
-            feature = "std" => Self::sqrt(self),
-            all(not(test), target_feature = "sse2") => {
-                // SAFETY: the build enables SSE2, which implies the SSE these
-                // intrinsics require.
-                unsafe { _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(self))) }
-            }
-            all(not(test), target_arch = "aarch64", target_feature = "neon") => {
-                // SAFETY: the build enables NEON, the feature these intrinsics
-                // require.
-                unsafe { vget_lane_f32::<0>(vsqrt_f32(vdup_n_f32(self))) }
-            }
-            all(not(test), target_arch = "wasm32", target_feature = "simd128") => {
-                f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(self)))
-            }
-            _ => Root::sqrt(f64::from(self)) as Self,
+        #[cfg(feature = "std")]
+        {
+            Self::sqrt(self)
+        }
+        #[cfg(all(not(feature = "std"), not(test), target_feature = "sse2"))]
+        {
+            // SAFETY: the build enables SSE2, which implies the SSE these
+            // intrinsics require.
+            unsafe { _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(self))) }
+        }
+        #[cfg(all(
+            not(feature = "std"),
+            not(test),
+            target_arch = "aarch64",
+            target_feature = "neon"
+        ))]
+        {
+            // SAFETY: the build enables NEON, the feature these intrinsics
+            // require.
+            unsafe { vget_lane_f32::<0>(vsqrt_f32(vdup_n_f32(self))) }
+        }
+        #[cfg(all(
+            not(feature = "std"),
+            not(test),
+            target_arch = "wasm32",
+            target_feature = "simd128"
+        ))]
+        {
+            f32x4_extract_lane::<0>(f32x4_sqrt(f32x4_splat(self)))
+        }
+        #[cfg(not(any(
+            feature = "std",
+            all(
+                not(test),
+                any(
+                    target_feature = "sse2",
+                    all(target_arch = "aarch64", target_feature = "neon"),
+                    all(target_arch = "wasm32", target_feature = "simd128")
+                )
+            )
+        )))]
+        {
+            Root::sqrt(f64::from(self)) as Self
         }
     }
 
@@ -169,66 +196,97 @@ impl Root for f32 {
 impl Root for f64 {
     #[inline]
     fn sqrt(self) -> Self {
-        cfg_select! {
-            feature = "std" => Self::sqrt(self),
-            all(not(test), target_feature = "sse2") => {
-                // SAFETY: the build enables SSE2, the feature these intrinsics
-                // require.
-                unsafe { _mm_cvtsd_f64(_mm_sqrt_sd(_mm_set_sd(self), _mm_set_sd(self))) }
-            }
-            all(not(test), target_arch = "aarch64", target_feature = "neon") => {
-                // SAFETY: the build enables NEON, the feature these intrinsics
-                // require.
-                unsafe { vget_lane_f64::<0>(vsqrt_f64(vdup_n_f64(self))) }
-            }
-            all(not(test), target_arch = "wasm32", target_feature = "simd128") => {
-                f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(self)))
-            }
-            _ => {
-                let bits = self.to_bits();
-                // A subnormal input is lifted by 2^54; its root is lowered by 2^27.
-                let (word, lift) = if (bits >> 52).wrapping_sub(1) < 0x7fe {
-                    (bits, 0)
-                } else if bits.wrapping_sub(1) < 0x000f_ffff_ffff_ffff {
-                    (
-                        (self * Self::from_bits(0x4350_0000_0000_0000)).to_bits(),
-                        27,
-                    )
-                } else {
-                    return if self < 0.0 { Self::NAN } else { self };
-                };
-                let field = word >> 52;
-                // m in [1, 4) with 62 fraction bits; r = 1/sqrt(m) and s = sqrt(m)
-                // approximated by Goldschmidt's iteration on high products.
-                let m = ((word << 11) | 1 << 63) >> (field & 1);
-                let index = usize::try_from((word >> 46) & 127).unwrap_or(0);
-                let mut r = u64::from(
-                    Tables::ROOT_RECIPROCALS
-                        .get(index)
-                        .copied()
-                        .unwrap_or_default(),
-                ) << 48;
-                let r2 = u64::from(
-                    Tables::ROOT_RECIPROCAL_SQUARES
-                        .get(index)
-                        .copied()
-                        .unwrap_or_default(),
-                ) << 32;
-                let mut s = m.carrying_mul(r, 0).1;
-                let mut u = (3 << 62) - m.carrying_mul(r2, 0).1;
-                (r, s) = (r.carrying_mul(u, 0).1 << 1, s.carrying_mul(u, 0).1 << 1);
-                u = (3 << 62) - s.carrying_mul(r, 0).1;
-                (r, s) = (r.carrying_mul(u, 0).1, s.carrying_mul(u, 0).1);
-                u = (3 << 60) - s.carrying_mul(r, 0).1;
-                // The floor of sqrt(N), N = m 2^104, or one less; N - estimate^2
-                // is below 2^64, so its low word is exact.
-                let estimate = (s.carrying_mul(u, 0).1 - 1) >> 6;
-                let remainder = (m << 42).wrapping_sub(estimate.wrapping_mul(estimate));
-                let rounded = estimate + u64::from(remainder > estimate);
-                // The exponent field halves the unbiased exponent; the significand
-                // carries its leading one into it.
-                Self::from_bits(((u64::midpoint(field, 1023) - 1 - lift) << 52) + rounded)
-            }
+        #[cfg(feature = "std")]
+        {
+            Self::sqrt(self)
+        }
+        #[cfg(all(not(feature = "std"), not(test), target_feature = "sse2"))]
+        {
+            // SAFETY: the build enables SSE2, the feature these intrinsics
+            // require.
+            unsafe { _mm_cvtsd_f64(_mm_sqrt_sd(_mm_set_sd(self), _mm_set_sd(self))) }
+        }
+        #[cfg(all(
+            not(feature = "std"),
+            not(test),
+            target_arch = "aarch64",
+            target_feature = "neon"
+        ))]
+        {
+            // SAFETY: the build enables NEON, the feature these intrinsics
+            // require.
+            unsafe { vget_lane_f64::<0>(vsqrt_f64(vdup_n_f64(self))) }
+        }
+        #[cfg(all(
+            not(feature = "std"),
+            not(test),
+            target_arch = "wasm32",
+            target_feature = "simd128"
+        ))]
+        {
+            f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(self)))
+        }
+        #[cfg(not(any(
+            feature = "std",
+            all(
+                not(test),
+                any(
+                    target_feature = "sse2",
+                    all(target_arch = "aarch64", target_feature = "neon"),
+                    all(target_arch = "wasm32", target_feature = "simd128")
+                )
+            )
+        )))]
+        {
+            let bits = self.to_bits();
+            // A subnormal input is lifted by 2^54; its root is lowered by 2^27.
+            let (word, lift) = if (bits >> 52).wrapping_sub(1) < 0x7fe {
+                (bits, 0)
+            } else if bits.wrapping_sub(1) < 0x000f_ffff_ffff_ffff {
+                (
+                    (self * Self::from_bits(0x4350_0000_0000_0000)).to_bits(),
+                    27,
+                )
+            } else {
+                return if self < 0.0 { Self::NAN } else { self };
+            };
+            let field = word >> 52;
+            // m in [1, 4) with 62 fraction bits; r = 1/sqrt(m) and s = sqrt(m)
+            // approximated by Goldschmidt's iteration on high products.
+            let m = ((word << 11) | 1 << 63) >> (field & 1);
+            let index = usize::try_from((word >> 46) & 127).unwrap_or(0);
+            let mut r = u64::from(
+                Tables::ROOT_RECIPROCALS
+                    .get(index)
+                    .copied()
+                    .unwrap_or_default(),
+            ) << 48;
+            let r2 = u64::from(
+                Tables::ROOT_RECIPROCAL_SQUARES
+                    .get(index)
+                    .copied()
+                    .unwrap_or_default(),
+            ) << 32;
+            #[expect(
+                clippy::as_conversions,
+                clippy::cast_possible_truncation,
+                reason = "The upper 64 bits of a 64x64->128 product fit u64"
+            )]
+            let high_product = |a: u64, b: u64| ((u128::from(a) * u128::from(b)) >> 64) as u64;
+            let mut s = high_product(m, r);
+            let mut u = (3 << 62) - high_product(m, r2);
+            (r, s) = (high_product(r, u) << 1, high_product(s, u) << 1);
+            u = (3 << 62) - high_product(s, r);
+            (r, s) = (high_product(r, u), high_product(s, u));
+            u = (3 << 60) - high_product(s, r);
+            // The floor of sqrt(N), N = m 2^104, or one less; N - estimate^2
+            // is below 2^64, so its low word is exact.
+            let estimate = (high_product(s, u) - 1) >> 6;
+            let remainder = (m << 42).wrapping_sub(estimate.wrapping_mul(estimate));
+            let rounded = estimate + u64::from(remainder > estimate);
+            // The exponent field halves the unbiased exponent; the significand
+            // carries its leading one into it.
+            Self::from_bits(((u64::midpoint(field, 1023) - 1 - lift) << 52) + rounded)
         }
     }
 

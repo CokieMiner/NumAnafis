@@ -7,8 +7,8 @@ independent `i64` exponent, used on cold root-cancellation paths
 | Operation | Hypotheses | Guarantee |
 |---|---|---|
 | `from_u64`, `from_i64`, `from_f64`, `from_parts` | finite binary64, integer, or normalized words | exact |
-| `from_turn_row` | 20-word turn-table row | exact top 256 bits of $0.w_1w_2w_3w_4w_5$ |
-| `negated`, `scale`, `unit_fraction` | any `Quad` | exact |
+| `negated`, `abs`, `scale`, `unit_fraction` | any `Quad` | exact |
+| `bernoulli_over_fac` | index $1 \le j \le 25$ | 256-bit tangent-number table of $\vert B_{2j}\vert/(2j)!$ |
 | `add` | any two `Quad` values | error $< 2^{-319}\max(\vert a\vert, \vert b\vert) + 2^{-255}\vert a + b\vert$ |
 | `mul` | any two `Quad` values | relative error $< 2^{-255}$ |
 | `recip` | nonzero `Quad` | relative error $< 2^{-250}$ |
@@ -16,6 +16,8 @@ independent `i64` exponent, used on cold root-cancellation paths
 | `exp` | $\vert v\vert \le 10^{9}$ | relative error $< 2^{-250}$ |
 | `ln` | $v > 0$ | absolute error $< 2^{-250}$ |
 | `sin_cos_pi`, `sin_cos_rad` | $\vert v\vert < 2^{50}$ / $\vert v\vert < 2^{48}$ | component error $< 2^{-250}$ |
+| `lgamma_pos`, `digamma_pos` | $z > 0$ | relative error $< 2^{-244}$ |
+| `rgamma` | finite $z$ | relative error $< 2^{-240}$ |
 | `to_wide` | any `Quad` | relative error $< 2^{-105}$ |
 | `round` | any `Quad` | correctly rounded binary64 (ties to even), including subnormals |
 

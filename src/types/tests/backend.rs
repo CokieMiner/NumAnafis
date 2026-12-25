@@ -269,7 +269,10 @@ proptest! {
     fn rational_kernels_match_the_wide_reference(
         a in any::<i64>(), b in 1_u64..=u64::MAX, c in any::<i64>(), d in 1_u64..=u64::MAX,
     ) {
-        check_rational_kernels(&RationalType::from_parts(a, b), &RationalType::from_parts(c, d))?;
+        check_rational_kernels(
+            &RationalType::from_parts(a, b).expect("positive denominator"),
+            &RationalType::from_parts(c, d).expect("positive denominator"),
+        )?;
     }
 
     #[test]
@@ -277,7 +280,10 @@ proptest! {
         a in -(1_i64 << 32)..(1_i64 << 32), b in 1_u64..(1 << 32),
         c in -(1_i64 << 32)..(1_i64 << 32), d in 1_u64..(1 << 32),
     ) {
-        check_rational_kernels(&RationalType::from_parts(a, b), &RationalType::from_parts(c, d))?;
+        check_rational_kernels(
+            &RationalType::from_parts(a, b).expect("positive denominator"),
+            &RationalType::from_parts(c, d).expect("positive denominator"),
+        )?;
     }
 
     #[test]

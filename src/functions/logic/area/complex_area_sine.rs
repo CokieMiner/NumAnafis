@@ -27,7 +27,7 @@
 use crate::types::Complex;
 
 use super::{
-    Arcsine, AreaSine, Bearing, Binary, Dekker, Kernel, Logarithm, Multiplier, NATURAL_LOGARITHM,
+    Arcsine, AreaSine, Bearing, Binary, Kernel, Logarithm, Multiplier, NATURAL_LOGARITHM,
     Reduction, Root, Scaled, Tables, Window,
 };
 
@@ -208,7 +208,7 @@ impl<const FUNCTION: u8> Kernel for Binary64ComplexArcsine<FUNCTION> {
             };
             arrange::<FUNCTION>(z, angle, logarithm)
         } else {
-            extreme_complex::<FUNCTION>(z)
+            ExtremeComplexArcsine::<FUNCTION>::evaluate_cold(z, (), ())
         }
     }
 }
@@ -257,7 +257,7 @@ impl<const FUNCTION: u8> Kernel for Binary32ComplexArcsine<FUNCTION> {
             };
             arrange::<FUNCTION>(wide, angle, logarithm)
         } else {
-            extreme_complex::<FUNCTION>(wide)
+            ExtremeComplexArcsine::<FUNCTION>::evaluate_cold(wide, (), ())
         };
         Complex {
             re: value.re as f32,
@@ -266,152 +266,140 @@ impl<const FUNCTION: u8> Kernel for Binary32ComplexArcsine<FUNCTION> {
     }
 }
 
-/// The components from the angle and the logarithm, with the signs of the
-/// function.
-#[expect(
-    clippy::inline_always,
-    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
-)]
-#[inline(always)]
-fn arrange<const FUNCTION: u8>(z: Complex<f64>, angle: f64, logarithm: f64) -> Complex<f64> {
-    // The imaginary part has the sign of y, or of -y for acos, acsc, and asech.
-    let sign = if FUNCTION == COSINE || FUNCTION == COSECANT || FUNCTION == AREA_SECANT {
-        -z.im
-    } else {
-        z.im
-    };
-    match FUNCTION {
-        SINE | COSECANT => Complex {
-            re: angle.copysign(z.re),
-            im: logarithm.copysign(sign),
-        },
-        COSINE | SECANT => Complex {
-            re: angle,
-            im: logarithm.copysign(sign),
-        },
-        _ => Complex {
-            re: logarithm,
-            im: angle.copysign(sign),
-        },
-    }
-}
+/// The functions for every operand the fast path leaves: special values and
+/// the axes here, other operands in `off_axes`. The angle is the sine's in
+/// $[0, \pi/2]$ or the cosine's in $[0, \pi]$.
+#[derive(Clone, Copy, Debug)]
+struct ExtremeComplexArcsine<const FUNCTION: u8>;
 
-/// The functions for every operand the fast path leaves, with `Dekker`:
-/// special values and the axes here, other operands in `off_axes`. The angle
-/// is the sine's in $[0, \pi/2]$ or the cosine's in $[0, \pi]$.
-#[cold]
-#[inline(never)]
-fn extreme_complex<const FUNCTION: u8>(z: Complex<f64>) -> Complex<f64> {
-    let (x, along, across) = (z.re, z.re.abs(), z.im.abs());
-    let reciprocal = FUNCTION >= COSECANT;
-    let sine = FUNCTION == SINE || FUNCTION == COSECANT;
-    let negative = x.is_sign_negative();
-    let [half_pi, _] = Tables::HALF_PI;
-    let [pi, _] = Tables::PI;
-    let [three_quarters_pi, _] = Tables::THREE_QUARTERS_PI;
-    let quarter_pi = 0.5 * half_pi;
-    // The angles at the infinities: arcsin of a real infinity, an imaginary
-    // one, and a diagonal one, and arccos of the same.
-    let (real_limit, imaginary_limit, diagonal_limit) = if sine {
-        (half_pi, 0.0, quarter_pi)
-    } else if negative {
-        (pi, half_pi, three_quarters_pi)
-    } else {
-        (0.0, half_pi, quarter_pi)
-    };
-    let (angle, logarithm) = if along.is_infinite() || across.is_infinite() {
-        if reciprocal {
-            // 1/z = 0, also with a NaN.
-            (imaginary_limit, 0.0)
-        } else if along.is_nan() || across.is_nan() {
-            (f64::NAN, f64::INFINITY)
-        } else if along.is_infinite() && across.is_infinite() {
-            (diagonal_limit, f64::INFINITY)
-        } else if along.is_infinite() {
-            (real_limit, f64::INFINITY)
+impl<const FUNCTION: u8> Kernel for ExtremeComplexArcsine<FUNCTION> {
+    type First = Complex<f64>;
+    type Second = ();
+    type Third = ();
+    type Output = Complex<f64>;
+
+    #[expect(
+        clippy::inline_always,
+        reason = "Dispatched directly inside the FMA-enabled cold entry point"
+    )]
+    #[inline(always)]
+    fn run<M: Multiplier>(z: Complex<f64>, (): (), (): ()) -> Complex<f64> {
+        let (x, along, across) = (z.re, z.re.abs(), z.im.abs());
+        let reciprocal = FUNCTION >= COSECANT;
+        let sine = FUNCTION == SINE || FUNCTION == COSECANT;
+        let negative = x.is_sign_negative();
+        let [half_pi, _] = Tables::HALF_PI;
+        let [pi, _] = Tables::PI;
+        let [three_quarters_pi, _] = Tables::THREE_QUARTERS_PI;
+        let quarter_pi = 0.5 * half_pi;
+        // The angles at the infinities: arcsin of a real infinity, an imaginary
+        // one, and a diagonal one, and arccos of the same.
+        let (real_limit, imaginary_limit, diagonal_limit) = if sine {
+            (half_pi, 0.0, quarter_pi)
+        } else if negative {
+            (pi, half_pi, three_quarters_pi)
         } else {
-            (imaginary_limit, f64::INFINITY)
-        }
-    } else if along.is_nan() || across.is_nan() {
-        // arcsin(+-0 + iNaN) = +-0 + iNaN and arccos(+-0 + iNaN) = pi/2 + iNaN.
-        (
-            if along == 0.0 && (FUNCTION == SINE || FUNCTION == COSINE) {
-                imaginary_limit
+            (0.0, half_pi, quarter_pi)
+        };
+        let (angle, logarithm) = if along.is_infinite() || across.is_infinite() {
+            if reciprocal {
+                // 1/z = 0, also with a NaN.
+                (imaginary_limit, 0.0)
+            } else if along.is_nan() || across.is_nan() {
+                (f64::NAN, f64::INFINITY)
+            } else if along.is_infinite() && across.is_infinite() {
+                (diagonal_limit, f64::INFINITY)
+            } else if along.is_infinite() {
+                (real_limit, f64::INFINITY)
             } else {
-                f64::NAN
-            },
-            f64::NAN,
-        )
-    } else if across == 0.0 {
-        // On the real axis: the real functions, bit for bit.
-        if reciprocal && along == 0.0 {
-            // 1/z = +-inf -+ i inf.
-            (diagonal_limit, f64::INFINITY)
-        } else if (along <= 1.0) != reciprocal || along.to_bits() == ONE {
-            let angle = match FUNCTION {
-                SINE => Arcsine::asin(along),
-                COSINE | AREA_COSINE => Arcsine::acos(x),
-                COSECANT => Arcsine::acsc(along),
-                _ => Arcsine::asec(x),
-            };
-            (angle, 0.0)
-        } else {
+                (imaginary_limit, f64::INFINITY)
+            }
+        } else if along.is_nan() || across.is_nan() {
+            // arcsin(+-0 + iNaN) = +-0 + iNaN and arccos(+-0 + iNaN) = pi/2 + iNaN.
             (
-                real_limit,
-                if reciprocal {
-                    AreaSine::asech(along)
+                if along == 0.0 && (FUNCTION == SINE || FUNCTION == COSINE) {
+                    imaginary_limit
                 } else {
-                    AreaSine::acosh(along)
+                    f64::NAN
+                },
+                f64::NAN,
+            )
+        } else if across == 0.0 {
+            // On the real axis: the real functions, bit for bit.
+            if reciprocal && along == 0.0 {
+                // 1/z = +-inf -+ i inf.
+                (diagonal_limit, f64::INFINITY)
+            } else if (along <= 1.0) != reciprocal || along.to_bits() == ONE {
+                let angle = match FUNCTION {
+                    SINE => Arcsine::asin(along),
+                    COSINE | AREA_COSINE => Arcsine::acos(x),
+                    COSECANT => Arcsine::acsc(along),
+                    _ => Arcsine::asec(x),
+                };
+                (angle, 0.0)
+            } else {
+                (
+                    real_limit,
+                    if reciprocal {
+                        AreaSine::asech(along)
+                    } else {
+                        AreaSine::acosh(along)
+                    },
+                )
+            }
+        } else if along == 0.0 {
+            // On the imaginary axis.
+            (
+                imaginary_limit,
+                if reciprocal {
+                    AreaSine::acsch(across)
+                } else {
+                    AreaSine::asinh(across)
                 },
             )
-        }
-    } else if along == 0.0 {
-        // On the imaginary axis.
-        (
-            imaginary_limit,
-            if reciprocal {
-                AreaSine::acsch(across)
-            } else {
-                AreaSine::asinh(across)
-            },
-        )
-    } else {
-        off_axes::<FUNCTION>(x, along, across)
-    };
-    // A NaN imaginary part signs the result as +0 would.
-    let signs = if across.is_nan() {
-        Complex { re: x, im: 0.0 }
-    } else {
-        z
-    };
-    arrange::<FUNCTION>(signs, angle, logarithm)
+        } else {
+            off_axes::<M, FUNCTION>(x, along, across)
+        };
+        // A NaN imaginary part signs the result as +0 would.
+        let signs = if across.is_nan() {
+            Complex { re: x, im: 0.0 }
+        } else {
+            z
+        };
+        arrange::<FUNCTION>(signs, angle, logarithm)
+    }
 }
 
 /// The angle and the logarithm for finite nonzero components outside the
 /// window: the asymptotic forms where $|z|$ or $|1/z|$ is large, $1/z$ where it
 /// is small, and next to the axes the real functions and one quotient.
-fn off_axes<const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64) {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn off_axes<M: Multiplier, const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64) {
     let reciprocal = FUNCTION >= COSECANT;
     let sine = FUNCTION == SINE || FUNCTION == COSECANT;
     let [half_pi, _] = Tables::HALF_PI;
     let larger = along.max(across);
     let factor = |value: f64| if reciprocal { value } else { 1.0 };
     if (!reciprocal && larger >= LARGE) || (reciprocal && larger < TINY) {
-        asymptotic::<FUNCTION>(x, along, across)
+        asymptotic::<M, FUNCTION>(x, along, across)
     } else if reciprocal && larger >= RECIPROCAL_LARGE {
         // At 1/z with |1/z| <= 2^-120: arcsin w = w and arccos w = pi/2 - w,
         // the quotients by |z|^2 scaled so that the larger component is in
         // [1, 2).
         let exponent = larger.exponent();
         let (real, imaginary) = (along.scale(-exponent), across.scale(-exponent));
-        let norm = Dekker::sum_of_squares(real, imaginary);
+        let norm = M::sum_of_squares(real, imaginary);
         (
             if sine {
-                Scaled::quotient(real, norm, -exponent)
+                Scaled::quotient::<M>(real, norm, -exponent)
             } else {
                 half_pi
             },
-            Scaled::quotient(imaginary, norm, -exponent),
+            Scaled::quotient::<M>(imaginary, norm, -exponent),
         )
     } else if across < SMALL {
         // Next to the real axis, at w = z or 1/z: sqrt(b) both ways at the
@@ -421,13 +409,13 @@ fn off_axes<const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64) {
         let quotient = if along.to_bits() == ONE {
             Root::sqrt(across)
         } else {
-            let (square, square_error) = Dekker::two_product(along, along);
+            let (square, square_error) = M::two_product(along, along);
             let (difference, difference_error) = 1.0.two_sum(-square);
             let low = difference_error - square_error;
             if along < 1.0 {
-                root_quotient(across, (difference, low), factor(along))
+                root_quotient::<M>(across, (difference, low), factor(along))
             } else {
-                root_quotient(across, (-difference, -low), factor(along))
+                root_quotient::<M>(across, (-difference, -low), factor(along))
             }
         };
         if (along < 1.0) == reciprocal || along.to_bits() == ONE {
@@ -464,9 +452,9 @@ fn off_axes<const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64) {
     } else {
         // Next to the imaginary axis: the angle a/(f sqrt(1 + b^2)) or pi/2,
         // and the real asinh.
-        let (square, square_error) = Dekker::two_product(across, across);
+        let (square, square_error) = M::two_product(across, across);
         let (sum, sum_error) = 1.0.two_sum(square);
-        let quotient = root_quotient(along, (sum, sum_error + square_error), factor(across));
+        let quotient = root_quotient::<M>(along, (sum, sum_error + square_error), factor(across));
         // pi/2 -+ theta with the low word of pi/2: Fast2Sum, theta < 2^-60.
         let step = if x < 0.0 { -quotient } else { quotient };
         let [high, low] = Tables::HALF_PI;
@@ -489,12 +477,17 @@ fn off_axes<const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64) {
 /// The angle of $z$ and $\ln(2|z|)$ for a component from $2^{240}$, or
 /// $\ln(2/|z|)$ at $1/z$ for components below $2^{-180}$, with
 /// $\ln|z| = \ln a + \ln(1 + (b/a)^2)/2$ for the larger magnitude $a$.
-fn asymptotic<const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64) {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn asymptotic<M: Multiplier, const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64) {
     let larger = along.max(across);
     let (high, low) = if FUNCTION == SINE || FUNCTION == COSECANT {
-        Bearing::of::<Dekker>(along, across)
+        Bearing::of::<M>(along, across)
     } else {
-        Bearing::of::<Dekker>(across, x)
+        Bearing::of::<M>(across, x)
     };
     // q = b/a as a double word from the scaled components (the remainder is
     // exact), q^2 with its low word, and ln(1 + q^2)/2 with the low word's
@@ -502,20 +495,18 @@ fn asymptotic<const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64)
     let exponent = larger.exponent();
     let (big, little) = (larger.scale(-exponent), along.min(across).scale(-exponent));
     let ratio = little / big;
-    let ratio_low = Dekker::exact_mul_add(-ratio, big, little) / big;
-    let (square, square_error) = Dekker::two_product(ratio, ratio);
-    let square_low = Dekker::mul_add(ratio + ratio, ratio_low, square_error);
+    let ratio_low = M::exact_mul_add(-ratio, big, little) / big;
+    let (square, square_error) = M::two_product(ratio, ratio);
+    let square_low = M::mul_add(ratio + ratio, ratio_low, square_error);
     let correction = Logarithm::ln_1p(square).midpoint(square_low / (1.0 + square));
     let (value, tail, step) = if FUNCTION >= COSECANT {
-        let (value, tail) = Reduction::new::<Dekker, NATURAL_LOGARITHM>(
-            Reduction::word(larger).wrapping_sub(1 << 52),
-        )
-        .evaluate::<Dekker, NATURAL_LOGARITHM>(-0.0);
+        let (value, tail) =
+            Reduction::new::<M, NATURAL_LOGARITHM>(Reduction::word(larger).wrapping_sub(1 << 52))
+                .evaluate::<M, NATURAL_LOGARITHM>(-0.0);
         (-value, -tail, -correction)
     } else {
-        let (value, tail) =
-            Reduction::new::<Dekker, NATURAL_LOGARITHM>(larger.to_bits() + (1 << 52))
-                .evaluate::<Dekker, NATURAL_LOGARITHM>(-0.0);
+        let (value, tail) = Reduction::new::<M, NATURAL_LOGARITHM>(larger.to_bits() + (1 << 52))
+            .evaluate::<M, NATURAL_LOGARITHM>(-0.0);
         (value, tail, correction)
     };
     // Fast2Sum: |value| > 125 > |step|.
@@ -528,13 +519,48 @@ fn asymptotic<const FUNCTION: u8>(x: f64, along: f64, across: f64) -> (f64, f64)
 /// $D = d + d_{l}$ with $|d_{l}| \le |d|$: the renormalized sum, the square
 /// root as a double word from the exact residual, the exact product by $f$,
 /// and the quotient of $2^{900}p$ scaled back.
-fn root_quotient(numerator: f64, (high, low): (f64, f64), factor: f64) -> f64 {
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helper stays inside the FMA-enabled cold dispatcher"
+)]
+#[inline(always)]
+fn root_quotient<M: Multiplier>(numerator: f64, (high, low): (f64, f64), factor: f64) -> f64 {
     let (value, value_low) = high.fast_two_sum(low);
     let root = Root::sqrt(value);
-    let root_low = (Dekker::exact_mul_add(-root, root, value) + value_low) / (root + root);
-    Scaled::quotient(
+    let root_low = (M::exact_mul_add(-root, root, value) + value_low) / (root + root);
+    Scaled::quotient::<M>(
         numerator.scale(LIFT),
-        Dekker::scale_double(factor, (root, root_low)),
+        M::scale_double(factor, (root, root_low)),
         -LIFT,
     )
+}
+
+/// The components from the angle and the logarithm, with the signs of the
+/// function.
+#[expect(
+    clippy::inline_always,
+    reason = "Kernel helpers stay inside the FMA-enabled dispatcher"
+)]
+#[inline(always)]
+fn arrange<const FUNCTION: u8>(z: Complex<f64>, angle: f64, logarithm: f64) -> Complex<f64> {
+    // The imaginary part has the sign of y, or of -y for acos, acsc, and asech.
+    let sign = if FUNCTION == COSINE || FUNCTION == COSECANT || FUNCTION == AREA_SECANT {
+        -z.im
+    } else {
+        z.im
+    };
+    match FUNCTION {
+        SINE | COSECANT => Complex {
+            re: angle.copysign(z.re),
+            im: logarithm.copysign(sign),
+        },
+        COSINE | SECANT => Complex {
+            re: angle,
+            im: logarithm.copysign(sign),
+        },
+        _ => Complex {
+            re: logarithm,
+            im: angle.copysign(sign),
+        },
+    }
 }
