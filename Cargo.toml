@@ -22,6 +22,9 @@ include = [
     "/src/**/*.md",
 ]
 
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 default = ["std"]
 std = []
