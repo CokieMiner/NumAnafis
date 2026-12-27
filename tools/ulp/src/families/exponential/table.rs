@@ -139,6 +139,33 @@ impl Function {
                     .hard(ExponentialHard::extreme_hyperbolics),
                 ),
             },
+            Self {
+                name: "sinh_cosh",
+                real: Some(
+                    real_pair!([x] => Numeric::sinh_cosh(&x), |precision| {
+                        [
+                            Float::with_val(precision, x.sinh_ref()),
+                            Float::with_val(precision, x.cosh_ref()),
+                        ]
+                    })
+                    .bounded(Bound::half_plus(21), Bound::half_plus(12))
+                    .regional(|_, c| {
+                        (c == 1).then_some([Bound::half_plus(21), Bound::half_plus(14)])
+                    })
+                    .hard(ExponentialHard::hyperbolic_edges),
+                ),
+                complex: Some(
+                    complex_pair!([z] => Numeric::sinh_cosh(&z), |precision| {
+                        [
+                            Mpc::with_val(precision, z.sinh_ref()),
+                            ExponentialReference::hyperbolic_cosine(z, precision),
+                        ]
+                    })
+                    .bounded(Bound::half_plus(20), Bound::half_plus(5))
+                    .subnormal(Bound::plus(0.75, 6.0))
+                    .hard(ExponentialHard::extreme_hyperbolics),
+                ),
+            },
             tangent!(tanh, tanh_ref, Bound::half_plus(20), Bound::half_plus(12), None,
                      |z, precision| ExponentialReference::hyperbolic_tangent(z, precision)),
             tangent!(coth, coth_ref, Bound::half_plus(20), Bound::half_plus(11), None,

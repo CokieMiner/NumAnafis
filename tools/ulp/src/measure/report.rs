@@ -149,16 +149,33 @@ fn site_text<T: Native>(name: &str, case: &Case, site: &Site) -> String {
             .map(|&word| value(word))
             .collect()
     };
-    let [re, im] = site.result;
-    let result = if case.is_complex() {
-        format!("({}, {})", value(re), value(im))
-    } else {
-        value(re)
-    };
-    let component = if case.is_complex() {
-        ["re ", "im "].get(site.component).copied().unwrap_or("")
-    } else {
-        ""
+    let [c0, c1, c2, c3] = site.result;
+    let (result, component) = match case.output_count() {
+        4 => (
+            format!(
+                "(({}, {}), ({}, {}))",
+                value(c0),
+                value(c1),
+                value(c2),
+                value(c3)
+            ),
+            ["first.re ", "first.im ", "second.re ", "second.im "]
+                .get(site.component)
+                .copied()
+                .unwrap_or(""),
+        ),
+        2 => (
+            format!("({}, {})", value(c0), value(c1)),
+            if case.is_complex() {
+                ["re ", "im "].get(site.component).copied().unwrap_or("")
+            } else {
+                ["first ", "second "]
+                    .get(site.component)
+                    .copied()
+                    .unwrap_or("")
+            },
+        ),
+        _ => (value(c0), ""),
     };
     format!(
         "{name}({}) = {result}; exact {component}{:.25e}",

@@ -19,16 +19,48 @@ macro_rules! real {
             arguments: [$(stringify!($x)),+].len(),
             binary32: |operands: &[f32; 6]| {
                 let [$($x,)+ ..] = *operands;
-                [$ours, 0.0]
+                [$ours, 0.0, 0.0, 0.0]
             },
             binary64: |operands: &[f64; 6]| {
                 let [$($x,)+ ..] = *operands;
-                [$ours, 0.0]
+                [$ours, 0.0, 0.0, 0.0]
             },
             reference: crate::case::Reference::Real(|operands: &[::rug::Float; 3], $precision: u32| {
                 let [$($x,)+ ..] = operands;
                 $reference
             }),
+            magnitude: None,
+            regional: None,
+            nan_on_overflow: None,
+            nan_on_gate: None,
+            hard: None,
+            bounds: [None; 2],
+            subnormal: [None; 2],
+        }
+    };
+}
+
+/// A real two-output case: operands are the first components, the result pair is `(first, second)`.
+macro_rules! real_pair {
+    ([$($x:ident),+] => $ours:expr, |$precision:ident| $reference:expr) => {
+        crate::case::Case {
+            arguments: [$(stringify!($x)),+].len(),
+            binary32: |operands: &[f32; 6]| {
+                let [$($x,)+ ..] = *operands;
+                let (first, second) = $ours;
+                [first, second, 0.0, 0.0]
+            },
+            binary64: |operands: &[f64; 6]| {
+                let [$($x,)+ ..] = *operands;
+                let (first, second) = $ours;
+                [first, second, 0.0, 0.0]
+            },
+            reference: crate::case::Reference::RealPair(
+                |operands: &[::rug::Float; 3], $precision: u32| {
+                    let [$($x,)+ ..] = operands;
+                    $reference
+                },
+            ),
             magnitude: None,
             regional: None,
             nan_on_overflow: None,
@@ -48,17 +80,50 @@ macro_rules! complex {
             binary32: |operands: &[f32; 6]| {
                 let [$($z,)+ ..] = crate::case::Case::complex_operands(operands);
                 let result = $ours;
-                [result.re, result.im]
+                [result.re, result.im, 0.0, 0.0]
             },
             binary64: |operands: &[f64; 6]| {
                 let [$($z,)+ ..] = crate::case::Case::complex_operands(operands);
                 let result = $ours;
-                [result.re, result.im]
+                [result.re, result.im, 0.0, 0.0]
             },
             reference: crate::case::Reference::Complex(|operands: &[::rug::Complex; 3], $precision: u32| {
                 let [$($z,)+ ..] = operands;
                 $reference
             }),
+            magnitude: None,
+            regional: None,
+            nan_on_overflow: None,
+            nan_on_gate: None,
+            hard: None,
+            bounds: [None; 2],
+            subnormal: [None; 2],
+        }
+    };
+}
+
+/// A complex two-output case: operand $k$ has components $2k$ and $2k + 1$,
+/// and the result pair is `(first, second)`.
+macro_rules! complex_pair {
+    ([$($z:ident),+] => $ours:expr, |$precision:ident| $reference:expr) => {
+        crate::case::Case {
+            arguments: [$(stringify!($z)),+].len(),
+            binary32: |operands: &[f32; 6]| {
+                let [$($z,)+ ..] = crate::case::Case::complex_operands(operands);
+                let (first, second) = $ours;
+                [first.re, first.im, second.re, second.im]
+            },
+            binary64: |operands: &[f64; 6]| {
+                let [$($z,)+ ..] = crate::case::Case::complex_operands(operands);
+                let (first, second) = $ours;
+                [first.re, first.im, second.re, second.im]
+            },
+            reference: crate::case::Reference::ComplexPair(
+                |operands: &[::rug::Complex; 3], $precision: u32| {
+                    let [$($z,)+ ..] = operands;
+                    $reference
+                },
+            ),
             magnitude: None,
             regional: None,
             nan_on_overflow: None,
@@ -250,7 +315,9 @@ impl Display for Bound {
 #[derive(Clone, Copy, Debug)]
 pub enum Reference {
     Real(fn(&[Float; 3], u32) -> Float),
+    RealPair(fn(&[Float; 3], u32) -> [Float; 2]),
     Complex(fn(&[Mpc; 3], u32) -> Mpc),
+    ComplexPair(fn(&[Mpc; 3], u32) -> [Mpc; 2]),
 }
 
 /// The magnitude $S$ of each component that has a mixed bound, at reference
@@ -332,7 +399,18 @@ impl Case {
     }
 
     pub const fn is_complex(&self) -> bool {
-        matches!(self.reference, Reference::Complex(_))
+        matches!(
+            self.reference,
+            Reference::Complex(_) | Reference::ComplexPair(_)
+        )
+    }
+
+    pub const fn output_count(&self) -> usize {
+        match self.reference {
+            Reference::Real(_) => 1,
+            Reference::RealPair(_) | Reference::Complex(_) => 2,
+            Reference::ComplexPair(_) => 4,
+        }
     }
 
     /// The complex operands of `components`: operand $k$ has components $2k$

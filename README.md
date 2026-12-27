@@ -51,13 +51,13 @@ directly; targets without hardware FMA fall back to Boldo–Melquiond software
 FMA and `Dekker` multiplication. `sqrt` uses target instructions from
 `core::arch` (`x86` SSE2, `AArch64` NEON, `wasm32` SIMD128) with a portable
 integer fallback elsewhere, alongside portable rounding. The error bounds in
-[BOUNDS.md](docs/BOUNDS.md) cover both builds.
+[BOUNDS.md](https://github.com/CokieMiner/NumAnaFis/blob/main/docs/BOUNDS.md) cover both builds.
 
 ## Usage
 
 ### Native real and complex kernels
 
-Every numeric type implements [`Numeric`](docs/API.md#numeric). On `f32` and
+Every numeric type implements [`Numeric`](https://github.com/CokieMiner/NumAnaFis/blob/main/docs/API.md#numeric). On `f32` and
 `f64`, call the trait form `Numeric::fn_name(&x)` because `std`'s inherent
 methods share the same names. On `Complex<T>`, `Real`, and `Number`, methods
 are also available directly.
@@ -159,11 +159,11 @@ Constructor shortcuts:
 
 ## Documentation and examples
 
-- [docs/API.md](docs/API.md) - compact public Rust API reference
-- [docs/BOUNDS.md](docs/BOUNDS.md) - proved ULP error bounds for every kernel
-- [docs/PERF.md](docs/PERF.md) - measured scalar latency against `std` and textbook formulas
-- [tools/README.md](tools/README.md) - certificate runner, ULP checker, and repository audits
-- [examples/example.rs](examples/example.rs) - runnable walkthrough (`cargo run --example example`)
+- [docs/API.md](https://github.com/CokieMiner/NumAnaFis/blob/main/docs/API.md) - compact public Rust API reference
+- [docs/BOUNDS.md](https://github.com/CokieMiner/NumAnaFis/blob/main/docs/BOUNDS.md) - proved ULP error bounds for every kernel
+- [docs/PERF.md](https://github.com/CokieMiner/NumAnaFis/blob/main/docs/PERF.md) - measured scalar latency against `std` and textbook formulas
+- [tools/README.md](https://github.com/CokieMiner/NumAnaFis/blob/main/tools/README.md) - certificate runner, ULP checker, and repository audits
+- [examples/example.rs](https://github.com/CokieMiner/NumAnaFis/blob/main/examples/example.rs) - runnable walkthrough (`cargo run --example example`)
 
 ```sh
 cargo run --example example
@@ -174,4 +174,4 @@ cargo test --doc
 
 ## License
 
-Licensed under the [Apache-2.0](LICENSE) license.
+Licensed under the [Apache-2.0](https://github.com/CokieMiner/NumAnaFis/blob/main/LICENSE) license.

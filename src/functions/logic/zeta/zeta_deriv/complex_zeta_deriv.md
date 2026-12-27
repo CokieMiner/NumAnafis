@@ -21,10 +21,19 @@ Cold paths are proved in `complex_zeta_deriv_cold.md`,
 | binary64 (`Fma` / `Dekker`) | $y \ne 0$, supported finite domain ($1 \le n \le 2^{63} - 1$) | $\le 0.5 + 2^{-2}\text{ ULP} + 2^{-3}\text{ ULP}(M)$ |
 | binary32 (`Fma` / `Dekker`) | all supported complex inputs | $\le 0.5 + 2^{-6}\text{ ULP} + 2^{-6}\text{ ULP}(M)$ |
 
-Outside the computable high-$|y|$ strip ($|y| > 2^{28}$ with
-$-(23.5 + 0.7n) < x < 23.5 + 0.7n$), outside the pole and peak domains for
-$n > 600$, or when a super-overflowed component fails its sign separation
-test, the kernel returns `NaN`.
+The kernel returns `NaN` in four certified refusal classes:
+
+- **Unsupported high-$|y|$ strip:** $|y| > 2^{28}$ with
+  $-(23.5 + 0.7n) < x < 23.5 + 0.7n$.
+- **High-order exterior:** $n > 600$ outside the pole disk, peak bands, and
+  active Dirichlet window.
+- **Unresolved overflow sign:** an overflowing component whose separation
+  from the dominant modulus falls below the certified phase/tail gap.
+- **Conditioning and cancellation gates:** points inside the strip or left
+  half-plane where every applicable evaluator (`RsEval`, `RhpJet`, `LhpJet`,
+  and `CauchyCold`) rejects because cancellation or node-remainder growth
+  exceeds its certified error margin (`complex_zeta_deriv_cauchy.md`,
+  `complex_zeta_deriv_jet.md`, `complex_zeta_deriv_rs.md`).
 
 For $n \ge 50000$ beyond the certified peak band, the shifted Dirichlet
 window determines overflow signs for $n/x \le 8.8$

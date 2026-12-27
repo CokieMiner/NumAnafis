@@ -324,7 +324,7 @@ pub trait Multiplier {
         ]
     }
 
-    /// $(a + ib)^{p}$ in single words for an integer $p \ge 1$ by binary
+    /// $(a + ib)^{p}$ in single words for an integer $p \ge 0$ by binary
     /// exponentiation.
     #[expect(
         clippy::inline_always,
@@ -332,6 +332,9 @@ pub trait Multiplier {
     )]
     #[inline(always)]
     fn complex_power(mut base: [f64; 2], mut power: u64) -> [f64; 2] {
+        if power == 0 {
+            return [1.0, 0.0];
+        }
         while power & 1 == 0 {
             base = Self::complex_square(base);
             power >>= 1;
@@ -348,7 +351,7 @@ pub trait Multiplier {
         acc
     }
 
-    /// $(a + ib)^{p}$ in double words for an integer $p \ge 1$ by binary
+    /// $(a + ib)^{p}$ in double words for an integer $p \ge 0$ by binary
     /// exponentiation.
     #[expect(
         clippy::inline_always,
@@ -356,6 +359,9 @@ pub trait Multiplier {
     )]
     #[inline(always)]
     fn double_complex_power(mut base: [(f64, f64); 2], mut power: u64) -> [(f64, f64); 2] {
+        if power == 0 {
+            return [(1.0, 0.0), (0.0, 0.0)];
+        }
         while power & 1 == 0 {
             base = Self::double_complex_square(base);
             power >>= 1;

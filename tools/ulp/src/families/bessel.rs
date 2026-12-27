@@ -193,8 +193,12 @@ fn real_bessel_j(x: f64, nu: f64, precision: u32) -> Float {
             return Float::with_val(precision, Float::i_exp(1, -4096));
         }
     }
-    if nu.abs() > 512.0 && x < 2.0 * nu * nu {
-        return Float::with_val(precision, Special::Nan);
+    if nu.abs() > 512.0 {
+        return if (nu.abs() / x) * nu.abs() <= 2.0 {
+            arb_hankel_jy(x, nu, false, precision)
+        } else {
+            Float::with_val(precision, Special::Nan)
+        };
     }
     Ball::converge(precision, precision, |working| {
         Ball::of(x).bessel_j(&Ball::of(nu), working)
@@ -234,11 +238,78 @@ fn real_bessel_y(x: f64, nu: f64, precision: u32) -> Float {
             return Float::with_val(precision, Special::NegInfinity);
         }
     }
-    if nu.abs() > 512.0 && x < 2.0 * nu * nu {
-        return Float::with_val(precision, Special::Nan);
+    if nu.abs() > 512.0 {
+        return if (nu.abs() / x) * nu.abs() <= 2.0 {
+            arb_hankel_jy(x, nu, true, precision)
+        } else {
+            Float::with_val(precision, Special::Nan)
+        };
     }
     Ball::converge(precision, precision, |working| {
         Ball::of(x).bessel_y(&Ball::of(nu), working)
+    })
+}
+
+/// Rigorous ball-arithmetic Hankel reference for $J_{\nu}(x)$ or $Y_{\nu}(x)$
+/// on $|\nu| > 512$ with $\nu^{2}/(2x) \le 1$, where Olver's bound
+/// (DLMF 10.17.14–15) certifies $|R_{m}| < 2^{8}|t_{m}|$ for $m \le 200$.
+fn arb_hankel_jy(x: f64, nu: f64, is_y: bool, precision: u32) -> Float {
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        reason = "log2 of finite x >= 2 fits in [1, 1024]"
+    )]
+    let x_bits = x.log2().max(0.0).ceil() as i64;
+    let nu_mod4 = if nu.abs() >= 4.0 * TWO_POW_53 {
+        0.0
+    } else {
+        (-4.0_f64).mul_add((nu * 0.25).round(), nu)
+    };
+    Ball::converge(precision, precision, |base_work| {
+        let work = base_work + x_bits + 64;
+        let bx = Ball::of(x);
+        let bnu = Ball::of(nu);
+        let four_nu2 = bnu.sqr(work).scale(2);
+        let inv_8x = bx.scale(3).inv(work);
+        let mut p_sum = Ball::of(1.0);
+        let mut q_sum = Ball::of(0.0);
+        let mut term = Ball::of(1.0);
+        for m in 1_u64..=200 {
+            let odd = Ball::of_u64(2 * m - 1);
+            let num = four_nu2.sub(&odd.sqr(work), work);
+            let fac = num.mul(&inv_8x, work).div(&Ball::of_u64(m), work);
+            term = term.mul(&fac, work);
+            if term.below_shift(-(base_work + 32)) {
+                break;
+            }
+            let signed = if (m >> 1) & 1 == 1 {
+                term.neg()
+            } else {
+                term.scale(0)
+            };
+            if m & 1 == 1 {
+                q_sum = q_sum.add(&signed, work);
+            } else {
+                p_sum = p_sum.add(&signed, work);
+            }
+        }
+        let err = term.abs().scale(8);
+        p_sum.add_error(&err);
+        q_sum.add_error(&err);
+        let pi = Ball::pi(work);
+        let shift = pi.mul(
+            &Ball::of(nu_mod4).scale(-1).add(&Ball::of(0.25), work),
+            work,
+        );
+        let chi = bx.sub(&shift, work);
+        let (s_chi, c_chi) = chi.sin_cos(work);
+        let amp = Ball::of(2.0).div(&pi.mul(&bx, work), work).sqrt(work);
+        let bracket = if is_y {
+            p_sum.mul(&s_chi, work).add(&q_sum.mul(&c_chi, work), work)
+        } else {
+            p_sum.mul(&c_chi, work).sub(&q_sum.mul(&s_chi, work), work)
+        };
+        amp.mul(&bracket, work)
     })
 }
 

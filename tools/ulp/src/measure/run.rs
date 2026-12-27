@@ -124,35 +124,9 @@ fn evaluate<T: Native>(case: &Case, components: &Operands<T>, summary: &mut Summ
         .regional
         .map(|select| (select, values.each_ref().map(Float::to_f64)));
     let nan_operand = values.iter().any(Float::is_nan);
-    let [first, second, third, fourth, fifth, sixth] = values;
-    let (references, magnitudes): ([Float; 2], [Option<Float>; 2]) = match case.reference {
-        Reference::Real(reference) => {
-            let magnitudes = case.magnitude.map_or([None, None], |magnitude| {
-                let arguments =
-                    [&first, &second, &third].map(|part| Mpc::with_val(T::PRECISION, (part, 0)));
-                magnitude(&arguments, T::REFERENCE)
-            });
-            (
-                [
-                    reference(&[first, second, third], T::REFERENCE),
-                    Float::new(T::REFERENCE),
-                ],
-                magnitudes,
-            )
-        }
-        Reference::Complex(reference) => {
-            let arguments = [(first, second), (third, fourth), (fifth, sixth)]
-                .map(|parts| Mpc::with_val(T::PRECISION, parts));
-            (
-                reference(&arguments, T::REFERENCE).into_real_imag().into(),
-                case.magnitude.map_or([None, None], |magnitude| {
-                    magnitude(&arguments, T::REFERENCE)
-                }),
-            )
-        }
-    };
+    let (references, magnitudes) = eval_reference::<T>(case, values);
     summary.samples += 1;
-    let count = if case.is_complex() { 2 } else { 1 };
+    let count = case.output_count();
     for (component, ((&value, exact), magnitude)) in ours
         .iter()
         .zip(references)
@@ -207,5 +181,55 @@ fn evaluate<T: Native>(case: &Case, components: &Operands<T>, summary: &mut Summ
             },
             local,
         );
+    }
+}
+
+/// Evaluate the exact reference and optional mixed-bound magnitudes for one sample.
+fn eval_reference<T: Native>(case: &Case, values: [Float; 6]) -> ([Float; 4], [Option<Float>; 4]) {
+    let [first, second, third, fourth, fifth, sixth] = values;
+    match case.reference {
+        Reference::Real(reference) => {
+            let [m0, m1] = case.magnitude.map_or([None, None], |magnitude| {
+                let arguments =
+                    [&first, &second, &third].map(|part| Mpc::with_val(T::PRECISION, (part, 0)));
+                magnitude(&arguments, T::REFERENCE)
+            });
+            (
+                [
+                    reference(&[first, second, third], T::REFERENCE),
+                    Float::new(T::REFERENCE),
+                    Float::new(T::REFERENCE),
+                    Float::new(T::REFERENCE),
+                ],
+                [m0, m1, None, None],
+            )
+        }
+        Reference::RealPair(reference) => {
+            let [r0, r1] = reference(&[first, second, third], T::REFERENCE);
+            (
+                [r0, r1, Float::new(T::REFERENCE), Float::new(T::REFERENCE)],
+                [None, None, None, None],
+            )
+        }
+        Reference::Complex(reference) => {
+            let arguments = [(first, second), (third, fourth), (fifth, sixth)]
+                .map(|parts| Mpc::with_val(T::PRECISION, parts));
+            let (r0, r1) = reference(&arguments, T::REFERENCE).into_real_imag();
+            let [m0, m1] = case.magnitude.map_or([None, None], |magnitude| {
+                magnitude(&arguments, T::REFERENCE)
+            });
+            (
+                [r0, r1, Float::new(T::REFERENCE), Float::new(T::REFERENCE)],
+                [m0, m1, None, None],
+            )
+        }
+        Reference::ComplexPair(reference) => {
+            let arguments = [(first, second), (third, fourth), (fifth, sixth)]
+                .map(|parts| Mpc::with_val(T::PRECISION, parts));
+            let [first_pair, second_pair] = reference(&arguments, T::REFERENCE);
+            let (r0, r1) = first_pair.into_real_imag();
+            let (r2, r3) = second_pair.into_real_imag();
+            ([r0, r1, r2, r3], [None, None, None, None])
+        }
     }
 }

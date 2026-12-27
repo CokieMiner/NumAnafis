@@ -80,17 +80,21 @@ impl Kernel for CompleteComplexZetaDeriv {
             if x > 1.0 && order < 50_000 {
                 let nf = f64::from(u32::try_from(order).unwrap_or(0));
                 if (order >= 1500 && nf <= 8.0 * x) || (x >= 68.0 && nf <= 8.8 * x) {
-                    return PositiveDirichletComplex::evaluate_cold(x, y, order);
+                    return PositiveDirichletComplex::evaluate_cold(x, y, order)
+                        .unwrap_or(NAN_COMPLEX);
                 }
             }
             return NAN_COMPLEX;
         }
 
         let nf = f64::from(u32::try_from(order).unwrap_or(0));
+        let strip_edge = M::mul_add(0.7, nf, 23.5);
 
         // 5. Direct RHP Dirichlet window (x >= 180 or x >= 23.5 + 0.7n, all finite y < 2^1024).
-        if x >= 180.0 || (x > 1.0 && x >= M::mul_add(0.7, nf, 23.5)) {
-            return PositiveDirichletComplex::evaluate_cold(x, y, order);
+        if (x >= 180.0 || (x > 1.0 && x >= strip_edge))
+            && let Some(val) = PositiveDirichletComplex::evaluate_cold(x, y, order)
+        {
+            return val;
         }
 
         // 6. Tiny-y real-axis Taylor linearization on x < -1, 0 < y <= 2^-45.
@@ -103,9 +107,18 @@ impl Kernel for CompleteComplexZetaDeriv {
         }
 
         // 7. Unsupported high-|y| strip (y > 2^28 and -(23.5 + 0.7n) < x < 23.5 + 0.7n).
-        let strip_edge = M::mul_add(0.7, nf, 23.5);
         if y > RS_T_MAX && x > -strip_edge {
             return NAN_COMPLEX;
+        }
+
+        // 7b. High-|y| or high-order RHP Dirichlet extension (14 <= x < 23.5 + 0.7n,
+        //     y <= 2^28, y > 256 or n > 35, n/x <= 8.8).
+        if x >= 14.0
+            && (y > 256.0 || order > 35)
+            && nf <= 8.8 * x
+            && let Some(val) = PositiveDirichletComplex::evaluate_cold(x, y, order)
+        {
+            return val;
         }
 
         // 8. High-|y| critical strip (256 < y <= 2^28, -13 < x < 14): Shifted Differentiated RS.
@@ -167,7 +180,7 @@ impl Kernel for PoleOnlyCold {
             let [re, im] = ComplexZetaDeriv::pole_term_wide::<M>(dx, y, order, fac);
             let norm_exp = re.size().exponent().max(im.size().exponent());
             let round_component = |comp: Wide| -> f64 {
-                if comp.high() == 0.0 || comp.exponent() < norm_exp - gap {
+                if comp.high() == 0.0 || (norm_exp > 1023 && comp.exponent() < norm_exp - gap) {
                     f64::NAN
                 } else {
                     comp.round()
@@ -314,7 +327,7 @@ impl Kernel for PositivePeakComplex {
         let scaled_limit = if single && tiny { 1500.0 } else { 760.0 };
         if e15_hi > scaled_limit {
             return if nh + nl <= 8.8 * x {
-                PositiveDirichletComplex::evaluate_cold(x, y, order)
+                PositiveDirichletComplex::evaluate_cold(x, y, order).unwrap_or(NAN_COMPLEX)
             } else {
                 NAN_COMPLEX
             };
@@ -382,24 +395,23 @@ impl Kernel for PositiveDirichletComplex {
     type First = f64;
     type Second = f64;
     type Third = u64;
-    type Output = Complex<f64>;
+    type Output = Option<Complex<f64>>;
 
     #[expect(
         clippy::inline_always,
         reason = "Dispatched directly inside the FMA-enabled cold entry point"
     )]
     #[inline(always)]
-    fn run<M: Multiplier>(x: f64, y: f64, order: u64) -> Complex<f64> {
-        let odd = order & 1 != 0;
-        let zero_re = f64::from_bits(if odd { SIGN } else { 0 });
-        let shifted = order >= 50_000;
+    fn run<M: Multiplier>(x: f64, y: f64, order: u64) -> Option<Complex<f64>> {
+        let (odd, shifted) = (order & 1 != 0, order >= 50_000);
+        let zero_out = Some(Complex {
+            re: f64::from_bits(if odd { SIGN } else { 0 }),
+            im: 0.0,
+        });
         let n_split = Wide::split_u64(order);
         let nf = n_split.0 + n_split.1;
         if x > M::mul_add(0.3679, nf, 1100.0) {
-            return Complex {
-                re: zero_re,
-                im: 0.0,
-            };
+            return zero_out;
         }
         debug_assert!(nf <= 8.8 * x, "Caller guarantees n/x <= 8.8");
         let t_star = Power::exponential_wide::<M>(nf / x, 0.0);
@@ -422,10 +434,7 @@ impl Kernel for PositiveDirichletComplex {
         }
         let peak = peak_exp.0 + peak_exp.1;
         if peak < -760.0 {
-            return Complex {
-                re: zero_re,
-                im: 0.0,
-            };
+            return zero_out;
         }
         let (one, zero) = (Wide::new((1.0, 0.0), 0), Wide::new((0.0, 0.0), 0));
         let (offset, cutoff, end, mag0, mut env) = if shifted {
@@ -434,18 +443,23 @@ impl Kernel for PositiveDirichletComplex {
             let m0 = ZetaDeriv::exp_wide::<M>(peak_exp.0, peak_exp.1);
             ((0.0, 0.0), peak - 68.0, 4_000_000, m0, m0.size())
         };
+        let (end_h, end_l) = f64::double_difference(
+            ZetaDeriv::dirichlet_term_exp::<M>(end, n_split, x).0,
+            offset,
+        );
+        if end > k_star && end_h + end_l >= cutoff {
+            return None;
+        }
         let [lead_re, lead_im] = ComplexZetaDeriv::unit_phase_wide::<M>(k_star, log_star, (y, 0.0));
         let (mut sum_re, mut sum_im) = (mag0.times::<M>(lead_re), mag0.times::<M>(lead_im));
 
         for up in [true, false] {
             let steps = if up { end - k_star } else { k_star - 2 };
-            let mut dropped = !up;
             for step in 1..=steps {
                 let k = if up { k_star + step } else { k_star - step };
                 let (exp, log_k) = ZetaDeriv::dirichlet_term_exp::<M>(k, n_split, x);
                 let (eh, el) = f64::double_difference(exp, offset);
                 if eh + el < cutoff {
-                    dropped = true;
                     break;
                 }
                 let mag = ZetaDeriv::exp_wide::<M>(eh, el);
@@ -456,42 +470,41 @@ impl Kernel for PositiveDirichletComplex {
                 sum_re = sum_re.plus(mag.times::<M>(cos_w));
                 sum_im = sum_im.plus(mag.times::<M>(sin_w));
             }
-            if !dropped {
-                return NAN_COMPLEX;
-            }
         }
         if !shifted
             && peak <= 760.0
             && env.exponent() > sum_re.size().exponent().max(sum_im.size().exponent()) + 24
         {
-            return NAN_COMPLEX;
+            return None;
         }
         let comps = if odd {
             [sum_re.negated(), sum_im.negated()]
         } else {
             [sum_re, sum_im]
         };
-        let [re, im] = if shifted {
-            let scale = ZetaDeriv::exp_wide::<M>(offset.0, offset.1);
-            let err = M::mul_add(nf, 1.0_f64.scale(-78), 1.0_f64.scale(-49));
-            comps.map(|c| {
+        let err = M::mul_add(nf, 1.0_f64.scale(-78), 1.0_f64.scale(-49));
+        let scale = if shifted {
+            ZetaDeriv::exp_wide::<M>(offset.0, offset.1)
+        } else {
+            one
+        };
+        let [re, im] = comps.map(|c| {
+            if shifted {
                 if y > TINY_DIRICHLET_Y && c.size().round() <= err {
                     f64::NAN
                 } else {
                     scale.times::<M>(c).round()
                 }
-            })
-        } else {
-            let check_ovf = peak > 760.0 && y > TINY_DIRICHLET_Y;
-            comps.map(|c| {
-                if check_ovf && (c.high() == 0.0 || c.exponent() < mag0.exponent() - 50) {
-                    f64::NAN
-                } else {
-                    c.round()
-                }
-            })
-        };
-        Complex { re, im }
+            } else if peak > 760.0
+                && y > TINY_DIRICHLET_Y
+                && (c.high() == 0.0 || c.exponent() < mag0.exponent() - 50)
+            {
+                f64::NAN
+            } else {
+                c.round()
+            }
+        });
+        Some(Complex { re, im })
     }
 }
 

@@ -74,6 +74,30 @@ impl Function {
                         .hard(extreme_circulars),
                 ),
             },
+            Self {
+                name: "sin_cos",
+                real: Some(
+                    real_pair!([x] => Numeric::sin_cos(&x), |precision| {
+                        [
+                            Float::with_val(precision, x.sin_ref()),
+                            Float::with_val(precision, x.cos_ref()),
+                        ]
+                    })
+                    .bounded(Bound::half_plus(21), Bound::half_plus(7))
+                    .hard(CircularHard::near_quadrants),
+                ),
+                complex: Some(
+                    complex_pair!([z] => Numeric::sin_cos(&z), |precision| {
+                        [
+                            Mpc::with_val(precision, z.sin_ref()),
+                            CircularReference::cosine(z, precision),
+                        ]
+                    })
+                    .bounded(Bound::half_plus(20), Bound::half_plus(5))
+                    .subnormal(Bound::plus(0.75, 6.0))
+                    .hard(extreme_circulars),
+                ),
+            },
             circular!(tan, tan_ref, Bound::half_plus(20), Bound::half_plus(6),
                       |w: Mpc| (w.imag().clone(), -w.real().clone()),
                       |z, precision| ExponentialReference::hyperbolic_tangent(z, precision)),

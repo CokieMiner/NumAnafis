@@ -107,7 +107,7 @@ $$
 $(E_h + E_l)(c_h + c_l)$ up to the roundings, each $u$ times its operand
 magnitude: $|L| \le 0.0021|E\cos b|$.
 
-**Second term.** `Angle::sine_cosine_versine` (`sine.md`) forms
+**Second term.** `Angle::sine_cosine_versine` (`half_turns.md`) forms
 $V = 1 - \cos b = (1 - C) + S\sin y + C(1 - \cos y)$ directly from the angle
 rotation $b = k\pi/64 + y + y_l$ without division or branches:
 

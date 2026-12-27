@@ -150,31 +150,48 @@ impl BesselMath {
     }
 
     /// Hankel asymptotic $(P(\nu, x), Q(\nu, x))$ as double words when Olver's
-    /// alternating truncation drops below $2^{-104}$ within 80 terms without
-    /// intermediate term swelling.
+    /// bound (DLMF 10.17.13 for $|\nu| < 79.5$, or DLMF 10.17.14–15 with
+    /// $\nu^{2}/(2x) \le 1$ for $|\nu| \ge 79.5$) drops below $2^{-104}$ within
+    /// 80 terms without intermediate term swelling.
     #[expect(
         clippy::inline_always,
         reason = "Kernel helper stays inside the FMA-enabled dispatcher"
     )]
     #[inline(always)]
     pub fn hankel_pq_dw<M: Multiplier>(nu: f64, x: f64) -> Option<[(f64, f64); 2]> {
-        if x < 2.0 || nu.abs() >= 79.5 {
+        if x < 2.0 {
             return None;
         }
-        if x >= f64::from_bits(0x4810_0000_0000_0000) {
+        let nu_abs = nu.abs();
+        let olver_general = nu_abs >= 79.5;
+        let ratio = (nu_abs / x) * nu_abs;
+        if olver_general && ratio > 2.0 {
+            return None;
+        }
+        if x >= f64::from_bits(0x4810_0000_0000_0000)
+            && ratio < f64::from_bits(0x38f0_0000_0000_0000)
+        {
             return Some([(1.0, 0.0), (0.0, 0.0)]);
         }
-        let four_nu2 = M::scale_double(4.0, M::two_product(nu, nu));
-        let (hi, lo) = M::double_reciprocal((x, 0.0));
+        let scale_exp = (nu_abs.exponent() - 400).max(0);
+        let nu_s = nu_abs.scale(-scale_exp);
+        let x_s = x.scale(-2 * scale_exp);
+        let four_nu2 = M::scale_double(4.0, M::two_product(nu_s, nu_s));
+        let (hi, lo) = M::double_reciprocal((x_s, 0.0));
         let inv_8x = (hi.scale(-3), lo.scale(-3));
         let mut p_sum = (1.0, 0.0);
         let mut q_sum = (0.0, 0.0);
         let mut term = (1.0, 0.0);
         let mut prev_abs = f64::INFINITY;
-        let threshold = nu.abs() + 0.5;
+        let threshold = nu_abs + 0.5;
+        let stop_tol = if olver_general {
+            f64::from_bits(0x3900_0000_0000_0000) // 2^-111: 2*chi(80)*exp(pi/2)*2^-111 < 2^-104
+        } else {
+            f64::from_bits(0x3970_0000_0000_0000) // 2^-104: DLMF 10.17.13 exact alternating bound
+        };
         let mut m = 1_u32;
         while m <= 80 {
-            let odd = f64::from(2 * m - 1);
+            let odd = f64::from(2 * m - 1).scale(-scale_exp);
             let num = f64::double_difference_norm(four_nu2, M::two_product(odd, odd));
             let factor =
                 M::double_product_norm(num, M::double_divide_norm(inv_8x, (f64::from(m), 0.0)));
@@ -183,11 +200,11 @@ impl BesselMath {
             if cur_abs > 4.0 {
                 return None;
             }
-            let alternating = f64::from(m) > threshold;
-            if alternating && cur_abs > prev_abs {
+            let certified = olver_general || f64::from(m) > threshold;
+            if certified && cur_abs > prev_abs {
                 return None;
             }
-            if alternating && cur_abs < f64::from_bits(0x3970_0000_0000_0000) {
+            if certified && cur_abs < stop_tol {
                 return Some([p_sum, q_sum]);
             }
             let signed = if (m >> 1) & 1 == 1 {
@@ -200,7 +217,7 @@ impl BesselMath {
             } else {
                 p_sum = f64::double_sum_norm(p_sum, signed);
             }
-            if alternating {
+            if certified {
                 prev_abs = cur_abs;
             }
             m += 1;

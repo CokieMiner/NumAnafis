@@ -471,4 +471,41 @@ fn pole_window_and_high_lhp_regressions() {
     }
     .zeta_deriv_order(1);
     assert!(high_lhp.re.is_finite() && high_lhp.im.is_finite());
+
+    // High-|y| RHP Dirichlet extension (14 <= x < 23.5 + 0.7n, y > 256).
+    for (x, y, order, exp_re, exp_im) in [
+        (
+            16.0,
+            1.0e4,
+            1_i64,
+            -4.597_424_580_765_991e-6,
+            9.513_592_321_747_525e-6,
+        ),
+        (
+            23.0,
+            1.0e4,
+            1_i64,
+            -3.610_665_933_175_918e-8,
+            7.431_798_018_201_332e-8,
+        ),
+        (
+            24.894,
+            4.72e7,
+            4_i64,
+            3.826_636_065_678_665e-9,
+            -6.339_529_526_243_316e-9,
+        ),
+    ] {
+        let got = Complex { re: x, im: y }.zeta_deriv_order(order);
+        assert!(within(got.re, exp_re, 1.0) && within(got.im, exp_im, 1.0));
+    }
+
+    // Finite pole-only branch (n = 30) keeps ordinary subdominant components instead of NaN.
+    let subdom = Complex {
+        re: 1.249_679_126_792_763_2_f64,
+        im: 0.012_662_292_209_678_178_f64,
+    }
+    .zeta_deriv_order(30);
+    assert!(subdom.re.is_finite() && subdom.im.is_finite());
+    assert!(within(subdom.im, -1.223_262_904_943_767_5e51, 1.0));
 }

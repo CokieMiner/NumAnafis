@@ -10,6 +10,8 @@ table and polynomial reconstruction, and `sine.py` certifies every bound below.
 | `sin_pi`, `cos_pi` | $\le 0.5 + 2^{-7}$ ULP; subnormal results $\le 0.75 + 2^{-52}$ | $\le 0.5 + 2^{-21}$ ULP |
 | `Angle::sine_cosine_double` | relative error $\le 2^{-72}$ per normalized double-word component | — |
 | `Angle::sin_cos_pi_double` | component error $\le 2^{-72}$ (relative $< 2^{-100}$ for $\vert z\vert < 2^{-480}$) | — |
+| `Angle::sine_cosine_versine` | $(\sin x, \cos x)$ per `sine.md`; $1 - \cos x$ relative error $\le 0.009u$ | — |
+| `Angle::sine_cosine_versine_binary32` | — | binary64 $(\sin x, \cos x)$ within $2^{-45.06}$; $1 - \cos x$ within $2^{-48.5}$ |
 
 ## Half turns (`sin_pi`, `cos_pi`)
 
@@ -89,3 +91,21 @@ $|r_{l}| \le u|r_{h}|$.
   $d = \pi r_{l}$ ($\vert d\vert \le \pi u$, omitted $O(d^{2}) < 2^{-102}$)
   updates $(\sin(\pi r_{h}) + \cos(\pi r_{h}) d, \cos(\pi r_{h}) - \sin(\pi r_{h}) d)$
   via `double_sum_norm` and `double_difference_norm`.
+
+## Simultaneous sine, cosine, and versine (`Angle::sine_cosine_versine`)
+
+`Angle::sine_cosine_versine` and `Angle::sine_cosine_versine_binary32` evaluate
+$(\sin x, \cos x, 1 - \cos x)$ from one table lookup pair on $x = k\pi/64 + y + y_l$
+without division, feeding `ComplexExponentialMinusOne` (`minus_one.md`).
+
+- **Binary64 (`sine_cosine_versine`):** Forms $\sin x$ and $\cos x$ as
+  unevaluated sums via the `sine.md` reconstruction, sharing $S_h y_h$ with
+  the versine identity $1 - \cos x = (1 - C) + S\sin y + C(1 - \cos y)$.
+  Exact `TwoSum`/`two_product` steps keep every term above $10^{-6}$ exact;
+  `minus_one.md` and `minus_one.py` certify relative error $\le 0.009u$ for
+  both multipliers across all $k \bmod 128$.
+- **Binary32 (`sine_cosine_versine_binary32`):** Widens the binary32 reduced
+  angle to binary64 and evaluates the same identity using `SINE_ODD32`,
+  `SINE_EVEN[1..3]`, and both table words of $C$, giving $(\sin x, \cos x)$
+  within $2^{-45.06}$ and $1 - \cos x$ within $2^{-48.5}$ relative
+  (`minus_one.md`).

@@ -10,8 +10,8 @@ use super::Case;
 /// Up to six scalar operand components (at most three real or three complex operands).
 pub type Operands<T> = [T; 6];
 
-/// Up to two scalar result components (one real or one complex result).
-pub type Components<T> = [T; 2];
+/// Up to four scalar result components (one real, one real pair, one complex, or one complex pair).
+pub type Components<T> = [T; 4];
 
 /// One of the four measured numeric formats.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

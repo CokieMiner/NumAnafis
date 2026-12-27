@@ -165,11 +165,23 @@ macro_rules! impl_numeric_complex {
                 ComplexBetaFunction: beta;
                 ComplexZetaDerivFunction: zeta_deriv;
             );
-            impl_numeric_complex!(@nan Self { re: <$float>::NAN, im: <$float>::NAN };
-                unary: elliptic_k elliptic_e;
-                binary: lambert_w bessel_j bessel_y bessel_i bessel_k hermite;
-                ternary: assoc_legendre;
-            );
+            impl_numeric_complex!(@real_unary $float: elliptic_k elliptic_e);
+            impl_numeric_complex!(@real_binary $float: bessel_j bessel_y bessel_i bessel_k hermite);
+            impl_numeric_complex!(@real_ternary $float: assoc_legendre);
+
+            #[inline]
+            fn lambert_w(&self, branch: &Self) -> Self {
+                if self.im == 0.0 {
+                    let result = Numeric::lambert_w(&self.re, &branch.re);
+                    if !result.is_nan() {
+                        return Self { re: result, im: 0.0 };
+                    }
+                }
+                Self {
+                    re: <$float>::NAN,
+                    im: <$float>::NAN,
+                }
+            }
         }
     };
     (@unary $($family:ident: $($name:ident)+;)+) => { $($(
@@ -217,11 +229,18 @@ macro_rules! impl_numeric_complex {
             Self { re: <$float>::NAN, im: <$float>::NAN }
         }
     )+ };
-    (@nan $nan:expr; unary: $($u:ident)+; binary: $($b:ident)+; ternary: $($t:ident)+;) => {
-        $( #[inline] fn $u(&self) -> Self { $nan } )+
-        $( #[inline] fn $b(&self, _other: &Self) -> Self { $nan } )+
-        $( #[inline] fn $t(&self, _first: &Self, _second: &Self) -> Self { $nan } )+
-    };
+    (@real_ternary $float:ty: $($name:ident)+) => { $(
+        #[inline]
+        fn $name(&self, first: &Self, second: &Self) -> Self {
+            if self.im == 0.0 && first.im == 0.0 && second.im == 0.0 {
+                let result = Numeric::$name(&self.re, &first.re, &second.re);
+                if !result.is_nan() {
+                    return Self { re: result, im: 0.0 };
+                }
+            }
+            Self { re: <$float>::NAN, im: <$float>::NAN }
+        }
+    )+ };
 }
 
 impl_numeric_complex!(f32, to_f32);

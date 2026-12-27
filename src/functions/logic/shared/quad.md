@@ -13,7 +13,7 @@ independent `i64` exponent, used on cold root-cancellation paths
 | `mul` | any two `Quad` values | relative error $< 2^{-255}$ |
 | `recip` | nonzero `Quad` | relative error $< 2^{-250}$ |
 | `sqrt` | nonnegative `Quad` | relative error $< 2^{-249}$ |
-| `exp` | $\vert v\vert \le 10^{9}$ | relative error $< 2^{-250}$ |
+| `exp` | $\vert v\vert \le 10^{9}$ | relative error $< 2^{-250} + \vert v\vert\cdot 2^{-253}$ |
 | `ln` | $v > 0$ | absolute error $< 2^{-250}$ |
 | `sin_cos_pi`, `sin_cos_rad` | $\vert v\vert < 2^{50}$ / $\vert v\vert < 2^{48}$ | component error $< 2^{-250}$ |
 | `lgamma_pos`, `digamma_pos` | $z > 0$ | relative error $< 2^{-244}$ |
@@ -69,8 +69,10 @@ strictly less than $2^{-255}$ of the normalized magnitude.
   $\sqrt{v}$ within $2^{-249}\sqrt{v}$.
 - **Elementary functions (`exp`, `ln`, `sin_cos_pi`, `sin_cos_rad`):**
   - `exp` reduces $v = k\ln 2 + 16w$ ($|w| \le \frac{1}{32}\ln 2$) using
-    certified 256-bit `LN_2_QUAD`, evaluates $\sum_{j=0}^{30} w^{j}/j!$ (tail
-    $< 2^{-265}$), squares four times, and scales by $2^{k}$.
+    certified 256-bit `LN_2_QUAD` (carrying $|k|\cdot 2^{-255} \le |v|\cdot 2^{-254}$
+    into $16w$ from rounding $k\ln 2$), evaluates
+    $\sum_{j=0}^{30} w^{j}/j!$ (tail $< 2^{-265}$), squares four times, and
+    scales by $2^{k}$, giving relative error $< 2^{-250} + |v|\cdot 2^{-253}$.
   - `ln` writes $v = 2^{e}m$ with $m \in [1/2, 1)$ and sums
     $\ln m = -2\sum_{k=0}^{86} u^{2k+1}/(2k+1)$ for
     $u = (1 - m)/(1 + m) \le 1/3$ (tail $< 2^{-265}$).

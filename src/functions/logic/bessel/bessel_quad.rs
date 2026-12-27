@@ -31,17 +31,19 @@ impl BesselQuad {
         let Some((j_pos, y_pos)) = Self::jy_nonneg_quad(alpha, x) else {
             return f64::NAN;
         };
-        let val = if nu >= 0.0 {
+        let even_large = alpha >= f64::from_bits(0x4340_0000_0000_0000);
+        let val = if nu >= 0.0 || even_large {
             if is_y { y_pos } else { j_pos }
         } else {
-            let (s_pa, c_pa) = Quad::from_f64(alpha).sin_cos_pi();
+            let turns = 2.0 * Rounding::round(0.5 * alpha);
+            let (s_pa, c_pa) = Quad::from_f64(alpha - turns).sin_cos_pi();
             if is_y {
                 s_pa.mul(j_pos).add(c_pa.mul(y_pos))
             } else {
                 c_pa.mul(j_pos).add(s_pa.mul(y_pos).negated())
             }
         };
-        let env_exp = if nu < 0.0 {
+        let env_exp = if nu < 0.0 && !even_large {
             j_pos.exponent().max(y_pos.exponent())
         } else if x >= alpha {
             -(x.exponent() >> 1)
@@ -89,6 +91,9 @@ impl BesselQuad {
                 amp.mul(p.mul(c_chi).add(q.mul(s_chi).negated())),
                 amp.mul(p.mul(s_chi).add(q.mul(c_chi))),
             ));
+        }
+        if nu > 512.0 {
+            return None;
         }
         if x >= 92.0 && x >= nu {
             let n = Rounding::round(nu) as u32;
@@ -326,10 +331,16 @@ impl BesselQuad {
 
     /// 256-bit Hankel $(P(\nu, x), Q(\nu, x))$ when Olver truncation drops below $2^{-252}$.
     fn hankel_pq_quad(nu: Quad, x: Quad) -> Option<(Quad, Quad)> {
+        let nu_abs = nu.round().abs();
+        let olver_general = nu_abs >= 79.5;
+        if olver_general && (nu_abs / x.round()) * nu_abs > 2.0 {
+            return None;
+        }
         let (four_nu2, inv_8x) = (nu.mul(nu).scale(2), x.scale(3).recip());
         let (mut p_sum, mut q_sum, mut term) = (Quad::ONE, Quad::ZERO, Quad::ONE);
         let mut prev_exp = i64::MAX;
-        let threshold = nu.round().abs() + 0.5;
+        let threshold = nu_abs + 0.5;
+        let stop_exp = if olver_general { -260 } else { -252 };
         for m in 1_u32..=240 {
             let odd = Quad::from_u64(u64::from(2 * m - 1));
             let num = four_nu2.add(odd.mul(odd).negated());
@@ -345,11 +356,11 @@ impl BesselQuad {
             if !term.is_zero() && cur_exp > 2 {
                 return None;
             }
-            let alt = f64::from(m) > threshold;
-            if alt && cur_exp > prev_exp {
+            let certified = olver_general || f64::from(m) > threshold;
+            if certified && cur_exp > prev_exp {
                 return None;
             }
-            if alt && cur_exp < -252 {
+            if certified && cur_exp < stop_exp {
                 return Some((p_sum, q_sum));
             }
             let signed = if (m >> 1) & 1 == 1 {
@@ -362,7 +373,7 @@ impl BesselQuad {
             } else {
                 p_sum = p_sum.add(signed);
             }
-            if alt {
+            if certified {
                 prev_exp = cur_exp;
             }
         }

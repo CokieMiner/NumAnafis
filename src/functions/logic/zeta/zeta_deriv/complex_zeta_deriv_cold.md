@@ -22,7 +22,12 @@ dispatches in order:
 
 `PoleOnlyCold` evaluates $(-1)^{n}n!/(z - 1)^{n + 1}$ via `pole_term_wide`
 for $n \le 600$ (binade-scaled by $s = \operatorname{exponent}(\max(|x - 1|, y))$
-to avoid intermediate overflow/underflow).
+to avoid intermediate overflow/underflow). When the dominant modulus stays
+finite ($\operatorname{exponent} \le 1023$), $|h^{(n)}(1 + w)| < 2^{-67.5}M$
+keeps every nonzero rounded component within $0.5\text{ ULP} + 2^{-15}\text{ ULP}(M)$,
+returning `NaN` only on an exact-zero pole component; when the dominant modulus
+overflows binary64, any component more than `gap` bits below the dominant norm
+also returns `NaN`.
 
 For $n > 600$, the magnitude exceeds $2^{2135}$ (`zeta_deriv.py`,
 `zeta_deriv_cold.md`), so `FixedPower::exponential_wide` certifies the phase
@@ -56,8 +61,9 @@ because `zeta_deriv.py` certifies $\sum_{k \ge 2}T_{k} < 2^{-1075}$ there
 
 ### Active complex Dirichlet window
 
-For $601 \le n < 50000$ inside the window, or $n \le 600$ with $x \ge 180$
-or $x \ge E_{n}$, `positive_dirichlet_complex` sums around
+For $601 \le n < 50000$ inside the window, $n \le 600$ with $x \ge 180$ or
+$x \ge E_{n}$, or $n \le 600$ with $14 \le x < E_{n}$, $y \le 2^{28}$,
+$n/x \le 8.8$, and ($y > 256$ or $n > 35$), `positive_dirichlet_complex` sums around
 $k_{\ast} = \max(2, \operatorname{round}(e^{n/x}))$ in `Wide` until exponents
 drop $68$ nats below the peak (ceiling $k = 4 \cdot 10^{6}$), using
 `unit_phase_wide` for arbitrary finite $y < 2^{1024}$.
@@ -65,8 +71,8 @@ drop $68$ nats below the peak (ceiling $k = 4 \cdot 10^{6}$), using
 In the finite regime (peak $\le 760$ nats), the total error from unit phases,
 magnitudes, dropped tail, and `Wide` accumulation is below $2^{-81}$ of the
 included term-magnitude envelope; sums cancelling more than $2^{24}$ below that
-envelope return `(NaN, NaN)`. Reaching the upward ceiling without the drop
-likewise returns `(NaN, NaN)`.
+envelope or whose ceiling term does not drop $68$ nats return `None` so
+$n \le 600$ callers fall through to the strip/Cauchy stages.
 
 ### Tiny-$y$ linearization ($x < -1$, $0 < y \le 2^{-45}$, $n < 600$)
 

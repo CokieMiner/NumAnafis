@@ -58,7 +58,7 @@ GMP, MPFR, and MPC on first use.
 
 ## Tests and verification
 
-- Tests live only in layer `tests/` directories (`functions/tests/`: proptests first — symmetries, binary64 vs `std`/exact, binary32 vs binary64 — then at most three specialized tests for special values and hard cases). Portable kernels match `std` bit for bit.
+- Tests live only in layer `tests/` directories (`functions/tests/`: proptests first — symmetries, binary64 vs `std`/exact, binary32 vs binary64 — then specialized tests for special values and hard cases). Portable kernels match `std` bit for bit.
 
 ```text
 cargo fmt --all

@@ -45,8 +45,7 @@ fn main() {
             let fp64 = vfp4 && has("fp64");
             (fp64, vfp4, !has_std && vfp4)
         }
-        "powerpc64" => (true, true, !has_std),
-        "s390x" => {
+        "powerpc64" | "s390x" => {
             let hard = !has("soft-float");
             (hard, hard, !has_std && hard)
         }

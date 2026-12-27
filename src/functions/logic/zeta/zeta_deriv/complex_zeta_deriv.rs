@@ -236,14 +236,12 @@ fn stieltjes_fast<M: Multiplier>(
     if order >= 27 {
         let re = M::double_product_norm(fac, pole_signed[0]);
         let im = M::double_product_norm(fac, pole_signed[1]);
-        // Mirror the cold pole-only classification: a component more than
-        // `gap` bits below the dominant norm is uncertified by the pole term
-        // alone (its true value comes from $h^{(n)}$), so it is NaN rather
-        // than the pole's exact $\pm 0$.
-        let norm_exp = re.0.exponent().max(im.0.exponent());
-        let gap = (91 - i64::from(64 - order.leading_zeros())).clamp(8, 50);
+        // Both components are finite ($|w|^{-(n+1)} \le 2^{769}$, $n! \le 2^{133}$)
+        // and the omitted Stieltjes series is $< 2^{-67.5} M = 2^{-15.5}$ ULP($M$).
+        // Only an exact-zero pole component (where the true value comes solely
+        // from $h^{(n)}$) returns NaN rather than a spurious $\pm 0$.
         let round_component = |comp: (f64, f64)| -> f64 {
-            if comp.0 == 0.0 || comp.0.exponent() < norm_exp - gap {
+            if comp.0 == 0.0 {
                 f64::NAN
             } else {
                 comp.0 + comp.1

@@ -21,7 +21,7 @@ const K: u8 = 3;
 /// across every regime: hot $\nu \in \lbrace 0, 1\rbrace$, small $x$, dyadic
 /// panels, roots, turning points, negative orders, near-integers, large $x$
 /// up to `f64::MAX`, tiny $x$, subnormal $K$, and huge-order Laplace frontier.
-const REFERENCES: [(u8, u64, u64, u64); 84] = [
+const REFERENCES: [(u8, u64, u64, u64); 90] = [
     (
         J,
         0x3fe0_0000_0000_0000,
@@ -117,6 +117,42 @@ const REFERENCES: [(u8, u64, u64, u64); 84] = [
         0x4072_c000_0000_0000,
         0x4070_0800_0000_0000,
         0xbfa7_a029_cadf_5b88,
+    ),
+    (
+        J,
+        0x412e_8480_0000_0000,
+        0x4082_c000_0000_0000,
+        0x3f3d_dcc7_f4b7_aa15,
+    ),
+    (
+        Y,
+        0x412e_8480_0000_0000,
+        0x4082_c000_0000_0000,
+        0xbf45_7650_1002_1b41,
+    ),
+    (
+        J,
+        0x412e_8480_0000_0000,
+        0x408f_4000_0000_0000,
+        0x3f44_ecad_322b_e743,
+    ),
+    (
+        Y,
+        0x412e_8480_0000_0000,
+        0x408f_4000_0000_0000,
+        0xbf3f_5a00_3bf8_3854,
+    ),
+    (
+        J,
+        0x4197_d784_0000_0000,
+        0x408f_4000_0000_0000,
+        0x3f00_9df9_5ba7_25bf,
+    ),
+    (
+        Y,
+        0x4197_d784_0000_0000,
+        0x408f_4000_0000_0000,
+        0x3f13_31ee_b370_e6f1,
     ),
     (
         J,

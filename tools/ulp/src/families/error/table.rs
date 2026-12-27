@@ -81,9 +81,14 @@ impl Function {
                             ComplexError::ScaledComplement.magnitude(operands, precision)
                         },
                     )
-                    .regional(|&[_, y, ..], c| {
-                        (y == 0.0 && c == 0)
-                            .then_some([Bound::half_plus(17), Bound::plus(0.5, 5.75)])
+                    .regional(|&[x, y, ..], c| {
+                        if y == 0.0 && c == 0 {
+                            Some([Bound::half_plus(17), Bound::plus(0.5, 5.75)])
+                        } else if x >= 0.0 {
+                            Some([Bound::half_plus(13), Bound::plus(0.5, 4.76)])
+                        } else {
+                            None
+                        }
                     }),
                 ),
             },
@@ -156,8 +161,14 @@ impl Function {
                         Bound::half_plus(4).mixed(4),
                         |operands, precision| ComplexError::Faddeeva.magnitude(operands, precision),
                     )
-                    .regional(|&[x, ..], c| {
-                        (x == 0.0 && c == 0).then_some([Bound::half_plus(17), Bound::half_plus(5)])
+                    .regional(|&[x, y, ..], c| {
+                        if x == 0.0 && c == 0 {
+                            Some([Bound::half_plus(17), Bound::plus(0.5, 5.75)])
+                        } else if y >= 0.0 {
+                            Some([Bound::half_plus(13), Bound::plus(0.5, 4.76)])
+                        } else {
+                            None
+                        }
                     }),
                 ),
             },

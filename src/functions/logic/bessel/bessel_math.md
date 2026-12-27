@@ -52,22 +52,23 @@ the $\nu \in \lbrace 0, 1\rbrace$ panels) and delegate near-zero brackets to
   $\sinh(\alpha\mu)/\alpha$ without $0/0$ cancellation via 8-term double-word
   even series for $|\alpha\mu| < 2^{-6}$ (truncation $< 2^{-134}$) and
   `Power::wide_exp` otherwise.
-- **`hankel_pq_dw` and `hankel_ik_dw`:** Guarded to $|\nu| < 79.5$ and
-  $x \ge 2$ ($x \ge 38$ for $I_{\nu}$). For $x \ge 2^{130}$, every term ratio
-  is $< 2^{-118}$, so $(1, 0)$ for $(P, Q)$ and $1$ for $I, K$ hold to
-  $< 2^{-117}$ while keeping `M::double_reciprocal` inside Dekker's split
-  range. Otherwise, accumulate $a_{m}(\nu)/x^{m}$ via
+- **`hankel_pq_dw` and `hankel_ik_dw`:** `hankel_ik_dw` is guarded to
+  $|\nu| < 79.5$ and $x \ge 2$ ($x \ge 38$ for $I_{\nu}$). `hankel_pq_dw`
+  covers all finite $\nu$ with $x \ge 2$: for $|\nu| < 79.5$, DLMF 10.17.13
+  bounds the remainder by $|t_{m}|$ once $m > |\nu| + 1/2$ (accepting
+  $|t_{m}| < 2^{-104}$); for $|\nu| \ge 79.5$ with $\nu^{2}/(2x) \le 1$,
+  Olver's general bound (DLMF 10.17.14–15) gives
+  $|R_{m}| \le 2\chi(m)\exp(\pi|\nu^{2} - 1/4|/(4x))|t_{m}| < 2^{7}|t_{m}|$
+  for $m \le 80$ (accepting $|t_{m}| < 2^{-111}$, with $2^{-e}$ rescaling when
+  $|\nu| \ge 2^{400}$ to avoid overflow). For $x \ge 2^{130}$ and
+  $\nu^{2}/x < 2^{-112}$, $(P, Q) = (1, 0)$ holds to $< 2^{-111}$. Otherwise,
+  accumulate $a_{m}(\nu)/x^{m}$ via
 $$
 a_{m}(\nu) = a_{m - 1}(\nu)\frac{4\nu^{2} - (2m - 1)^{2}}{8m}
 $$
-  in normalized double words (DLMF 10.17.3–10.17.4, 10.40.1–10.40.2). Any
-  intermediate term exceeding $4$ rejects the series, preventing terminating
-  half-integer swelling at small $x$. For $m > |\nu| + 1/2$, Olver's error
-  bound (DLMF 10.17.13–10.17.15, 10.40.10) bounds the remainder of $P, Q$, and
-  $K_{\nu}$ by the magnitude of the first omitted term; accepting only when
-  $m > |\nu| + 1/2$ and $|t_{m}| < 2^{-104}$ guarantees truncation error
-  $< 2^{-104}$. For $I_{\nu}$, requiring $x \ge 38$ bounds the neglected
-  $O(e^{-2x})$ subdominant term below $e^{-76} < 2^{-109.6}$.
+  in normalized double words (DLMF 10.17.3–10.17.4, 10.40.1–10.40.2), rejecting
+  any intermediate term exceeding $4$. For $I_{\nu}$, requiring $x \ge 38$
+  bounds the neglected $O(e^{-2x})$ subdominant term below $e^{-76} < 2^{-109.6}$.
 
 ## Debye exponents
 

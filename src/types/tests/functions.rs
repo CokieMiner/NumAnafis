@@ -331,6 +331,39 @@ fn evaluator_bessel_functions_match_exact_and_native_values() {
     ] {
         assert!((got.to_f64() - f64::from_bits(expected_bits)).abs() < 1e-15);
     }
+    // Native Complex<f64> matches Complex<Real> on the real axis for real-only specials.
+    let cf_j = Numeric::bessel_j(
+        &Complex {
+            re: 1.0_f64,
+            im: 0.0,
+        },
+        &Complex {
+            re: 0.0_f64,
+            im: 0.0,
+        },
+    );
+    assert_eq!(
+        cf_j.re.to_bits(),
+        Numeric::bessel_j(&1.0_f64, &0.0).to_bits()
+    );
+    assert_eq!(cf_j.im, 0.0);
+    let cf_h = Numeric::hermite(
+        &Complex {
+            re: 2.0_f64,
+            im: 0.0,
+        },
+        &Complex {
+            re: 3.0_f64,
+            im: 0.0,
+        },
+    );
+    assert_eq!(
+        cf_h,
+        Complex {
+            re: 40.0_f64,
+            im: 0.0
+        }
+    );
 }
 
 #[test]

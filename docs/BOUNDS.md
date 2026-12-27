@@ -338,9 +338,9 @@ special functions not listed below have no proved kernel and return NaN.
 | `erfi` | real | `0.5 + 2^-16` | `0.5 + 2^-4` | same | [dawson.md][dawson] |
 | `dawson` | real | `0.5 + 2^-14` | `0.5 + 2^-6` | same | [dawson.md][dawson] |
 | `faddeeva` | real | `0` | `0` | same | exact ($1$ at $\pm 0$, NaN elsewhere) |
-| `faddeeva` | complex, $y \ge 0$ | `0.5 + 2^-13` | `0.5 + 2^-4` | same | [complex_error.md][complex_error], [faddeeva.md][faddeeva], [faddeeva_series.md][faddeeva_series], [faddeeva_narrow.md][faddeeva_narrow] |
+| `faddeeva` | complex, $y \ge 0$ | `0.5 + 2^-13` | `0.5 + 2^-4.76` | same | [complex_error.md][complex_error], [faddeeva.md][faddeeva], [faddeeva_series.md][faddeeva_series], [faddeeva_narrow.md][faddeeva_narrow] |
 | `faddeeva` | complex, $y < 0$ | `0.5 + 2^-13 ULP(S)` | `0.5 + 2^-4 ULP(S)` | same | [complex_error.md][complex_error], [faddeeva_wide.md][faddeeva_wide], [faddeeva_narrow.md][faddeeva_narrow] |
-| `erfcx` | complex, $x \ge 0$ | `0.5 + 2^-13` | `0.5 + 2^-4` | same | [complex_error.md][complex_error], [faddeeva.md][faddeeva], [faddeeva_series.md][faddeeva_series], [faddeeva_narrow.md][faddeeva_narrow] |
+| `erfcx` | complex, $x \ge 0$ | `0.5 + 2^-13` | `0.5 + 2^-4.76` | same | [complex_error.md][complex_error], [faddeeva.md][faddeeva], [faddeeva_series.md][faddeeva_series], [faddeeva_narrow.md][faddeeva_narrow] |
 | `erfcx` | complex, $x < 0$ | `0.5 + 2^-13 ULP(S)` | `0.5 + 2^-4 ULP(S)` | same | [complex_error.md][complex_error], [faddeeva_wide.md][faddeeva_wide], [faddeeva_narrow.md][faddeeva_narrow] |
 | `dawson` | complex, $\vert y\vert \le 1/2$ off $[1/4, 5/4]$ (and Re on it) | `0.5 + 2^-14` | `0.5 + 2^-5` | same | [complex_error.md][complex_error], [faddeeva.md][faddeeva], [faddeeva_series.md][faddeeva_series], [faddeeva_narrow.md][faddeeva_narrow] |
 | `dawson` | complex, elsewhere | `0.5 + 2^-13 ULP(S)` | `0.5 + 2^-4 ULP(S)` | same | [complex_error.md][complex_error], [faddeeva_wide.md][faddeeva_wide], [faddeeva_narrow.md][faddeeva_narrow] |

@@ -271,7 +271,8 @@ impl Quad {
         unit.mul(r).scale(half)
     }
 
-    /// 256-bit $e^{v}$ via $v = k\ln 2 + 16w$ ($K = 30$, error $< 2^{-250}$).
+    /// 256-bit $e^{v}$ via $v = k\ln 2 + 16w$ ($K = 30$, relative error
+    /// $< 2^{-250} + |v|\cdot 2^{-253}$ for $|v| \le 10^{9}$).
     #[expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,

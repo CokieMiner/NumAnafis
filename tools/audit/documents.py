@@ -50,6 +50,7 @@ def findings() -> list[Finding]:
     outside hidden and generated directories, and the same checks on the doc
     comments of every Rust source."""
     result = proof_findings()
+    result.extend(inventory_findings())
     for path in sorted(ROOT.rglob("*.md")):
         relative = path.relative_to(ROOT)
         if not any(part.startswith(".") or part in EXCLUDED_DIRECTORIES for part in relative.parts):
@@ -118,6 +119,41 @@ def proof_findings() -> list[Finding]:
     for rel in sorted(PROOF_EXEMPT):
         if not (ROOT / rel).is_file():
             findings.append(Finding("stale_proof_exemption", rel, 1, "the exempt kernel no longer exists"))
+    return findings
+
+
+BOUNDS_ULP_ALIAS = {"*": "mul", "/": "div"}
+ULP_NAME_RE = re.compile(r'name:\s*"([a-z0-9_]+)"')
+ULP_MACRO_RE = re.compile(r"(?:exact|circular|tangent|reciprocal_inverse)!\(\s*([a-z0-9_]+)\s*,")
+
+
+def inventory_findings() -> list[Finding]:
+    """Every function with proved bounds in `docs/BOUNDS.md` has a ULP case in
+    `tools/ulp/src/families/`, and every ULP case is documented in `BOUNDS.md`."""
+    bounds_path = ROOT / "docs" / "BOUNDS.md"
+    ulp_dir = ROOT / "tools" / "ulp" / "src" / "families"
+    bounds: set[str] = set()
+    for line in bounds_path.read_text(encoding="utf-8").splitlines():
+        if line.startswith("| `"):
+            cells = [cell.strip() for cell in line.split("|")[1:-1]]
+            if len(cells) >= 6 and (cells[1].startswith("real") or cells[1].startswith("complex")):
+                for token in re.findall(r"`([^`]+)`", cells[0]):
+                    bounds.add(BOUNDS_ULP_ALIAS.get(token, token))
+    ulp: set[str] = set()
+    for path in sorted(ulp_dir.rglob("*.rs")):
+        text = path.read_text(encoding="utf-8")
+        ulp.update(ULP_NAME_RE.findall(text))
+        ulp.update(ULP_MACRO_RE.findall(text))
+    findings = [
+        Finding("missing_ulp_case", "docs/BOUNDS.md", 1,
+                f"bounded function `{name}` has no case in tools/ulp/src/families/")
+        for name in sorted(bounds - ulp)
+    ]
+    findings.extend(
+        Finding("undocumented_ulp_case", "tools/ulp/src/families", 1,
+                f"ULP case `{name}` is missing from docs/BOUNDS.md")
+        for name in sorted(ulp - bounds)
+    )
     return findings
 
 

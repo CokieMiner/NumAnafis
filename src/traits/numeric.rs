@@ -24,8 +24,9 @@ use crate::types::Number;
 /// functions defined from it. `Number` stays real where the result is real and
 /// becomes complex otherwise. Currently `elliptic_k`, `elliptic_e`,
 /// `lambert_w`, `hermite`, `assoc_legendre`, `bessel_j`, `bessel_y`,
-/// `bessel_i`, and `bessel_k` have proved real kernels only (returning NaN in
-/// `Complex<f32>`, `Complex<f64>`, and off-axis `Complex` / `Number`).
+/// `bessel_i`, and `bessel_k` have proved real kernels only (evaluating on the
+/// real axis and returning NaN off-axis in `Complex<f32>`, `Complex<f64>`,
+/// `Complex`, and `Number`).
 ///
 /// **Discrete arguments.** Polygamma and zeta-derivative orders and the Lambert
 /// branch use $\operatorname{round}(\operatorname{Re} z)$, the nearest integer
