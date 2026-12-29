@@ -56,12 +56,10 @@ fn exact_roots_and_lengths_accept_only_perfect_powers() {
 }
 
 #[test]
-fn native_overflow_wraps_or_declines() {
+fn native_overflow_declines() {
     assert_eq!(IntMath::checked_add(&i64::MAX, &1), None);
-    assert_eq!(IntMath::add(&i64::MAX, &1), i64::MIN);
     assert_eq!(IntMath::checked_mul(&i64::MAX, &2), None);
     assert_eq!(IntMath::checked_neg(&i64::MIN), None);
-    assert_eq!(IntMath::wrapping_neg(&i64::MIN), i64::MIN);
     assert_eq!(IntMath::from_decimal("9223372036854775808", false), None);
 }
 
@@ -71,20 +69,11 @@ proptest! {
         let int = IntMath::from_i64;
         let (a, b) = (i64::from(left), i64::from(right));
         let (x, y) = (int(a), int(b));
-        prop_assert_eq!(IntMath::add(&x, &y), int(a + b));
-        prop_assert_eq!(IntMath::sub(&x, &y), int(a - b));
-        prop_assert_eq!(IntMath::mul(&x, &y), int(a * b));
         prop_assert_eq!(IntMath::checked_add(&x, &y), Some(int(a + b)));
         prop_assert_eq!(IntMath::checked_sub(&x, &y), Some(int(a - b)));
         prop_assert_eq!(IntMath::checked_mul(&x, &y), Some(int(a * b)));
         prop_assert_eq!(IntMath::checked_neg(&x), Some(int(-a)));
-        prop_assert_eq!(IntMath::wrapping_neg(&x), int(-a));
         prop_assert_eq!(IntMath::cmp(&x, &y), a.cmp(&b));
-        let mut accumulator = int(a);
-        IntMath::add_assign(&mut accumulator, &y);
-        prop_assert_eq!(&accumulator, &int(a + b));
-        IntMath::sub_assign(&mut accumulator, &y);
-        prop_assert_eq!(&accumulator, &x);
     }
 
     #[test]

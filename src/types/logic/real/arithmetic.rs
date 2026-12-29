@@ -34,8 +34,9 @@ impl RealArithmetic {
     }
 
     /// Forms `a * b + addend`, fusing native arithmetic before rounding.
-    /// Integer arithmetic wraps; unrepresentable rational intermediates select
-    /// native FMA from the original operands instead of a partial result.
+    /// Exact operands stay exact while the result fits native capacity; an
+    /// unrepresentable exact result, and any float operand, select native FMA
+    /// from the original operands instead of a wrapped or partial result.
     #[expect(
         clippy::inline_always,
         reason = "Release consumer IR retains three enum temporaries unless this short tier dispatch is inlined; mixed rational arithmetic has a separate kernel"
@@ -45,16 +46,12 @@ impl RealArithmetic {
         if let (Real::Float(lhs), Real::Float(rhs), Real::Float(constant)) = (a, b, addend) {
             return Real::from_float(Numeric::mul_add(lhs, rhs, constant));
         }
-        if let (Real::Int(lhs), Real::Int(rhs), Real::Int(constant)) = (a, b, addend) {
-            let product = IntMath::mul(lhs, rhs);
-            return Real::from_int(IntMath::add(&product, constant));
-        }
         Self::mixed_mul_add(a, b, addend)
     }
 
     /// Forms `a*b +/- c*d + addend` for exact factors and an optional float addend.
     /// Exact tiers preserve product, product-combination, then addition order;
-    /// rational capacity failure or a float addend projects the original operands.
+    /// exact capacity failure or a float addend projects the original operands.
     pub fn product_sum<const SUBTRACT: bool>(
         a: &Real,
         b: &Real,
@@ -62,23 +59,6 @@ impl RealArithmetic {
         d: &Real,
         addend: &Real,
     ) -> Real {
-        if let (
-            Real::Int(lhs),
-            Real::Int(rhs),
-            Real::Int(third),
-            Real::Int(fourth),
-            Real::Int(constant),
-        ) = (a, b, c, d, addend)
-        {
-            let first = IntMath::mul(lhs, rhs);
-            let second = IntMath::mul(third, fourth);
-            let product = if SUBTRACT {
-                IntMath::sub(&first, &second)
-            } else {
-                IntMath::add(&first, &second)
-            };
-            return Real::from_int(IntMath::add(&product, constant));
-        }
         if ![a, b, c, d, addend].iter().any(|value| value.is_float()) {
             let exact = Self::exact_binary::<true, false>(a, b).and_then(|first| {
                 let second = Self::exact_binary::<true, false>(c, d)?;
@@ -112,8 +92,8 @@ impl RealArithmetic {
         ))
     }
 
-    /// Exact product (`PRODUCT`), difference (`SUBTRACT`), or sum, with
-    /// wrapping integers and checked rational capacity.
+    /// Exact product (`PRODUCT`), difference (`SUBTRACT`), or sum, or `None`
+    /// when the result exceeds native capacity.
     fn exact_binary<const PRODUCT: bool, const SUBTRACT: bool>(a: &Real, b: &Real) -> Option<Real> {
         let rational = |lhs: &RationalType, rhs: &RationalType| {
             if PRODUCT {
@@ -127,12 +107,12 @@ impl RealArithmetic {
         let fraction = match (a, b) {
             (Real::Int(lhs), Real::Int(rhs)) => {
                 let integer = if PRODUCT {
-                    IntMath::mul(lhs, rhs)
+                    IntMath::checked_mul(lhs, rhs)
                 } else if SUBTRACT {
-                    IntMath::sub(lhs, rhs)
+                    IntMath::checked_sub(lhs, rhs)
                 } else {
-                    IntMath::add(lhs, rhs)
-                };
+                    IntMath::checked_add(lhs, rhs)
+                }?;
                 return Some(Real::from_int(integer));
             }
             (Real::Int(lhs), Real::Rational(rhs)) => {

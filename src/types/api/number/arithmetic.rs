@@ -7,7 +7,7 @@ use core::{
     ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign},
 };
 
-use super::{Complex, IntMath, Number, NumberRepr, NumberStorage, Real};
+use super::{Complex, Number, NumberRepr, NumberStorage, Real};
 
 // Trait methods select ownership; the kernels below own tier dispatch and reuse.
 macro_rules! binary_arithmetic {
@@ -148,8 +148,7 @@ impl Number {
             re: &value.re + scalar,
             im: value.im.clone(),
         },
-        +,
-        IntMath::add
+        +
     );
     binary_kernels!(
         sub_borrowed,
@@ -164,8 +163,7 @@ impl Number {
             re: scalar - &value.re,
             im: -&value.im,
         },
-        -,
-        IntMath::sub
+        -
     );
     binary_kernels!(
         mul_borrowed,
@@ -174,8 +172,7 @@ impl Number {
         mul_borrowed_owned,
         |value: &Complex, scalar: &Real| value * scalar,
         |scalar: &Real, value: &Complex| value * scalar,
-        *,
-        IntMath::mul
+        *
     );
     binary_kernels!(
         div_borrowed,

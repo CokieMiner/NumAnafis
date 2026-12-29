@@ -1,8 +1,9 @@
 //! Public real operators across native integer, rational, and float tiers.
 //!
-//! Integers wrap. Exact rational results that exceed native capacity, and any
-//! float operand, give the float operation on the projected operands, so the
-//! operators never panic.
+//! An operation on exact operands is exact while its result fits the exact
+//! tiers; an exact result that exceeds native capacity, and any float operand,
+//! give the float operation on the projected operands, so the operators never
+//! panic and never wrap.
 
 use core::{
     fmt::{Display, Formatter, Result as FmtResult},
@@ -17,7 +18,6 @@ impl Add for &Real {
     #[inline]
     fn add(self, rhs: Self) -> Real {
         match (self, rhs) {
-            (Real::Int(a), Real::Int(b)) => Real::Int(IntMath::add(a, b)),
             (Real::Float(a), Real::Float(b)) => Real::Float(FloatMath::add(a, b)),
             _ => self.mixed_binary(rhs, Real::checked_add, FloatMath::add),
         }
@@ -59,7 +59,6 @@ impl Sub for &Real {
     #[inline]
     fn sub(self, rhs: Self) -> Real {
         match (self, rhs) {
-            (Real::Int(a), Real::Int(b)) => Real::Int(IntMath::sub(a, b)),
             (Real::Float(a), Real::Float(b)) => Real::Float(FloatMath::sub(a, b)),
             _ => self.mixed_binary(rhs, Real::checked_sub, FloatMath::sub),
         }
@@ -101,7 +100,6 @@ impl Mul for &Real {
     #[inline]
     fn mul(self, rhs: Self) -> Real {
         match (self, rhs) {
-            (Real::Int(a), Real::Int(b)) => Real::Int(IntMath::mul(a, b)),
             (Real::Float(a), Real::Float(b)) => Real::Float(FloatMath::mul(a, b)),
             _ => self.mixed_binary(rhs, Real::checked_mul, FloatMath::mul),
         }
@@ -181,7 +179,10 @@ impl Neg for &Real {
     #[inline]
     fn neg(self) -> Real {
         match self {
-            Real::Int(value) => Real::Int(IntMath::wrapping_neg(value)),
+            Real::Int(value) => IntMath::checked_neg(value).map_or_else(
+                || Real::Float(FloatMath::neg(&self.float_value())),
+                Real::Int,
+            ),
             Real::Rational(value) => RationalMath::checked_neg(value).map_or_else(
                 || Real::Float(FloatMath::neg(&self.float_value())),
                 Real::from_rational,
@@ -204,7 +205,6 @@ impl AddAssign<&Self> for Real {
     #[inline]
     fn add_assign(&mut self, rhs: &Self) {
         match (self, rhs) {
-            (Self::Int(lhs), Self::Int(other)) => IntMath::add_assign(lhs, other),
             (Self::Float(lhs), other) => FloatMath::add_assign(lhs, &other.float_value()),
             (target, other) => *target = &*target + other,
         }
@@ -222,7 +222,6 @@ impl SubAssign<&Self> for Real {
     #[inline]
     fn sub_assign(&mut self, rhs: &Self) {
         match (self, rhs) {
-            (Self::Int(lhs), Self::Int(other)) => IntMath::sub_assign(lhs, other),
             (Self::Float(lhs), other) => FloatMath::sub_assign(lhs, &other.float_value()),
             (target, other) => *target = &*target - other,
         }

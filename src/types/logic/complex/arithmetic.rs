@@ -2,7 +2,7 @@
 
 use crate::traits::Numeric;
 
-use super::{Complex, IntMath, IntType, Real, RealArithmetic, RealProjection};
+use super::{Complex, IntType, Real, RealArithmetic, RealProjection};
 
 /// Exact complex arithmetic shared by the evaluator.
 pub struct ComplexArithmetic;
@@ -12,7 +12,7 @@ impl ComplexArithmetic {
     /// When any factor component or both addend components are floats, both
     /// outputs are approximate and delegate to the proved native `Complex<f64>`
     /// kernel; otherwise each component retains exact arithmetic (falling back
-    /// to nested native FMAs on rational capacity loss or a single float addend).
+    /// to nested native FMAs on exact capacity loss or a single float addend).
     #[inline]
     pub fn mul_add_parts(
         value: (&Real, &Real),
@@ -42,19 +42,6 @@ impl ComplexArithmetic {
             return Complex {
                 re: Real::from_float(result.re),
                 im: Real::from_float(result.im),
-            };
-        }
-        if let (
-            (Real::Int(a), Real::Int(b)),
-            (Real::Int(c), Real::Int(d)),
-            (Real::Int(e), Real::Int(f)),
-        ) = (value, multiplier, addend)
-        {
-            let real_product = IntMath::sub(&IntMath::mul(a, c), &IntMath::mul(b, d));
-            let imaginary_product = IntMath::add(&IntMath::mul(a, d), &IntMath::mul(b, c));
-            return Complex {
-                re: Real::from_int(IntMath::add(&real_product, e)),
-                im: Real::from_int(IntMath::add(&imaginary_product, f)),
             };
         }
         Complex {

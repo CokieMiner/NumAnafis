@@ -5,12 +5,11 @@ use proptest::prelude::*;
 use crate::types::{Complex, RationalType, Real, c, i, n, r};
 
 #[test]
-fn borrowed_real_accumulation_preserves_tiers_and_native_wrapping() {
+fn borrowed_real_accumulation_preserves_tiers_and_exact_capacity() {
     let mut integer = Real::from_int(i64::MAX);
     integer += &Real::one();
-    assert_eq!(integer, Real::from_int(i64::MIN));
-    integer -= &Real::one();
-    assert_eq!(integer, Real::from_int(i64::MAX));
+    assert!(integer.is_float());
+    assert_eq!(integer.to_f64(), 2.0_f64.powi(63));
     let mut rational = Real::from_rational(RationalType::new(1, 2).expect("nonzero denominator"));
     rational += &Real::from_rational(RationalType::new(1, 2).expect("nonzero denominator"));
     assert!(matches!(rational, Real::Int(1)));

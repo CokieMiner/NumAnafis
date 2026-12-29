@@ -133,9 +133,9 @@ Constructor shortcuts:
   factorials through `20!`, rational values of `sin_pi`/`cos_pi`, exact `zeta`
   cells, `bessel_j`/`bessel_i` at zero, and exact integer-degree `hermite` and
   `assoc_legendre` cells stay exact when the active backend can hold them. With
-  the default native backend, rational arithmetic and powers beyond capacity
-  fall back to `FloatType`, integer operators wrap, and `checked_*` methods
-  return `None`. Approximate floats such as `n(2.0)` stay in the float tier
+  the default native backend, exact arithmetic and powers beyond capacity fall
+  back to `FloatType` on the projected operands, and `checked_*` methods return
+  `None` so a caller can decline instead. Approximate floats such as `n(2.0)` stay in the float tier
   even when mathematically integral.
 - **Branch cuts and signed zero:** Complex logarithms, roots, inverse
   functions, and non-integer powers use principal branches with signed zero

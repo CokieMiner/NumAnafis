@@ -16,8 +16,8 @@ use super::IntType;
 
 /// Zero-sized namespace for integer arithmetic over [`IntType`].
 ///
-/// Addition, subtraction, multiplication, and negation wrap on overflow in the
-/// native backend.
+/// The `checked_*` kernels return `None` when a result exceeds the backend; a
+/// caller that cannot decline projects the operands to `FloatType` instead.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct IntMath;
@@ -42,46 +42,6 @@ impl IntMath {
         } else {
             i64::try_from(magnitude).ok()
         }
-    }
-
-    /// Adds two integers, wrapping on overflow.
-    #[inline]
-    #[must_use]
-    pub const fn add(lhs: &IntType, rhs: &IntType) -> IntType {
-        (*lhs).wrapping_add(*rhs)
-    }
-
-    /// Subtracts two integers, wrapping on overflow.
-    #[inline]
-    #[must_use]
-    pub const fn sub(lhs: &IntType, rhs: &IntType) -> IntType {
-        (*lhs).wrapping_sub(*rhs)
-    }
-
-    /// Multiplies two integers, wrapping on overflow.
-    #[inline]
-    #[must_use]
-    pub const fn mul(lhs: &IntType, rhs: &IntType) -> IntType {
-        (*lhs).wrapping_mul(*rhs)
-    }
-
-    /// Wrapping negation: `i64::MIN` wraps to itself (modular semantics).
-    #[inline]
-    #[must_use]
-    pub const fn wrapping_neg(value: &IntType) -> IntType {
-        (*value).wrapping_neg()
-    }
-
-    /// Updates an integer accumulator, wrapping on overflow.
-    #[inline]
-    pub const fn add_assign(lhs: &mut IntType, rhs: &IntType) {
-        *lhs = Self::add(lhs, rhs);
-    }
-
-    /// Subtracts from an integer accumulator, wrapping on overflow.
-    #[inline]
-    pub const fn sub_assign(lhs: &mut IntType, rhs: &IntType) {
-        *lhs = Self::sub(lhs, rhs);
     }
 
     /// Exact sum, or `None` when it exceeds the backend range.

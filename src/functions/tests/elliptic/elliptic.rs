@@ -233,19 +233,27 @@ proptest! {
         );
     }
 
-    /// The binary32 kernels round the binary64 ones once.
+    /// The binary32 kernels stay within the certified half-ULP budget of the
+    /// binary64 ones.
+    ///
+    /// `elliptic.py` certifies the binary32 kernels to `0.5 + 2^-18.7` ULP of
+    /// the exact value, not to correct rounding: a value closer than that to a
+    /// binary32 rounding boundary may take the neighbouring binary32 value, so
+    /// the binary64 result narrowed is not a valid reference below one ULP.
+    /// `narrow = -1.1265885e18` is such a value, `2.2e-7` ULP below the
+    /// boundary, and the kernel is `3.8e-7` ULP above it.
     #[test]
-    fn binary32_rounds_the_binary64_kernel(narrow in any32()) {
+    fn binary32_stays_within_the_certified_budget_of_the_binary64_kernel(narrow in any32()) {
         let wide = f64::from(narrow);
         prop_assert!(within32(
             EllipticIntegral::elliptic_k(narrow),
             EllipticIntegral::elliptic_k(wide),
-            0.0
+            0.5
         ));
         prop_assert!(within32(
             EllipticIntegral::elliptic_e(narrow),
             EllipticIntegral::elliptic_e(wide),
-            0.0
+            0.5
         ));
     }
 

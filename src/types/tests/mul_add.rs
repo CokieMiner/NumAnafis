@@ -90,10 +90,14 @@ fn native_extensions_and_evaluators_retain_the_product_residual() {
 }
 
 #[test]
-fn exact_mul_add_preserves_reduction_and_wrapping_integer_arithmetic() {
+fn exact_mul_add_preserves_reduction_and_exact_capacity() {
     assert_eq!(r(2, 3).mul_add(&r(3, 4), &r(1, 2)), n(1));
-    assert_eq!(n(i64::MAX).mul_add(&n(2), &n(1)), n(-1));
-    assert_eq!(n(i64::MIN).mul_add(&n(-1), &n(0)), n(i64::MIN));
+    let wide = n(i64::MAX).mul_add(&n(2), &n(1));
+    assert!(wide.is_float());
+    assert_eq!(wide.to_f64(), 2.0_f64.powi(64));
+    let negated = n(i64::MIN).mul_add(&n(-1), &n(0));
+    assert!(negated.is_float());
+    assert_eq!(negated.to_f64(), 2.0_f64.powi(63));
     assert_eq!(r(i64::MAX, 2).mul_add(&r(2, i64::MAX), &n(0)), n(1));
     let value = c(r(1, 2), r(1, 3));
     let multiplier = c(6, 3);
@@ -150,7 +154,7 @@ fn rational_capacity_failures_recompute_from_original_operands() {
 }
 
 #[test]
-fn float_tiers_project_before_integer_wrapping_or_negation() {
+fn float_tiers_project_before_exact_capacity_or_negation() {
     let real = n(i64::MIN).mul_add(&n(-1), &n(0.0));
     assert!(real.is_float());
     assert_eq!(real.to_f64(), 2.0_f64.powi(63));
